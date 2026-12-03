@@ -60,9 +60,54 @@ test('role change and suspension are reported together', () => {
   ]);
 });
 
-test('grant-only changes notify nobody (handled in step 5)', () => {
-  const p = teamEvents(active, { ...active, grants: { 'products.manage': {} } });
-  assert.deepStrictEqual(p, { notify: [], inviteStatus: null, roster: null });
+const NOW = Date.UTC(2026, 11, 4, 12);
+const at = (h) => ({ toMillis: () => NOW + h * 3600e3 });
+const grant = (h) => ({ grantedBy: 'o', expiresAt: h == null ? null : at(h) });
+
+test('giving extra permissions notifies the member, one each', () => {
+  const p = teamEvents(active, {
+    ...active, grants: { 'products.manage': grant(5), 'sales.edit': grant(null) },
+  }, NOW);
+  assert.deepStrictEqual(p.notify, [
+    { kind: 'team.permissionGranted', to: 'member', permission: 'products.manage', expiresAt: NOW + 5 * 3600e3 },
+    { kind: 'team.permissionGranted', to: 'member', permission: 'sales.edit', expiresAt: null },
+  ]);
+  assert.strictEqual(p.roster, null);
+});
+
+test('extending a grant re-notifies; unchanged grants do not', () => {
+  const before = { ...active, grants: { 'products.manage': grant(5) } };
+  assert.strictEqual(teamEvents(before, { ...before }, NOW).notify.length, 0);
+  const extended = teamEvents(before, { ...active, grants: { 'products.manage': grant(24) } }, NOW);
+  assert.deepStrictEqual(extended.notify.map((n) => n.kind), ['team.permissionGranted']);
+});
+
+test('revoking notifies; clearing an expired grant does not', () => {
+  const before = { ...active, grants: { 'products.manage': grant(5), 'sales.edit': grant(-1) } };
+  const p = teamEvents(before, { ...active, grants: {} }, NOW);
+  assert.deepStrictEqual(p.notify, [
+    { kind: 'team.permissionRevoked', to: 'member', permission: 'products.manage' },
+  ]);
+});
+
+test('grant texts name the permission and how long', () => {
+  const c = { businessName: 'Shop', permission: 'products.manage', now: NOW };
+  assert.strictEqual(
+    notificationText('team.permissionGranted', { ...c, expiresAt: NOW + 5 * 3600e3 }).body,
+    'You can now: Manage products and stock for 5 hours.',
+  );
+  assert.strictEqual(
+    notificationText('team.permissionGranted', { ...c, expiresAt: NOW + 72 * 3600e3 }).body,
+    'You can now: Manage products and stock for 3 days.',
+  );
+  assert.strictEqual(
+    notificationText('team.permissionGranted', { ...c, expiresAt: null }).body,
+    'You can now: Manage products and stock.',
+  );
+  assert.strictEqual(
+    notificationText('team.permissionRevoked', c).body,
+    'You can no longer: Manage products and stock.',
+  );
 });
 
 test('texts name the people, business and role', () => {

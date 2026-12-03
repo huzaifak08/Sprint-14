@@ -81,13 +81,14 @@ exports.onParticipantWritten = onDocumentWritten(
       role: link.role,
     };
 
-    for (const { kind, to } of plan.notify) {
+    for (const { kind, to, permission, expiresAt } of plan.notify) {
       const recipient = to === 'member' ? userId : inviterId;
       if (!recipient) continue;
       const isInvite = kind === 'team.invite';
-      const { title, body } = notificationText(kind, context);
+      const { title, body } = notificationText(kind, { ...context, permission, expiresAt });
+      const suffix = permission ? `_${permission}` : '';
       await sendNotification(db, {
-        id: isInvite ? inviteNotificationId(linkId) : `${event.id}_${kind}`,
+        id: isInvite ? inviteNotificationId(linkId) : `${event.id}_${kind}${suffix}`,
         replace: isInvite,
         eventId: event.id,
         userId: recipient,
@@ -100,6 +101,7 @@ exports.onParticipantWritten = onDocumentWritten(
           role: link.role,
           businessName: context.businessName,
           memberId: userId,
+          ...(permission ? { permission, expiresAt: expiresAt ?? null } : {}),
           ...(isInvite ? { status: 'pending', inviterName: context.inviterName } : {}),
         },
       });

@@ -3,6 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:digital_munshi/helpers/constants.dart'; // Contains our central firestore refs
 import 'package:digital_munshi/models/participant_model.dart';
 import 'package:digital_munshi/models/user_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/permissions/permission_grant.dart';
 
 class ParticipantService {
   final FirebaseFirestore firestore = FirebaseFirestore.instance;
@@ -112,6 +114,40 @@ class ParticipantService {
       dev.log("Error changing participant role: $e", error: e);
       throw Exception("Failed to change user access privileges: $e");
     }
+  }
+
+  /// Gives [permission] to a member (or changes its end), or takes it back
+  /// when [grant] is null. Touches only that one permission.
+  Future<void> setGrant({
+    required String businessId,
+    required String userId,
+    required Permission permission,
+    required PermissionGrant? grant,
+  }) {
+    return firestore
+        .collection(participantsCollection)
+        .doc("${businessId}_$userId")
+        .update({
+          // The key contains a dot, so it must be a FieldPath.
+          FieldPath(['grants', permission.key]):
+              grant?.toMap() ?? FieldValue.delete(),
+        });
+  }
+
+  /// Uploads a member's whole set of extra permissions (offline retry).
+  Future<void> replaceGrants({
+    required String businessId,
+    required String userId,
+    required Map<Permission, PermissionGrant> grants,
+  }) {
+    return firestore
+        .collection(participantsCollection)
+        .doc("${businessId}_$userId")
+        .update({
+          'grants': {
+            for (final g in grants.values) g.permission.key: g.toMap(),
+          },
+        });
   }
 
   /// --- 3. TOGGLE ACTIVE STATUS (SUSPEND STAFF) ---

@@ -15,6 +15,7 @@ import 'package:digital_munshi/models/user_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/participant_provider/participant_provider.dart';
 import 'package:digital_munshi/providers/user_provider/user_provider.dart';
+import 'package:digital_munshi/views/business_views/member_permissions_sheet.dart';
 
 class ParticipantsManagementView extends ConsumerStatefulWidget {
   final String businessId;
@@ -160,6 +161,9 @@ class _ParticipantsManagementViewState
                           : access.can(Permission.teamInvite) &&
                                 access.rank > (member.businessRole?.rank ?? 0),
                       canChangeRole: access.assignableRoles.length > 1,
+                      canGrant:
+                          member.hasJoined &&
+                          access.canRevokeFrom(member.businessRole),
                       onAction: (action) =>
                           _handleMenuAction(action, member, access),
                     );
@@ -438,6 +442,15 @@ class _ParticipantsManagementViewState
       return;
     }
 
+    if (action == 'grants') {
+      showMemberPermissionsSheet(
+        context,
+        businessId: widget.businessId,
+        userId: participant.userId,
+      );
+      return;
+    }
+
     // The menu is only shown when allowed; re-check in case access changed.
     if (!access.canManageMember(participant.businessRole)) {
       AppToast.error("You can't manage this team member.");
@@ -540,12 +553,16 @@ class _StaffRosterTileItem extends ConsumerWidget {
   final ParticipantModel participant;
   final bool canManage;
   final bool canChangeRole;
+
+  /// May give or take back this member's extra permissions.
+  final bool canGrant;
   final ValueChanged<String> onAction;
 
   const _StaffRosterTileItem({
     required this.participant,
     required this.canManage,
     required this.canChangeRole,
+    required this.canGrant,
     required this.onAction,
   });
 
@@ -638,6 +655,18 @@ class _StaffRosterTileItem extends ConsumerWidget {
                   Row(
                     children: [
                       RoleBadge(participant.role),
+                      if (participant.hasJoined &&
+                          _activeExtras(participant) > 0) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          "+${_activeExtras(participant)} EXTRA",
+                          style: const TextStyle(
+                            color: Colors.green,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
                       if (_statusLabel(participant) case (
                         final String text,
                         final Color color,
@@ -657,7 +686,7 @@ class _StaffRosterTileItem extends ConsumerWidget {
                 ],
               ),
             ),
-            if (canManage)
+            if (canManage || canGrant)
               PopupMenuButton<String>(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -689,34 +718,44 @@ class _StaffRosterTileItem extends ConsumerWidget {
                         ),
                       ]
                     : [
-                        if (canChangeRole)
+                        if (canGrant)
+                          const PopupMenuItem(
+                            value: 'grants',
+                            child: LabelIcon(
+                              icon: Icons.add_moderator_outlined,
+                              text: "Extra Permissions",
+                            ),
+                          ),
+                        if (canManage && canChangeRole)
                           PopupMenuItem(
                             value: 'role',
                             child: LabelIcon(
                               icon: Icons.shield_outlined,
-                              text: "Change Permissions",
+                              text: "Change Role",
                             ),
                           ),
-                        PopupMenuItem(
-                          value: 'toggle_status',
-                          child: LabelIcon(
-                            icon: participant.isActive
-                                ? Icons.lock_outline_rounded
-                                : Icons.lock_open_rounded,
-                            text: participant.isActive
-                                ? "Suspend Access"
-                                : "Restore Access",
+                        if (canManage) ...[
+                          PopupMenuItem(
+                            value: 'toggle_status',
+                            child: LabelIcon(
+                              icon: participant.isActive
+                                  ? Icons.lock_outline_rounded
+                                  : Icons.lock_open_rounded,
+                              text: participant.isActive
+                                  ? "Suspend Access"
+                                  : "Restore Access",
+                            ),
                           ),
-                        ),
-                        const PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: 'remove',
-                          child: LabelIcon(
-                            icon: Icons.person_remove_outlined,
-                            text: "Offboard Staff",
-                            color: Colors.red,
+                          const PopupMenuDivider(),
+                          PopupMenuItem(
+                            value: 'remove',
+                            child: LabelIcon(
+                              icon: Icons.person_remove_outlined,
+                              text: "Offboard Staff",
+                              color: Colors.red,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
               ),
           ],
@@ -724,6 +763,12 @@ class _StaffRosterTileItem extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Extra permissions of [p] still in effect.
+int _activeExtras(ParticipantModel p) {
+  final now = DateTime.now();
+  return p.grants.values.where((g) => g.isActiveAt(now)).length;
 }
 
 /// Status shown next to a member's role, if any.

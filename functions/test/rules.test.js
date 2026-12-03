@@ -17,6 +17,8 @@ const {
   deleteDoc,
   serverTimestamp,
   Timestamp,
+  FieldPath,
+  deleteField,
 } = require('firebase/firestore');
 
 const BID = 'shop';
@@ -232,6 +234,22 @@ test('extra permissions: granted downward, never owner-only, not to yourself', a
   await assertFails(updateDoc(doc(as('owner'), 'participants', `${BID}_sara`), grant('business.delete')));
   await assertFails(updateDoc(doc(as('sam'), 'participants', `${BID}_sam`), grant('products.manage')));
   await assertFails(updateDoc(doc(as('manager'), 'participants', `${BID}_admin`), grant('sales.edit')));
+});
+
+test('one permission at a time, as the app writes it (FieldPath)', async () => {
+  const ref = (uid, target) => doc(as(uid), 'participants', `${BID}_${target}`);
+  const give = (uid, target, key) => updateDoc(
+    ref(uid, target), new FieldPath('grants', key),
+    { grantedBy: uid, grantedAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 5 * 3600e3) },
+  );
+  await assertSucceeds(give('manager', 'sam', 'sales.viewProfit'));
+  await assertFails(give('manager', 'sam', 'business.delete'));
+  await assertFails(give('sara', 'sam', 'products.manage'));
+  // Not before they accept the invite.
+  await assertFails(give('manager', 'pend', 'products.manage'));
+  // Taking back: only from lower ranks, by someone with team.grant.
+  await assertFails(updateDoc(ref('sam', 'temp'), new FieldPath('grants', 'products.manage'), deleteField()));
+  await assertSucceeds(updateDoc(ref('manager', 'temp'), new FieldPath('grants', 'products.manage'), deleteField()));
 });
 
 test('active extra permissions apply; expired ones do not', async () => {

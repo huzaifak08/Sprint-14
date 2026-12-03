@@ -5,6 +5,10 @@ import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/participant_table.dart';
 import 'package:digital_munshi/models/participant_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/permissions/permission_denied.dart';
+import 'package:digital_munshi/permissions/permission_grant.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/services/participant_service.dart';
 import 'dart:developer' as dev;
@@ -121,6 +125,115 @@ class ParticipantNotifier extends _$ParticipantNotifier {
     final current = state.value ?? [];
     state = AsyncData(current.where((p) => p.userId != userId).toList());
     await ParticipantTable.hardDeleteParticipant("${businessId}_$userId");
+  }
+
+  /// --- MUTATION: GIVE / TAKE BACK AN EXTRA PERMISSION ---
+  /// Gives [permission] to [userId] until [expiresAt] (null = for good).
+  /// Shows at once; uploads now or on the next sync if offline.
+  Future<void> grantPermission({
+    required String businessId,
+    required String userId,
+    required Permission permission,
+    DateTime? expiresAt,
+  }) async {
+    final member = _member(userId);
+    if (member == null) return;
+    final access = ref.read(businessAccessProvider(businessId));
+    ensureAllowed(
+      member.hasJoined && access.canGrant(permission, member.businessRole),
+      'give this permission',
+    );
+    if (expiresAt != null && !expiresAt.isAfter(DateTime.now())) {
+      throw ArgumentError('The end time must be in the future.');
+    }
+    await _changeGrant(
+      member,
+      permission,
+      PermissionGrant(
+        permission: permission,
+        grantedBy: access.userId,
+        grantedAt: DateTime.now(),
+        expiresAt: expiresAt,
+      ),
+    );
+  }
+
+  /// Takes [permission] back from [userId] (also clears an expired one).
+  Future<void> revokePermission({
+    required String businessId,
+    required String userId,
+    required Permission permission,
+  }) async {
+    final member = _member(userId);
+    if (member == null || !member.grants.containsKey(permission)) return;
+    ensureAllowed(
+      ref
+          .read(businessAccessProvider(businessId))
+          .canRevokeFrom(member.businessRole),
+      'take back permissions',
+    );
+    await _changeGrant(member, permission, null);
+  }
+
+  ParticipantModel? _member(String userId) =>
+      (state.value ?? const []).where((p) => p.userId == userId).firstOrNull;
+
+  Future<void> _changeGrant(
+    ParticipantModel member,
+    Permission permission,
+    PermissionGrant? grant,
+  ) async {
+    final grants = {...member.grants};
+    grant == null ? grants.remove(permission) : grants[permission] = grant;
+    final modified = member.copyWith(
+      grants: grants,
+      isSynced: false,
+      lastSyncAttempt: DateTime.now(),
+    );
+    final list = [...?state.value];
+    final i = list.indexWhere((p) => p.id == member.id);
+    if (i != -1) list[i] = modified;
+    state = AsyncData(list);
+    await ParticipantTable.saveParticipant(modified);
+
+    try {
+      await _participantService.setGrant(
+        businessId: member.businessId,
+        userId: member.userId,
+        permission: permission,
+        grant: grant,
+      );
+      // Only mark synced if nothing else changed meanwhile.
+      await LocalCacheManager.markSyncedIfUnchanged(
+        ParticipantTable.tableName,
+        modified.toJsonDb(),
+      );
+    } catch (e) {
+      if (isPermissionDenied(e)) {
+        await _restoreFromCloud(modified);
+        rethrow;
+      }
+      dev.log("Grant change saved offline: $e", name: "ParticipantProvider");
+    }
+  }
+
+  /// Replaces a refused local change with the cloud copy.
+  Future<void> _restoreFromCloud(ParticipantModel local) async {
+    final cloud = await _participantService.fetchPermissions(
+      businessId: local.businessId,
+      userId: local.userId,
+    );
+    if (cloud == null) {
+      await ParticipantTable.hardDeleteParticipant(local.id);
+    } else {
+      await ParticipantTable.saveParticipant(cloud);
+    }
+    final list = [...?state.value];
+    final i = list.indexWhere((p) => p.id == local.id);
+    if (i != -1) {
+      cloud == null ? list.removeAt(i) : list[i] = cloud;
+      state = AsyncData(list);
+    }
   }
 
   /// --- MUTATION: TOGGLE ACCESS STATUS (LOCK / SUSPEND) ---
@@ -269,12 +382,23 @@ class ParticipantNotifier extends _$ParticipantNotifier {
             userId: participant.userId,
             newRole: participant.role,
           );
+          await _participantService.replaceGrants(
+            businessId: participant.businessId,
+            userId: participant.userId,
+            grants: participant.grants,
+          );
 
-          await ParticipantTable.saveParticipant(
-            participant.copyWith(isSynced: true),
+          await LocalCacheManager.markSyncedIfUnchanged(
+            ParticipantTable.tableName,
+            participant.toJsonDb(),
           );
         }
       } catch (e) {
+        if (isPermissionDenied(e)) {
+          // Not allowed (any more): drop the local change.
+          await _restoreFromCloud(participant);
+          continue;
+        }
         dev.log(
           "Sync sequence failed for transaction ID [${participant.id}]: $e",
         );

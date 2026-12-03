@@ -44,6 +44,25 @@ void main() {
     expect(rules, contains("perm != 'business.delete'"));
   });
 
+  test('server notification labels cover every grantable permission', () {
+    final js = File('functions/src/teamEvents.js').readAsStringSync();
+    final block = RegExp(
+      '// BEGIN permission labels(.*?)// END permission labels',
+      dotAll: true,
+    ).firstMatch(js);
+    expect(block, isNotNull, reason: 'markers in teamEvents.js missing');
+    final labels = {
+      for (final m in RegExp(
+        "'([^']+)': '([^']*)'",
+      ).allMatches(block!.group(1)!))
+        m.group(1)!: m.group(2)!,
+    };
+    expect(labels, {
+      for (final p in Permission.values.where((p) => p.grantable))
+        p.key: p.label,
+    });
+  });
+
   test('every role rank in the app appears in the rules', () {
     for (final role in BusinessRoles.all) {
       expect(

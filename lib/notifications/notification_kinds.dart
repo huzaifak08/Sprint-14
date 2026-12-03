@@ -34,6 +34,16 @@ class NotificationKind {
     NotificationKind('team.suspended', Icons.lock_outline_rounded, Colors.red),
     NotificationKind('team.restored', Icons.lock_open_rounded, Colors.teal),
     NotificationKind(
+      'team.permissionGranted',
+      Icons.add_moderator_outlined,
+      Colors.green,
+    ),
+    NotificationKind(
+      'team.permissionRevoked',
+      Icons.remove_moderator_outlined,
+      Colors.orange,
+    ),
+    NotificationKind(
       'team.removed',
       Icons.person_remove_outlined,
       Colors.redAccent,

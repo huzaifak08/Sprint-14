@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/permissions/permission_grant.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
@@ -68,6 +69,11 @@ class BusinessSettingsView extends ConsumerWidget {
             const SizedBox(height: 24),
             _TeamSection(business: business, access: access),
             const SizedBox(height: 24),
+            if (_myExtras(access).isNotEmpty) ...[
+              const _SectionLabel("YOUR EXTRA PERMISSIONS"),
+              _MyExtrasCard(grants: _myExtras(access)),
+              const SizedBox(height: 24),
+            ],
             const _SectionLabel("SALE PREFERENCES"),
             _PreferencesCard(
               business: business,
@@ -80,6 +86,58 @@ class BusinessSettingsView extends ConsumerWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The signed-in member's extra permissions still in effect, soonest
+/// ending first (none for the owner, who has everything).
+List<PermissionGrant> _myExtras(BusinessAccess access) {
+  if (access.isOwner) return const [];
+  final now = DateTime.now();
+  return access.grants.values
+      .where(
+        (g) =>
+            g.isActiveAt(now) &&
+            !access.role!.permissions.contains(g.permission),
+      )
+      .toList()
+    ..sort((a, b) {
+      final x = a.expiresAt, y = b.expiresAt;
+      if (x == null || y == null) return x == null ? 1 : -1;
+      return x.compareTo(y);
+    });
+}
+
+/// What this member may do beyond their role, and until when. The list
+/// refreshes by itself when one ends (the access provider rebuilds then).
+class _MyExtrasCard extends StatelessWidget {
+  final List<PermissionGrant> grants;
+  const _MyExtrasCard({required this.grants});
+
+  static final _when = DateFormat('EEE d MMM, h:mm a');
+
+  @override
+  Widget build(BuildContext context) {
+    return _Card(
+      child: Column(
+        children: [
+          for (final g in grants)
+            ListTile(
+              leading: const Icon(
+                Icons.add_moderator_outlined,
+                color: Colors.green,
+              ),
+              title: Text(g.permission.label),
+              subtitle: Text(
+                g.isPermanent
+                    ? "Until removed"
+                    : "Until ${_when.format(g.expiresAt!)}",
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+        ],
       ),
     );
   }

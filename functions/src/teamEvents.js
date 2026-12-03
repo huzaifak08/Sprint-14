@@ -9,6 +9,77 @@
 
 const ROLE_LABELS = { owner: 'Owner', manager: 'Manager', admin: 'Manager', salesman: 'Salesman' };
 
+// Labels for permissions that can be given as extras, used in notification
+// text. Mirrors lib/permissions/permission.dart; the Dart test
+// test/permissions/rules_sync_test.dart fails if a grantable one is missing.
+const PERMISSION_LABELS = {
+  // BEGIN permission labels
+  'business.edit': 'Edit business details',
+  'settings.edit': 'Change business settings',
+  'team.view': 'See the team',
+  'team.invite': 'Invite team members',
+  'team.manage': 'Manage team members',
+  'team.grant': 'Give extra permissions',
+  'products.view': 'See products and stock',
+  'products.manage': 'Manage products and stock',
+  'sales.create': 'Record sales',
+  'sales.edit': 'Edit sales',
+  'sales.deleteAny': 'Delete any sale',
+  'sales.deleteOwn': 'Delete own sales (same day)',
+  'sales.viewProfit': 'See cost and profit',
+  'expenses.view': 'See expenses',
+  'expenses.create': 'Add expenses',
+  'expenses.edit': 'Edit expenses',
+  'expenses.deleteAny': 'Delete any expense',
+  'expenses.deleteOwn': 'Delete own expenses (same day)',
+  // END permission labels
+};
+
+function permissionLabel(key) {
+  return PERMISSION_LABELS[key] || key;
+}
+
+/** Milliseconds of a stored expiresAt (Firestore Timestamp, Date or null). */
+function millis(t) {
+  if (!t) return null;
+  if (typeof t.toMillis === 'function') return t.toMillis();
+  if (t instanceof Date) return t.getTime();
+  return null;
+}
+
+/**
+ * Extra permissions given (new or with a changed end) and taken back,
+ * between two grants maps. Removing a grant that had already run out is
+ * housekeeping, not a revoke, and isn't reported.
+ */
+function grantChanges(beforeGrants = {}, afterGrants = {}, now = Date.now()) {
+  const b = beforeGrants || {};
+  const a = afterGrants || {};
+  const granted = [];
+  const revoked = [];
+  for (const key of Object.keys(a)) {
+    const end = millis(a[key]?.expiresAt);
+    if (!(key in b) || millis(b[key]?.expiresAt) !== end) {
+      if (end === null || end > now) granted.push({ permission: key, expiresAt: end });
+    }
+  }
+  for (const key of Object.keys(b)) {
+    if (key in a) continue;
+    const end = millis(b[key]?.expiresAt);
+    if (end === null || end > now) revoked.push({ permission: key });
+  }
+  return { granted, revoked };
+}
+
+/** "for 5 hours", "for 3 days", or '' for no end. */
+function durationPhrase(expiresAt, now = Date.now()) {
+  if (expiresAt == null) return '';
+  const hours = Math.max(1, Math.round((expiresAt - now) / 3600e3));
+  if (hours < 48) return ` for ${hours} hour${hours === 1 ? '' : 's'}`;
+  const days = Math.round(hours / 24);
+  return ` for ${days} days`;
+}
+
 function roleLabel(role) {
   return ROLE_LABELS[role] || 'Member';
 }
@@ -31,50 +102,50 @@ function statusOf(doc) {
  *   inviteStatus: new state for the member's invite notification.
  *   roster: change to the business's participantIds.
  */
-function teamEvents(before, after) {
+function teamEvents(before, after, now = Date.now()) {
   const was = statusOf(before);
-  const now = statusOf(after);
+  const status = statusOf(after);
   const out = { notify: [], inviteStatus: null, roster: null };
 
   // A new invite, or inviting again after a decline.
-  if (now === 'invited' && was !== 'invited') {
+  if (status === 'invited' && was !== 'invited') {
     out.notify.push({ kind: 'team.invite', to: 'member' });
     out.notify.push({ kind: 'team.inviteSent', to: 'inviter' });
     out.inviteStatus = 'pending';
     return out;
   }
 
-  if (was === 'invited' && now === 'active') {
+  if (was === 'invited' && status === 'active') {
     out.notify.push({ kind: 'team.inviteAccepted', to: 'inviter' });
     out.inviteStatus = 'accepted';
     out.roster = 'add';
     return out;
   }
 
-  if (was === 'invited' && now === 'declined') {
+  if (was === 'invited' && status === 'declined') {
     out.notify.push({ kind: 'team.inviteDeclined', to: 'inviter' });
     out.inviteStatus = 'declined';
     return out;
   }
 
-  if (was === 'invited' && now === null) {
+  if (was === 'invited' && status === null) {
     out.inviteStatus = 'cancelled';
     return out;
   }
 
-  if (was === 'active' && now === null) {
+  if (was === 'active' && status === null) {
     out.notify.push({ kind: 'team.removed', to: 'member' });
     out.roster = 'remove';
     return out;
   }
 
   // Members created active (before invites existed) still join the roster.
-  if (was === null && now === 'active') {
+  if (was === null && status === 'active') {
     out.roster = 'add';
     return out;
   }
 
-  if (was === 'active' && now === 'active') {
+  if (was === 'active' && status === 'active') {
     if (before.role !== after.role) {
       out.notify.push({ kind: 'team.roleChanged', to: 'member' });
     }
@@ -84,6 +155,13 @@ function teamEvents(before, after) {
         to: 'member',
       });
     }
+    const { granted, revoked } = grantChanges(before.grants, after.grants, now);
+    for (const g of granted) {
+      out.notify.push({ kind: 'team.permissionGranted', to: 'member', ...g });
+    }
+    for (const r of revoked) {
+      out.notify.push({ kind: 'team.permissionRevoked', to: 'member', ...r });
+    }
   }
   return out;
 }
@@ -92,7 +170,8 @@ function teamEvents(before, after) {
  * Title and body for a notification. The server owns the wording (it is
  * also the push text); the app picks icon and actions by kind.
  * @param {string} kind
- * @param {{businessName: string, memberName: string, inviterName: string, role: string}} c
+ * @param {{businessName: string, memberName: string, inviterName: string,
+ *   role: string, permission?: string, expiresAt?: number|null, now?: number}} c
  */
 function notificationText(kind, c) {
   const role = roleLabel(c.role);
@@ -126,9 +205,22 @@ function notificationText(kind, c) {
       return { title: 'Access suspended', body: `Your access to ${biz} was suspended.` };
     case 'team.restored':
       return { title: 'Access restored', body: `Your access to ${biz} was restored.` };
+    case 'team.permissionGranted':
+      return {
+        title: `New permission in ${biz}`,
+        body: `You can now: ${permissionLabel(c.permission)}`
+          + `${durationPhrase(c.expiresAt, c.now)}.`,
+      };
+    case 'team.permissionRevoked':
+      return {
+        title: `Permission removed in ${biz}`,
+        body: `You can no longer: ${permissionLabel(c.permission)}.`,
+      };
     default:
       return { title: 'Digital Munshi', body: '' };
   }
 }
 
-module.exports = { teamEvents, notificationText, roleLabel };
+module.exports = {
+  teamEvents, notificationText, roleLabel, grantChanges, durationPhrase, PERMISSION_LABELS,
+};
