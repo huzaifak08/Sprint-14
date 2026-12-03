@@ -116,6 +116,27 @@ class LedgerNotifier extends _$LedgerNotifier {
     syncPendingLedgers();
   }
 
+  /// --- BULK DELETE (Soft) ---
+  /// Removes all [ledgerIds] from the view at once, writes their delete
+  /// markers locally, then runs a single sync pass.
+  Future<void> deleteLedgers(Set<String> ledgerIds) async {
+    if (ledgerIds.isEmpty) return;
+    final current = state.value ?? [];
+    final markers = [
+      for (final l in current)
+        if (ledgerIds.contains(l.id))
+          l.copyWith(isDeleted: true, isSynced: false, lastSyncAttempt: null),
+    ];
+    if (markers.isEmpty) return;
+
+    state = AsyncData(current.where((l) => !ledgerIds.contains(l.id)).toList());
+
+    for (final m in markers) {
+      await LedgerTable.saveSingleLedger(m);
+    }
+    syncPendingLedgers();
+  }
+
   /// --- BACKGROUND CLOUD SYNC PIPELINE ENGINE ---
   /// Serialised with [SyncLock] so overlapping calls never double-upload.
   Future<void> syncPendingLedgers() {

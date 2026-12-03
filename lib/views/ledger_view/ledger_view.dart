@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/models/ledger_model.dart';
@@ -561,12 +562,21 @@ class _ResultsBar extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${selIds.length} selected',
+                    '${selected.length} selected',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  Text(
-                    'In ${_fmt(t.income)} · Out ${_fmt(t.expense)} · Net ${_fmt(t.net)}',
-                    style: const TextStyle(fontSize: 12),
+                  // Fixed-height pinned bar: keep totals on one line and
+                  // scale down for large amounts instead of wrapping.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'In ${_fmt(t.income)} · Out ${_fmt(t.expense)} · Net ${_fmt(t.net)}',
+                      maxLines: 1,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ],
               ),
@@ -576,6 +586,18 @@ class _ResultsBar extends ConsumerWidget {
                 filtered.map((l) => l.id).whereType<String>(),
               ),
               child: const Text('All'),
+            ),
+            IconButton(
+              tooltip: 'Delete selected',
+              icon: const Icon(Icons.delete_outline_rounded),
+              color: _expenseColor,
+              onPressed: selected.isEmpty
+                  ? null
+                  : () => _confirmBulkDelete(
+                      context,
+                      ref,
+                      selected.map((l) => l.id).whereType<String>().toSet(),
+                    ),
             ),
             IconButton(
               tooltip: 'Done',
@@ -626,6 +648,48 @@ class _ResultsBar extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmBulkDelete(
+    BuildContext context,
+    WidgetRef ref,
+    Set<String> ids,
+  ) async {
+    final count = ids.length;
+    final noun = count == 1 ? 'transaction' : 'transactions';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text('Delete $count $noun?'),
+        content: Text(
+          'This will permanently remove the selected $noun from your ledger.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'CANCEL',
+              style: TextStyle(color: Theme.of(ctx).colorScheme.onSurface),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('DELETE'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    // Leave selection mode first so the bar doesn't flash stale counts.
+    ref.read(ledgerUiProvider.notifier).toggleSelectionMode();
+    await ref.read(ledgerProvider.notifier).deleteLedgers({...ids});
+    AppToast.success('Deleted $count $noun');
   }
 
   Widget _stat(String label, double value, Color color) {
