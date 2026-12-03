@@ -33,10 +33,13 @@ service cloud.firestore {
       return signedIn() && businessDoc(bid).data.ownerId == uid();
     }
 
+    // An accepted (not pending or declined), unsuspended team member.
+    // Links made before invites existed have no status and count as active.
     function isActiveStaff(bid) {
       return signedIn()
         && exists(staffDoc(bid))
-        && get(staffDoc(bid)).data.isActive == true;
+        && get(staffDoc(bid)).data.isActive == true
+        && get(staffDoc(bid)).data.get('status', 'active') == 'active';
     }
 
     function isMember(bid) {
@@ -172,11 +175,14 @@ service cloud.firestore {
         allow read, write: if signedIn() && uid() == userId;
       }
 
+      // Written only by Cloud Functions; the user can read, mark as read
+      // and delete their own.
       match /notifications/{notificationId} {
-        allow read, update, delete: if signedIn() && uid() == userId;
-        // Anyone signed in can send a notification to this user, but it
-        // must be addressed to them.
-        allow create: if signedIn() && request.resource.data.userId == userId;
+        allow read, delete: if signedIn() && uid() == userId;
+        allow update: if signedIn() && uid() == userId
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['isRead', 'readAt']);
+        allow create: if false;
       }
     }
 
@@ -200,10 +206,10 @@ service cloud.firestore {
       allow delete: if can(bid, 'business.delete');
 
       function businessUpdateAllowed(bid, changed) {
-        return (!changed.hasAny(['settings']) || can(bid, 'settings.edit'))
-          && (!changed.hasAny(['participantIds'])
-              || can(bid, 'team.invite') || can(bid, 'team.manage'))
-          && (changed.removeAll(['settings', 'participantIds']).size() == 0
+        // participantIds is kept by the onParticipantWritten function.
+        return !changed.hasAny(['participantIds', 'ownerId'])
+          && (!changed.hasAny(['settings']) || can(bid, 'settings.edit'))
+          && (changed.removeAll(['settings']).size() == 0
               || can(bid, 'business.edit'));
       }
 
@@ -267,23 +273,59 @@ service cloud.firestore {
         resource.data.userId == uid() || isMember(resource.data.businessId)
       );
 
-      allow create: if signedIn()
-        && linkId == request.resource.data.businessId + '_' + request.resource.data.userId
-        && can(request.resource.data.businessId, 'team.invite')
-        && roleRank(request.resource.data.role) > 0
-        && myRank(request.resource.data.businessId) > roleRank(request.resource.data.role)
-        && request.resource.data.get('grants', {}).size() == 0;
+      // Joining takes consent: a link starts as a pending invite and only
+      // the invited user can accept (-> active) or decline it.
+      allow create: if signedIn() && isValidInvite(linkId);
 
       allow update: if signedIn()
         && request.resource.data.businessId == resource.data.businessId
         && request.resource.data.userId == resource.data.userId
-        && memberUpdateAllowed(
-             resource.data.businessId,
-             request.resource.data.diff(resource.data).affectedKeys());
+        && (
+          // Invite again after a decline.
+          (resource.data.get('status', 'active') == 'declined'
+            && isValidInvite(linkId))
+          // The invited user answers.
+          || isInviteAnswer()
+          // Managing an accepted member.
+          || (resource.data.get('status', 'active') == 'active'
+            && request.resource.data.get('status', 'active') == 'active'
+            && memberUpdateAllowed(
+                 resource.data.businessId,
+                 request.resource.data.diff(resource.data).affectedKeys()))
+        );
 
+      // Removing a member needs team.manage; withdrawing a pending or
+      // declined invite only team.invite. Either way, ranked below me.
       allow delete: if signedIn()
-        && can(resource.data.businessId, 'team.manage')
-        && myRank(resource.data.businessId) > roleRank(resource.data.role);
+        && myRank(resource.data.businessId) > roleRank(resource.data.role)
+        && (can(resource.data.businessId, 'team.manage')
+            || (resource.data.get('status', 'active') != 'active'
+                && can(resource.data.businessId, 'team.invite')));
+
+      function isValidInvite(linkId) {
+        let d = request.resource.data;
+        let bid = d.businessId;
+        return linkId == bid + '_' + d.userId
+          && d.userId != uid()
+          && d.userId != businessDoc(bid).data.ownerId
+          && d.status == 'invited'
+          && d.invitedBy == uid()
+          && d.invitedAt == request.time
+          && d.isActive == true
+          && can(bid, 'team.invite')
+          && roleRank(d.role) > 0
+          && myRank(bid) > roleRank(d.role)
+          && d.get('grants', {}).size() == 0;
+      }
+
+      function isInviteAnswer() {
+        return resource.data.userId == uid()
+          && resource.data.get('status', 'active') == 'invited'
+          && request.resource.data.status in ['active', 'declined']
+          && request.resource.data.respondedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'respondedAt']);
+      }
 
       function memberUpdateAllowed(bid, changed) {
         let newRole = request.resource.data.role;

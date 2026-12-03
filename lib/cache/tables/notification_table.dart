@@ -16,8 +16,8 @@ class NotificationTable {
         businessId TEXT,
         title TEXT NOT NULL,
         body TEXT NOT NULL,
-        actionType TEXT NOT NULL,
-        payload TEXT NOT NULL,
+        type TEXT NOT NULL,
+        data TEXT NOT NULL,
         createdAt TEXT NOT NULL,
         readAt TEXT,
         isRead INTEGER NOT NULL,
@@ -30,6 +30,13 @@ class NotificationTable {
       "Notification Table Structural Init Completed",
       name: "NotificationTable",
     );
+  }
+
+  /// v23: notifications became typed (type + data). The table is only a
+  /// cache of the cloud, so it is rebuilt rather than migrated.
+  static Future<void> migrateV23(Database db) async {
+    await db.execute('DROP TABLE IF EXISTS $tableName');
+    await createTable(db);
   }
 
   /// --- SAVE / INSERT SINGLE NOTIFICATION ---

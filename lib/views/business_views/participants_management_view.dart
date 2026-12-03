@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/components/role_badge.dart';
 import 'package:digital_munshi/models/participant_model.dart';
 import 'package:digital_munshi/permissions/business_access.dart';
+import 'package:digital_munshi/services/participant_service.dart';
 import 'package:digital_munshi/permissions/business_role.dart';
 import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
@@ -13,7 +15,6 @@ import 'package:digital_munshi/models/user_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/participant_provider/participant_provider.dart';
 import 'package:digital_munshi/providers/user_provider/user_provider.dart';
-import 'package:digital_munshi/utils/save_send_notification.dart';
 
 class ParticipantsManagementView extends ConsumerStatefulWidget {
   final String businessId;
@@ -68,10 +69,11 @@ class _ParticipantsManagementViewState
             return _buildEmptyState(theme);
           }
 
-          final managersCount = staffList
+          final joined = staffList.where((p) => p.hasJoined);
+          final managersCount = joined
               .where((p) => p.businessRole == BusinessRoles.manager)
               .length;
-          final salesCount = staffList
+          final salesCount = joined
               .where((p) => p.businessRole == BusinessRoles.salesman)
               .length;
 
@@ -151,8 +153,12 @@ class _ParticipantsManagementViewState
                     final member = staffList[index];
                     return _StaffRosterTileItem(
                       participant: member,
-                      // Only members ranked below you can be managed.
-                      canManage: access.canManageMember(member.businessRole),
+                      // Only members ranked below you can be managed;
+                      // invites by anyone who may invite into that role.
+                      canManage: member.hasJoined
+                          ? access.canManageMember(member.businessRole)
+                          : access.can(Permission.teamInvite) &&
+                                access.rank > (member.businessRole?.rank ?? 0),
                       canChangeRole: access.assignableRoles.length > 1,
                       onAction: (action) =>
                           _handleMenuAction(action, member, access),
@@ -371,194 +377,82 @@ class _ParticipantsManagementViewState
     );
   }
 
-  /// --- 2. OVERLAY SHEET: ADD/INVITE NEW STAFF ---
+  /// --- 2. OVERLAY SHEET: INVITE NEW STAFF ---
   void _showInviteStaffSheet(BuildContext context, BusinessAccess access) {
-    final theme = Theme.of(context);
-    final emailController = TextEditingController();
-    // Roles you may invite people as; start on the lowest one.
-    final roles = access.assignableRoles;
-    String selectedRole = roles.last.id;
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-                left: 24,
-                right: 24,
-                top: 16,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey[400],
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    "Add Workspace Staff",
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    "Find your employee by email to sync them into your store operations.",
-                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      labelText: "Employee Email Address",
-                      prefixIcon: const Icon(Icons.mail_outline_rounded),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    "Assign Workspace Access Role",
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedRole,
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    isExpanded: true,
-                    items: [
-                      for (final r in roles)
-                        DropdownMenuItem(
-                          value: r.id,
-                          child: Text(
-                            "${r.label} (${r.description})",
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (val) =>
-                        setModalState(() => selectedRole = val!),
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: theme.colorScheme.primary,
-                        foregroundColor: theme.colorScheme.onPrimary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: () async {
-                        if (emailController.text.isNotEmpty) {
-                          Navigator.pop(context);
-                          try {
-                            await ref
-                                .read(
-                                  participantProvider(
-                                    widget.businessId,
-                                  ).notifier,
-                                )
-                                .inviteUser(
-                                  businessId: widget.businessId,
-                                  email: emailController.text,
-                                  role: selectedRole,
-                                );
-                            if (context.mounted) {
-                              _showSnackBar(
-                                context,
-                                "Staff Invitation Processed Successfully.",
-                              );
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              _showSnackBar(
-                                context,
-                                e.toString(),
-                                isError: true,
-                              );
-                            }
-                          }
-                        }
-                      },
-                      child: const Text(
-                        "Confirm & Send Access",
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => _InviteSheet(
+        businessId: widget.businessId,
+        roles: access.assignableRoles,
+      ),
     );
   }
 
   /// --- ACTIONS ROUTER ENGINE ---
+  /// The server tells the member about every change, so nothing is sent
+  /// from here.
   void _handleMenuAction(
     String action,
     ParticipantModel participant,
     BusinessAccess access,
   ) async {
+    final notifier = ref.read(participantProvider(widget.businessId).notifier);
+
+    // Pending or declined invites: withdraw, or ask again.
+    if (action == 'withdraw') {
+      try {
+        await notifier.withdrawInvite(
+          businessId: widget.businessId,
+          userId: participant.userId,
+        );
+        AppToast.success(
+          participant.isPending
+              ? "Invite withdrawn."
+              : "Removed from the list.",
+        );
+      } catch (e) {
+        AppToast.error("Couldn't withdraw the invite. Check your connection.");
+      }
+      return;
+    }
+    if (action == 'reinvite') {
+      try {
+        final business = await ref.read(
+          singleBusinessProvider(widget.businessId).future,
+        );
+        await notifier.inviteUser(
+          businessId: widget.businessId,
+          ownerId: business.ownerId,
+          userId: participant.userId,
+          role: participant.role,
+        );
+        AppToast.success("Invite sent again.");
+      } catch (e) {
+        AppToast.error(_errorText(e));
+      }
+      return;
+    }
+
     // The menu is only shown when allowed; re-check in case access changed.
     if (!access.canManageMember(participant.businessRole)) {
       AppToast.error("You can't manage this team member.");
       return;
     }
-    final business = await ref.read(
-      singleBusinessProvider(widget.businessId).future,
-    );
-    final notifier = ref.read(participantProvider(widget.businessId).notifier);
-
     if (action == 'toggle_status') {
       notifier.toggleStaffAccess(
         businessId: widget.businessId,
         userId: participant.userId,
         isActive: !participant.isActive,
       );
-
-      saveAndSendNotification(
-        title: "Access Update",
-        body:
-            "Your access has been ${participant.isActive ? "Suspended" : "Restored"} in ${business.name}",
-        receiverId: participant.userId,
-        businessId: widget.businessId,
-      );
     } else if (action == 'remove') {
       notifier.removeStaff(
         businessId: widget.businessId,
         userId: participant.userId,
-      );
-
-      saveAndSendNotification(
-        title: "Removed from ${business.name.toUpperCase()}",
-        body: "Your have been removed from ${business.name}",
-        receiverId: participant.userId,
-        businessId: widget.businessId,
       );
     } else if (action == 'role') {
       _showRoleUpdateDialog(
@@ -607,17 +501,6 @@ class _ParticipantsManagementViewState
                     userId: participant.userId,
                     newRole: roleSelection,
                   );
-
-              String title = "Privileges Modified";
-              String body =
-                  "Your role was changed to ${BusinessRoles.labelOf(roleSelection)}.";
-
-              saveAndSendNotification(
-                title: title,
-                body: body,
-                receiverId: participant.userId,
-                businessId: widget.businessId,
-              );
             },
             child: const Text("Save Privileges"),
           ),
@@ -650,14 +533,6 @@ class _ParticipantsManagementViewState
       ),
     );
   }
-
-  void _showSnackBar(
-    BuildContext context,
-    String message, {
-    bool isError = false,
-  }) {
-    isError ? AppToast.error(message) : AppToast.success(message);
-  }
 }
 
 /// --- 🔥 NEW PRODUCTION HIGH PERFORMANCE CUSTOMER ROSTER CONTAINER ITEM ---
@@ -681,8 +556,9 @@ class _StaffRosterTileItem extends ConsumerWidget {
     // 🔥 Watch the other user's file cache/cloud state by passing their specific UID
     final userFileAsync = ref.watch(userProvider(participant.userId));
 
+    final joined = participant.hasJoined;
     return Opacity(
-      opacity: participant.isActive ? 1.0 : 0.55,
+      opacity: joined && participant.isActive ? 1.0 : 0.55,
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -762,12 +638,15 @@ class _StaffRosterTileItem extends ConsumerWidget {
                   Row(
                     children: [
                       RoleBadge(participant.role),
-                      if (!participant.isActive) ...[
+                      if (_statusLabel(participant) case (
+                        final String text,
+                        final Color color,
+                      )) ...[
                         const SizedBox(width: 6),
-                        const Text(
-                          "• SUSPENDED",
+                        Text(
+                          "• $text",
                           style: TextStyle(
-                            color: Colors.red,
+                            color: color,
                             fontSize: 10,
                             fontWeight: FontWeight.w900,
                           ),
@@ -788,39 +667,345 @@ class _StaffRosterTileItem extends ConsumerWidget {
                   color: theme.colorScheme.onSecondary.withValues(alpha: 0.6),
                 ),
                 onSelected: onAction,
-                itemBuilder: (context) => [
-                  if (canChangeRole)
-                    PopupMenuItem(
-                      value: 'role',
-                      child: LabelIcon(
-                        icon: Icons.shield_outlined,
-                        text: "Change Permissions",
-                      ),
-                    ),
-                  PopupMenuItem(
-                    value: 'toggle_status',
-                    child: LabelIcon(
-                      icon: participant.isActive
-                          ? Icons.lock_outline_rounded
-                          : Icons.lock_open_rounded,
-                      text: participant.isActive
-                          ? "Suspend Access"
-                          : "Restore Access",
-                    ),
-                  ),
-                  const PopupMenuDivider(),
-                  PopupMenuItem(
-                    value: 'remove',
-                    child: LabelIcon(
-                      icon: Icons.person_remove_outlined,
-                      text: "Offboard Staff",
-                      color: Colors.red,
-                    ),
-                  ),
-                ],
+                itemBuilder: (context) => !joined
+                    ? [
+                        if (participant.isDeclined)
+                          const PopupMenuItem(
+                            value: 'reinvite',
+                            child: LabelIcon(
+                              icon: Icons.send_rounded,
+                              text: "Invite Again",
+                            ),
+                          ),
+                        PopupMenuItem(
+                          value: 'withdraw',
+                          child: LabelIcon(
+                            icon: Icons.close_rounded,
+                            text: participant.isPending
+                                ? "Withdraw Invite"
+                                : "Remove From List",
+                            color: Colors.red,
+                          ),
+                        ),
+                      ]
+                    : [
+                        if (canChangeRole)
+                          PopupMenuItem(
+                            value: 'role',
+                            child: LabelIcon(
+                              icon: Icons.shield_outlined,
+                              text: "Change Permissions",
+                            ),
+                          ),
+                        PopupMenuItem(
+                          value: 'toggle_status',
+                          child: LabelIcon(
+                            icon: participant.isActive
+                                ? Icons.lock_outline_rounded
+                                : Icons.lock_open_rounded,
+                            text: participant.isActive
+                                ? "Suspend Access"
+                                : "Restore Access",
+                          ),
+                        ),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: LabelIcon(
+                            icon: Icons.person_remove_outlined,
+                            text: "Offboard Staff",
+                            color: Colors.red,
+                          ),
+                        ),
+                      ],
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Status shown next to a member's role, if any.
+(String, Color)? _statusLabel(ParticipantModel p) {
+  if (p.isPending) return ("INVITE PENDING", Colors.orange);
+  if (p.isDeclined) return ("DECLINED", Colors.red);
+  if (!p.isActive) return ("SUSPENDED", Colors.red);
+  return null;
+}
+
+String _errorText(Object e) => e.toString().replaceFirst('Exception: ', '');
+
+/// Invite by email. As the email is typed, the matching account's name and
+/// photo appear, so the sender can see who they are inviting before sending.
+class _InviteSheet extends ConsumerStatefulWidget {
+  final String businessId;
+  final List<BusinessRole> roles;
+
+  const _InviteSheet({required this.businessId, required this.roles});
+
+  @override
+  ConsumerState<_InviteSheet> createState() => _InviteSheetState();
+}
+
+class _InviteSheetState extends ConsumerState<_InviteSheet> {
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  final _email = TextEditingController();
+  late String _role = widget.roles.last.id; // lowest role first
+  Timer? _debounce;
+
+  /// The email the current lookup is for, so late replies are ignored.
+  String _lookedUp = '';
+  bool _searching = false;
+  UserModel? _found;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _email.dispose();
+    super.dispose();
+  }
+
+  void _onEmailChanged(String value) {
+    _debounce?.cancel();
+    final email = value.trim().toLowerCase();
+    setState(() {
+      _found = null;
+      _lookedUp = email;
+      _searching = _emailPattern.hasMatch(email);
+    });
+    if (!_searching) return;
+    _debounce = Timer(const Duration(milliseconds: 450), () async {
+      UserModel? user;
+      try {
+        user = await ParticipantService().findUserByEmail(email);
+      } catch (_) {
+        user = null;
+      }
+      if (!mounted || _lookedUp != email) return;
+      setState(() {
+        _found = user;
+        _searching = false;
+      });
+    });
+  }
+
+  Future<void> _send() async {
+    final user = _found;
+    if (user == null) return;
+    setState(() => _sending = true);
+    try {
+      final business = await ref.read(
+        singleBusinessProvider(widget.businessId).future,
+      );
+      await ref
+          .read(participantProvider(widget.businessId).notifier)
+          .inviteUser(
+            businessId: widget.businessId,
+            ownerId: business.ownerId,
+            userId: user.uid,
+            role: _role,
+          );
+      if (!mounted) return;
+      Navigator.pop(context);
+      AppToast.success(
+        "Invite sent to ${user.name.isNotEmpty ? user.name : user.email}.",
+      );
+    } catch (e) {
+      if (mounted) setState(() => _sending = false);
+      AppToast.error(_errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        left: 24,
+        right: 24,
+        top: 16,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey[400],
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Text(
+            "Invite to Team",
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            "They'll get an invite to accept. Nothing is shared until they do.",
+            style: TextStyle(color: Colors.grey[600], fontSize: 13),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _email,
+            autofocus: true,
+            keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            onChanged: _onEmailChanged,
+            decoration: InputDecoration(
+              labelText: "Email address",
+              prefixIcon: const Icon(Icons.mail_outline_rounded),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            child: _buildPreview(theme),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: _role,
+            decoration: InputDecoration(
+              labelText: "Role",
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            isExpanded: true,
+            items: [
+              for (final r in widget.roles)
+                DropdownMenuItem(
+                  value: r.id,
+                  child: Text(
+                    "${r.label} (${r.description})",
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (v) => setState(() => _role = v!),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: _found == null || _sending ? null : _send,
+              icon: _sending
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send_rounded),
+              label: const Text(
+                "Send Invite",
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPreview(ThemeData theme) {
+    if (_lookedUp.isEmpty) return const SizedBox(width: double.infinity);
+    if (!_emailPattern.hasMatch(_lookedUp)) {
+      return const SizedBox(width: double.infinity);
+    }
+    if (_searching) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Text("Looking up account...", style: TextStyle(fontSize: 13)),
+          ],
+        ),
+      );
+    }
+    final user = _found;
+    if (user == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.orange.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.person_search_outlined, color: Colors.orange),
+            SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                "No account uses this email. Ask them to sign up first.",
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final name = user.name.isNotEmpty ? user.name : user.email;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          AppNetworkImage(
+            path: user.profilePic,
+            size: 44,
+            isCircle: true,
+            fallbackLetter: name.isNotEmpty ? name[0] : 'U',
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  user.email,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.verified_user_outlined, color: Colors.green),
+        ],
       ),
     );
   }

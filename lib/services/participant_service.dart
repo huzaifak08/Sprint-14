@@ -2,94 +2,92 @@ import 'dart:developer' as dev;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:digital_munshi/helpers/constants.dart'; // Contains our central firestore refs
 import 'package:digital_munshi/models/participant_model.dart';
+import 'package:digital_munshi/models/user_model.dart';
 
 class ParticipantService {
   final FirebaseFirestore firestore = FirebaseFirestore.instance;
 
-  /// --- 1. INVITE / ADD PARTICIPANT BY EMAIL ---
-  /// Finds a user by their registered email address and adds them to the business
-  Future<void> inviteParticipantByEmail({
-    required String businessId,
-    required String email,
-    required String role,
-  }) async {
-    try {
-      dev.log(
-        "Searching for user with email: $email",
-        name: "ParticipantService",
-      );
-
-      // A. Query users collection to find the matching UID.
-      // New accounts store the email lowercased; older accounts stored it as
-      // typed, so fall back to the exact input if the lowercase lookup misses.
-      final normalized = email.trim().toLowerCase();
-      var userQuery = await firestore
+  /// Finds a registered user by email, for the invite preview. Null when
+  /// no account uses it. New accounts store the email lowercased; older ones
+  /// as typed, so the exact input is tried too.
+  Future<UserModel?> findUserByEmail(String email) async {
+    final typed = email.trim();
+    final normalized = typed.toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final candidate in {normalized, typed}) {
+      final query = await firestore
           .collection(usersCollection)
-          .where('email', isEqualTo: normalized)
+          .where('email', isEqualTo: candidate)
           .limit(1)
           .get();
-
-      if (userQuery.docs.isEmpty && email.trim() != normalized) {
-        userQuery = await firestore
-            .collection(usersCollection)
-            .where('email', isEqualTo: email.trim())
-            .limit(1)
-            .get();
+      if (query.docs.isNotEmpty) {
+        final doc = query.docs.first;
+        return UserModel.fromMap({...doc.data(), 'uid': doc.id});
       }
+    }
+    return null;
+  }
 
-      if (userQuery.docs.isEmpty) {
-        throw Exception("No user found with this email address.");
+  /// --- 1. INVITE ---
+  /// Sends [user] a pending invite to join as [role]. They become a member
+  /// only after accepting; the server then adds them to the roster and
+  /// notifies both sides. A declined invite can be sent again.
+  Future<void> inviteUser({
+    required String businessId,
+    required String ownerId,
+    required String inviterId,
+    required String userId,
+    required String role,
+  }) async {
+    if (userId == inviterId) throw Exception("You can't invite yourself.");
+    if (userId == ownerId) {
+      throw Exception("That's the owner of this business.");
+    }
+
+    final ref = firestore
+        .collection(participantsCollection)
+        .doc("${businessId}_$userId");
+
+    await firestore.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (snap.exists) {
+        final existing = ParticipantModel.fromMap(snap.data()!);
+        if (existing.isPending) {
+          throw Exception("This person already has a pending invite.");
+        }
+        if (!existing.isDeclined) {
+          throw Exception("This person is already on the team.");
+        }
       }
-
-      final targetUid = userQuery.docs.first.id;
-
-      // B. Check if they are already added to this business
-      final compositeId = "${businessId}_$targetUid";
-      final existingCheck = await firestore
-          .collection(participantsCollection)
-          .doc(compositeId)
-          .get();
-
-      if (existingCheck.exists) {
-        throw Exception("This user is already a participant in this business.");
-      }
-
-      // C. Build the document model
-      final newParticipant = ParticipantModel(
-        id: compositeId,
+      final invite = ParticipantModel(
+        id: ref.id,
         businessId: businessId,
-        userId: targetUid,
+        userId: userId,
         role: role,
         isActive: true,
         assignedAt: DateTime.now(),
+        status: MemberStatus.invited,
+        invitedBy: inviterId,
         isSynced: true,
         isDeleted: false,
-      );
+      ).toMap()..['invitedAt'] = FieldValue.serverTimestamp();
+      tx.set(ref, invite);
+    });
+  }
 
-      // D. Atomically run batch write to update participant record AND business roster list
-      final batch = firestore.batch();
-
-      final participantRef = firestore
-          .collection(participantsCollection)
-          .doc(compositeId);
-      final businessRef = firestore
-          .collection(businessesCollection)
-          .doc(businessId);
-
-      batch.set(participantRef, newParticipant.toMap());
-      batch.update(businessRef, {
-        'participantIds': FieldValue.arrayUnion([targetUid]),
-      });
-
-      await batch.commit();
-      dev.log(
-        "Participant successfully added inside batch workflow.",
-        name: "ParticipantService",
-      );
-    } catch (e) {
-      dev.log("Error in inviteParticipantByEmail: $e", error: e);
-      rethrow;
-    }
+  /// The signed-in user accepts or declines their invite to [businessId].
+  Future<void> respondToInvite({
+    required String businessId,
+    required String userId,
+    required bool accept,
+  }) {
+    return firestore
+        .collection(participantsCollection)
+        .doc("${businessId}_$userId")
+        .update({
+          'status': accept ? MemberStatus.active : MemberStatus.declined,
+          'respondedAt': FieldValue.serverTimestamp(),
+        });
   }
 
   /// --- 2. UPDATE PARTICIPANT ROLE ---
@@ -140,39 +138,21 @@ class ParticipantService {
     }
   }
 
-  /// --- 4. REMOVE PARTICIPANT (OFFBOARD) ---
-  /// Completely removes employee from the store access arrays
+  /// --- 4. REMOVE PARTICIPANT / WITHDRAW INVITE ---
+  /// Deletes the team link. The server takes them off the roster and tells
+  /// them (or marks a pending invite as cancelled).
   Future<void> removeParticipant({
     required String businessId,
     required String userId,
   }) async {
     try {
-      final compositeId = "${businessId}_$userId";
-
-      final batch = firestore.batch();
-      final participantRef = firestore
+      await firestore
           .collection(participantsCollection)
-          .doc(compositeId);
-      final businessRef = firestore
-          .collection(businessesCollection)
-          .doc(businessId);
-
-      // Remove access document and pull them from the flat lookup array
-      batch.delete(participantRef);
-      batch.update(businessRef, {
-        'participantIds': FieldValue.arrayRemove([userId]),
-      });
-
-      await batch.commit();
-      dev.log(
-        "Successfully offboarded user $userId from business workspace.",
-        name: "ParticipantService",
-      );
+          .doc("${businessId}_$userId")
+          .delete();
     } catch (e) {
       dev.log("Error offboarding participant: $e", error: e);
-      throw Exception(
-        "Failed to completely remove participant from workspace.",
-      );
+      throw Exception("Failed to remove this team member.");
     }
   }
 

@@ -5,14 +5,35 @@ import 'package:digital_munshi/permissions/business_role.dart';
 import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/permissions/permission_grant.dart';
 
+/// Where a team link stands. Joining needs consent: a link starts as
+/// [invited] and only the invited user can move it to [active] or
+/// [declined]. Links made before invites existed count as [active].
+abstract final class MemberStatus {
+  static const invited = 'invited';
+  static const active = 'active';
+  static const declined = 'declined';
+
+  static String normalize(Object? raw) =>
+      raw == invited || raw == declined ? raw as String : active;
+}
+
 class ParticipantModel {
   final String id;
   final String businessId;
   final String userId;
+
   /// Stored role id, normalized on read ('admin' becomes 'manager').
   final String role;
+
+  /// False while suspended (only meaningful for accepted members).
   final bool isActive;
   final DateTime assignedAt;
+
+  /// One of [MemberStatus].
+  final String status;
+
+  /// Who sent the invite ('' for links made before invites existed).
+  final String invitedBy;
 
   /// Extra permissions on top of the role (permission -> grant).
   final Map<Permission, PermissionGrant> grants;
@@ -29,6 +50,8 @@ class ParticipantModel {
     required this.role,
     required this.isActive,
     required this.assignedAt,
+    this.status = MemberStatus.active,
+    this.invitedBy = '',
     this.grants = const {},
     required this.isSynced,
     required this.isDeleted,
@@ -39,6 +62,12 @@ class ParticipantModel {
   /// Use `BusinessAccess` for permission decisions, not this directly.
   BusinessRole? get businessRole => BusinessRoles.fromId(role);
 
+  bool get isPending => status == MemberStatus.invited;
+  bool get isDeclined => status == MemberStatus.declined;
+
+  /// Accepted the invite (may still be suspended, see [isActive]).
+  bool get hasJoined => status == MemberStatus.active;
+
   // ===================== copyWith =====================
   ParticipantModel copyWith({
     String? id,
@@ -47,6 +76,8 @@ class ParticipantModel {
     String? role,
     bool? isActive,
     DateTime? assignedAt,
+    String? status,
+    String? invitedBy,
     Map<Permission, PermissionGrant>? grants,
     bool? isSynced,
     bool? isDeleted,
@@ -59,6 +90,8 @@ class ParticipantModel {
       role: role ?? this.role,
       isActive: isActive ?? this.isActive,
       assignedAt: assignedAt ?? this.assignedAt,
+      status: status ?? this.status,
+      invitedBy: invitedBy ?? this.invitedBy,
       grants: grants ?? this.grants,
       isSynced: isSynced ?? this.isSynced,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -75,6 +108,8 @@ class ParticipantModel {
       'role': role,
       'isActive': isActive,
       'assignedAt': Timestamp.fromDate(assignedAt),
+      'status': status,
+      'invitedBy': invitedBy,
       'grants': {for (final g in grants.values) g.permission.key: g.toMap()},
       // Note: Cloud Firestore tracks structural parameters, local sync engine flags stay local
     };
@@ -90,6 +125,8 @@ class ParticipantModel {
       assignedAt: map['assignedAt'] is Timestamp
           ? (map['assignedAt'] as Timestamp).toDate()
           : DateTime.now(),
+      status: MemberStatus.normalize(map['status']),
+      invitedBy: map['invitedBy']?.toString() ?? '',
       grants: PermissionGrant.parseAll(map['grants']),
       isSynced: true,
       isDeleted: false,
@@ -106,6 +143,8 @@ class ParticipantModel {
       'role': role,
       'isActive': isActive ? 1 : 0,
       'assignedAt': assignedAt.toIso8601String(),
+      'status': status,
+      'invitedBy': invitedBy,
       'grants': jsonEncode({
         for (final g in grants.values) g.permission.key: g.toJson(),
       }),
@@ -123,6 +162,8 @@ class ParticipantModel {
       role: BusinessRoles.normalizeId(json['role']?.toString() ?? 'salesman'),
       isActive: (json['isActive'] ?? 1) == 1,
       assignedAt: DateTime.parse(json['assignedAt']),
+      status: MemberStatus.normalize(json['status']),
+      invitedBy: json['invitedBy']?.toString() ?? '',
       grants: _parseDbGrants(json['grants']),
       isSynced: (json['isSynced'] ?? 0) == 1,
       isDeleted: (json['isDeleted'] ?? 0) == 1,
@@ -156,6 +197,7 @@ class ParticipantModel {
         other.userId == userId &&
         other.role == role &&
         other.isActive == isActive &&
+        other.status == status &&
         other.assignedAt == assignedAt &&
         other.isSynced == isSynced &&
         other.isDeleted == isDeleted &&
@@ -169,6 +211,7 @@ class ParticipantModel {
         userId.hashCode ^
         role.hashCode ^
         isActive.hashCode ^
+        status.hashCode ^
         assignedAt.hashCode ^
         isSynced.hashCode ^
         isDeleted.hashCode ^

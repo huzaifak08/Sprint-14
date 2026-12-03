@@ -120,24 +120,6 @@ class NotificationNotifier extends _$NotificationNotifier {
     }
   }
 
-  Future<bool> sendDynamicNotification({
-    required String targetUserId,
-    required String title,
-    required String body,
-    String? businessId,
-    String actionType = 'none',
-    Map<String, dynamic> payload = const {},
-  }) async {
-    return await _notificationService.sendDynamicNotification(
-      targetUserId: targetUserId,
-      title: title,
-      body: body,
-      businessId: businessId,
-      actionType: actionType,
-      payload: payload,
-    );
-  }
-
   Future<void> deleteNotification(String notificationId) async {
     final currentNotifications = state.value ?? [];
     final index = currentNotifications.indexWhere(
@@ -169,33 +151,29 @@ class NotificationNotifier extends _$NotificationNotifier {
     }
   }
 
+  /// Shows an invite's new state right away; the server writes the same
+  /// state to the cloud copy, so nothing is uploaded.
+  Future<void> setInviteState(String notificationId, String status) async {
+    final list = state.value ?? [];
+    final i = list.indexWhere((n) => n.id == notificationId);
+    if (i == -1) return;
+    final updated = list[i].copyWith(
+      data: {...list[i].data, 'status': status},
+      isRead: true,
+      readAt: list[i].readAt ?? DateTime.now(),
+    );
+    state = AsyncData([...list]..[i] = updated);
+    await NotificationTable.saveNotification(updated);
+    markAsRead(notificationId);
+  }
+
+  /// Tapping a notification marks it read; actions (like answering an
+  /// invite) are buttons on the card itself.
   void handleNotificationClick(
     BuildContext context,
     NotificationModel notification,
   ) {
     markAsRead(notification.id);
-
-    final String action = notification.actionType.trim().toLowerCase();
-
-    if (action == 'navigate') {
-      final targetRoute = notification.payload['route'];
-      final associatedId = notification.payload['id'];
-
-      if (targetRoute != null) {
-        dev.log(
-          "Routing Navigation Executed to: $targetRoute with Param ID: $associatedId",
-          name: "NotificationProvider",
-        );
-      }
-    } else if (action == 'url') {
-      final urlTarget = notification.payload['url'];
-      if (urlTarget != null) {
-        dev.log(
-          "Launching outbound resource reference link: $urlTarget",
-          name: "NotificationProvider",
-        );
-      }
-    }
   }
 
   Future<void> syncPendingNotifications() {

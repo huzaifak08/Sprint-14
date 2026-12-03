@@ -18,6 +18,8 @@ class ParticipantTable {
         isActive INTEGER NOT NULL,
         assignedAt TEXT NOT NULL,
         grants TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        invitedBy TEXT,
         isSynced INTEGER NOT NULL,
         isDeleted INTEGER NOT NULL,
         lastSyncAttempt TEXT
@@ -29,6 +31,22 @@ class ParticipantTable {
   /// v22: extra permissions given to the member (JSON).
   static Future<void> migrateV22(Database db) async {
     await LocalCacheManager.addColumnIfMissing(db, tableName, 'grants', 'TEXT');
+  }
+
+  /// v23: invite status and who sent the invite.
+  static Future<void> migrateV23(Database db) async {
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'status',
+      "TEXT NOT NULL DEFAULT 'active'",
+    );
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'invitedBy',
+      'TEXT',
+    );
   }
 
   /// --- SAVE / UPDATE SINGLE PARTICIPANT ---
@@ -129,7 +147,11 @@ class ParticipantTable {
 
   static Future<void> deleteByBusiness(String businessId) async {
     final db = await LocalCacheManager.getDatabase();
-    await db.delete(tableName, where: 'businessId = ?', whereArgs: [businessId]);
+    await db.delete(
+      tableName,
+      where: 'businessId = ?',
+      whereArgs: [businessId],
+    );
   }
 
   /// --- CLEAR TABLE ---

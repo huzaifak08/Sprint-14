@@ -1,5 +1,6 @@
 import 'dart:developer' as dev;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:digital_munshi/models/participant_model.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/business_model.dart';
@@ -122,7 +123,6 @@ class BusinessService {
       final participantQuery = await _firestore
           .collection(participantsCollection)
           .where('userId', isEqualTo: uid)
-          .where('isActive', isEqualTo: true)
           .get();
 
       // 2. Query the businesses collection directly (for the Owner role)
@@ -135,9 +135,12 @@ class BusinessService {
       final Set<String> combinedBusinessIds = {};
 
       // Extract IDs from participant links
+      // Only accepted, unsuspended links: pending invites give no access.
       for (var doc in participantQuery.docs) {
-        final id = doc.data()['businessId'] as String?;
-        if (id != null) combinedBusinessIds.add(id);
+        final link = ParticipantModel.fromMap(doc.data());
+        if (link.hasJoined && link.isActive && link.businessId.isNotEmpty) {
+          combinedBusinessIds.add(link.businessId);
+        }
       }
 
       // Extract IDs from owned businesses

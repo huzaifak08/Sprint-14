@@ -387,16 +387,25 @@ class _MemberTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(userProvider(userId)).value;
     final name = (user?.name.isNotEmpty ?? false) ? user!.name : 'Unknown user';
-    final suspended = participant != null && !participant!.isActive;
+    final p = participant;
+    final suspended = p != null && p.hasJoined && !p.isActive;
+    final status = p == null
+        ? null
+        : p.isPending
+        ? 'Invite pending'
+        : p.isDeclined
+        ? 'Invite declined'
+        : suspended
+        ? 'Suspended'
+        : null;
 
     final details = <String>[
       if (user?.email.isNotEmpty ?? false) user!.email,
-      if (participant != null)
-        "Joined ${_date.format(participant!.assignedAt)}",
+      if (p != null && p.hasJoined) "Joined ${_date.format(p.assignedAt)}",
     ];
 
     return Opacity(
-      opacity: suspended ? 0.55 : 1,
+      opacity: p != null && !p.hasJoined || suspended ? 0.55 : 1,
       child: ListTile(
         leading: AppNetworkImage(
           path: user?.profilePic,
@@ -418,7 +427,7 @@ class _MemberTile extends ConsumerWidget {
           ],
         ),
         subtitle: Text(
-          [...details, if (suspended) 'Suspended'].join(' • '),
+          [...details, ?status].join(' • '),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12),

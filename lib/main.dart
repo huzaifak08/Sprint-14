@@ -36,7 +36,7 @@ void main() async {
   FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
 
   // A single provider container for the whole app. Non-widget code
-  // (e.g. utils/save_send_notification.dart) reads the same instance.
+  // (e.g. background handlers) reads the same instance.
   runApp(
     UncontrolledProviderScope(
       container: AppProviderContainer.instance,

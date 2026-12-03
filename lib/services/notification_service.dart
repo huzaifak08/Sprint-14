@@ -1,6 +1,5 @@
 import 'dart:developer' as dev;
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/helpers/constants.dart'; // Contains centralized firestore / collection tags
 import 'package:digital_munshi/models/notification_model.dart';
 
@@ -16,21 +15,18 @@ class NotificationService {
         .collection(notificationsCollection);
   }
 
-  /// --- 1. SYNC / UPSERT NOTIFICATION CHANGELOG ---
-  /// Pushes interaction modifications (read states, metadata transitions) up to Firestore
+  /// --- 1. SYNC READ STATE ---
+  /// Uploads "read" changes. Notifications themselves are written only by
+  /// Cloud Functions; the rules let the user change nothing else.
   Future<bool> saveOrUpdateNotification(NotificationModel notification) async {
     try {
-      dev.log(
-        "Syncing notification state entry up to cloud: ${notification.id}",
-        name: "NotificationService",
-      );
-
       await _getNotificationRef(
         notification.userId,
-      ).doc(notification.id).set(notification.toMap(), SetOptions(merge: true));
-
+      ).doc(notification.id).update(notification.toReadStateMap());
       return true;
-    } catch (e) {
+    } on FirebaseException catch (e) {
+      // Gone from the cloud (deleted elsewhere): nothing left to update.
+      if (e.code == 'not-found') return true;
       dev.log(
         "Cloud Notification Write Crash: $e",
         name: "NotificationService",
@@ -61,45 +57,6 @@ class NotificationService {
         name: "NotificationService",
       );
       throw Exception("Cloud communication breakdown: $e");
-    }
-  }
-
-  /// 🔥 GENERIC DYNAMIC BROADCAST METHOD
-  Future<bool> sendDynamicNotification({
-    required String targetUserId, // The explicit Receiver's UID
-    required String title, // Heading text
-    required String body, // Main descriptive text
-    String? businessId,
-    String actionType =
-        'none', // Action type handler string ('navigate', 'url', etc.)
-    Map<String, dynamic> payload =
-        const {}, // Custom parameters (e.g., {'route': '/orders', 'id': '123'})
-  }) async {
-    try {
-      final genericNotification = NotificationModel(
-        id: AppData.shared.uuid.v4(),
-        userId: targetUserId,
-        businessId: businessId,
-        title: title,
-        body: body,
-        actionType: actionType,
-        payload: payload,
-        createdAt: DateTime.now(),
-        isSynced: true, // Written directly to cloud, so it starts synced
-      );
-
-      // Pushes right into the targeted receiver's subcollection tree path
-      await _getNotificationRef(
-        targetUserId,
-      ).doc(genericNotification.id).set(genericNotification.toMap());
-
-      return true;
-    } catch (e) {
-      dev.log(
-        "Failed to dispatch dynamic notification: $e",
-        name: "NotificationService",
-      );
-      return false;
     }
   }
 

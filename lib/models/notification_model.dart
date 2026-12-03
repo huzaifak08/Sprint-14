@@ -1,18 +1,30 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// One entry in the user's notification center
+/// (users/{uid}/notifications/{id}).
+///
+/// Written only by Cloud Functions. The server owns the wording ([title],
+/// [body], also used for the push); the app decides icon and actions from
+/// [type] (see `lib/notifications/notification_kinds.dart`), using [data]
+/// for anything an action needs.
 class NotificationModel {
   final String id;
   final String userId;
   final String? businessId;
+
+  /// Kind of notification, e.g. 'team.invite'. Unknown kinds still show
+  /// with their title and body.
+  final String type;
   final String title;
   final String body;
-  final String actionType;
-  final Map<String, dynamic> payload;
+  final Map<String, dynamic> data;
 
   final DateTime createdAt;
   final DateTime? readAt;
-
   final bool isRead;
+
   final bool isSynced;
   final bool isDeleted;
   final DateTime? lastSyncAttempt;
@@ -21,10 +33,10 @@ class NotificationModel {
     required this.id,
     required this.userId,
     this.businessId,
+    this.type = '',
     required this.title,
     required this.body,
-    this.actionType = 'none',
-    this.payload = const {},
+    this.data = const {},
     required this.createdAt,
     this.readAt,
     this.isRead = false,
@@ -33,16 +45,8 @@ class NotificationModel {
     this.lastSyncAttempt,
   });
 
-  // ===================== copyWith =====================
   NotificationModel copyWith({
-    String? id,
-    String? userId,
-    String? businessId,
-    String? title,
-    String? body,
-    String? actionType,
-    Map<String, dynamic>? payload,
-    DateTime? createdAt,
+    Map<String, dynamic>? data,
     DateTime? readAt,
     bool? isRead,
     bool? isSynced,
@@ -50,14 +54,14 @@ class NotificationModel {
     DateTime? lastSyncAttempt,
   }) {
     return NotificationModel(
-      id: id ?? this.id,
-      userId: userId ?? this.userId,
-      businessId: businessId ?? this.businessId,
-      title: title ?? this.title,
-      body: body ?? this.body,
-      actionType: actionType ?? this.actionType,
-      payload: payload ?? this.payload,
-      createdAt: createdAt ?? this.createdAt,
+      id: id,
+      userId: userId,
+      businessId: businessId,
+      type: type,
+      title: title,
+      body: body,
+      data: data ?? this.data,
+      createdAt: createdAt,
       readAt: readAt ?? this.readAt,
       isRead: isRead ?? this.isRead,
       isSynced: isSynced ?? this.isSynced,
@@ -66,54 +70,45 @@ class NotificationModel {
     );
   }
 
-  // ===================== FIRESTORE DEVIATIONS =====================
-  Map<String, dynamic> toMap() {
-    return {
-      'id': id,
-      'userId': userId,
-      'businessId': businessId,
-      'title': title,
-      'body': body,
-      'actionType': actionType,
-      'payload': payload,
-      'createdAt': createdAt.toIso8601String(),
-      'readAt': readAt?.toIso8601String(),
-      'isRead': isRead,
-    };
-  }
+  /// The only fields the user may change in the cloud.
+  Map<String, dynamic> toReadStateMap() => {
+    'isRead': isRead,
+    'readAt': readAt != null ? Timestamp.fromDate(readAt!) : null,
+  };
 
   factory NotificationModel.fromMap(Map<String, dynamic> map) {
     return NotificationModel(
       id: map['id'] ?? '',
       userId: map['userId'] ?? '',
       businessId: map['businessId'],
+      type: map['type']?.toString() ?? '',
       title: map['title'] ?? '',
       body: map['body'] ?? '',
-      actionType: map['actionType'] ?? 'none',
-      payload: Map<String, dynamic>.from(map['payload'] ?? {}),
-      createdAt: map['createdAt'] != null
-          ? DateTime.parse(map['createdAt'])
-          : DateTime.now(),
-      readAt: map['readAt'] != null ? DateTime.parse(map['readAt']) : null,
-      isRead: map['isRead'] ?? false,
+      data: map['data'] is Map ? Map<String, dynamic>.from(map['data']) : {},
+      // Null for a moment while the server timestamp is pending.
+      createdAt: _date(map['createdAt']) ?? DateTime.now(),
+      readAt: _date(map['readAt']),
+      isRead: map['isRead'] == true,
       isSynced: true,
-      isDeleted: false,
-      lastSyncAttempt: null,
     );
   }
 
-  // ===================== LOCAL SQLITE ENCODING =====================
+  static DateTime? _date(Object? v) {
+    if (v is Timestamp) return v.toDate();
+    if (v is String) return DateTime.tryParse(v);
+    return null;
+  }
+
+  // ===================== LOCAL SQLITE =====================
   Map<String, dynamic> toJsonDb() {
     return {
       'id': id,
       'userId': userId,
       'businessId': businessId,
+      'type': type,
       'title': title,
       'body': body,
-      'actionType': actionType,
-      'payload': json.encode(
-        payload,
-      ), // Flat string serialization rule for SQLite
+      'data': json.encode(data),
       'createdAt': createdAt.toIso8601String(),
       'readAt': readAt?.toIso8601String(),
       'isRead': isRead ? 1 : 0,
@@ -123,64 +118,28 @@ class NotificationModel {
     };
   }
 
-  factory NotificationModel.fromJsonDb(Map<String, dynamic> jsonMap) {
+  factory NotificationModel.fromJsonDb(Map<String, dynamic> row) {
+    Map<String, dynamic> data = {};
+    try {
+      final decoded = json.decode(row['data']?.toString() ?? '{}');
+      if (decoded is Map) data = Map<String, dynamic>.from(decoded);
+    } catch (_) {}
     return NotificationModel(
-      id: jsonMap['id'] ?? '',
-      userId: jsonMap['userId'] ?? '',
-      businessId: jsonMap['businessId'],
-      title: jsonMap['title'] ?? '',
-      body: jsonMap['body'] ?? '',
-      actionType: jsonMap['actionType'] ?? 'none',
-      payload: jsonMap['payload'] != null
-          ? Map<String, dynamic>.from(json.decode(jsonMap['payload']))
-          : {},
-      createdAt: DateTime.parse(jsonMap['createdAt']),
-      readAt: jsonMap['readAt'] != null
-          ? DateTime.parse(jsonMap['readAt'])
-          : null,
-      isRead: (jsonMap['isRead'] ?? 0) == 1,
-      isSynced: (jsonMap['isSynced'] ?? 0) == 1,
-      isDeleted: (jsonMap['isDeleted'] ?? 0) == 1,
-      lastSyncAttempt: jsonMap['lastSyncAttempt'] != null
-          ? DateTime.parse(jsonMap['lastSyncAttempt'])
+      id: row['id'] ?? '',
+      userId: row['userId'] ?? '',
+      businessId: row['businessId'],
+      type: row['type']?.toString() ?? '',
+      title: row['title'] ?? '',
+      body: row['body'] ?? '',
+      data: data,
+      createdAt: DateTime.parse(row['createdAt']),
+      readAt: row['readAt'] != null ? DateTime.tryParse(row['readAt']) : null,
+      isRead: (row['isRead'] ?? 0) == 1,
+      isSynced: (row['isSynced'] ?? 0) == 1,
+      isDeleted: (row['isDeleted'] ?? 0) == 1,
+      lastSyncAttempt: row['lastSyncAttempt'] != null
+          ? DateTime.tryParse(row['lastSyncAttempt'])
           : null,
     );
-  }
-
-  // ===================== STRINGS & EQUALITY MAPS =====================
-  String toJson() => json.encode(toJsonDb());
-  factory NotificationModel.fromJson(String source) =>
-      NotificationModel.fromJsonDb(json.decode(source));
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    return other is NotificationModel &&
-        other.id == id &&
-        other.userId == userId &&
-        other.businessId == businessId &&
-        other.title == title &&
-        other.body == body &&
-        other.actionType == actionType &&
-        other.createdAt == createdAt &&
-        other.readAt == readAt &&
-        other.isRead == isRead &&
-        other.isSynced == isSynced &&
-        other.isDeleted == isDeleted;
-  }
-
-  @override
-  int get hashCode {
-    return id.hashCode ^
-        userId.hashCode ^
-        businessId.hashCode ^
-        title.hashCode ^
-        body.hashCode ^
-        actionType.hashCode ^
-        createdAt.hashCode ^
-        readAt.hashCode ^
-        isRead.hashCode ^
-        isSynced.hashCode ^
-        isDeleted.hashCode;
   }
 }

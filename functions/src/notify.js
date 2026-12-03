@@ -1,0 +1,92 @@
+const { FieldValue } = require('firebase-admin/firestore');
+const { getMessaging } = require('firebase-admin/messaging');
+const { logger } = require('firebase-functions/v2');
+
+/** Token errors that mean the device is gone for good. */
+const DEAD_TOKEN_CODES = new Set([
+  'messaging/registration-token-not-registered',
+  'messaging/invalid-registration-token',
+  'messaging/invalid-argument',
+]);
+
+/**
+ * Writes a notification to users/{userId}/notifications/{id} and pushes
+ * it to the user's devices.
+ *
+ * Runs at most once per id: if the doc already exists (a retried trigger)
+ * nothing is written or pushed. With `replace` (used for invites, whose id
+ * is stable per business+user) an existing doc is overwritten unless it
+ * already belongs to this `eventId`.
+ *
+ * @returns {Promise<boolean>} true when written (and pushed).
+ */
+async function sendNotification(db, {
+  id, userId, kind, title, body, businessId = null, data = {}, eventId, replace = false,
+}) {
+  const ref = db.collection('users').doc(userId).collection('notifications').doc(id);
+  const doc = {
+    id,
+    userId,
+    businessId,
+    type: kind,
+    title,
+    body,
+    data,
+    eventId,
+    isRead: false,
+    readAt: null,
+    createdAt: FieldValue.serverTimestamp(),
+  };
+
+  const written = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists && (!replace || snap.get('eventId') === eventId)) return false;
+    tx.set(ref, doc);
+    return true;
+  });
+  if (!written) return false;
+
+  await push(db, userId, { id, kind, title, body, businessId });
+  return true;
+}
+
+/** Sends a push to every device of [userId]; prunes tokens that are dead. */
+async function push(db, userId, { id, kind, title, body, businessId }) {
+  const userRef = db.collection('users').doc(userId);
+  const tokens = ((await userRef.get()).get('deviceTokens') || []).filter(Boolean);
+  if (tokens.length === 0) return;
+
+  const res = await getMessaging().sendEachForMulticast({
+    tokens,
+    notification: { title, body },
+    data: { notificationId: id, type: kind, businessId: businessId || '' },
+    android: {
+      priority: 'high',
+      notification: { channelId: 'digital_munshi_general', sound: 'default' },
+    },
+    apns: {
+      headers: { 'apns-priority': '10' },
+      payload: { aps: { sound: 'default', badge: 1 } },
+    },
+  });
+
+  const dead = res.responses
+    .map((r, i) => (!r.success && DEAD_TOKEN_CODES.has(r.error?.code) ? tokens[i] : null))
+    .filter(Boolean);
+  if (dead.length) {
+    await userRef.update({ deviceTokens: FieldValue.arrayRemove(...dead) });
+    logger.info('Pruned dead device tokens', { userId, count: dead.length });
+  }
+}
+
+/** Updates the state shown on a member's invite notification, if it exists. */
+async function setInviteStatus(db, userId, notificationId, status) {
+  const ref = db.collection('users').doc(userId).collection('notifications').doc(notificationId);
+  try {
+    await ref.update({ 'data.status': status });
+  } catch (e) {
+    if (e.code !== 5) throw e; // 5 = NOT_FOUND: the user deleted it
+  }
+}
+
+module.exports = { sendNotification, setInviteStatus };

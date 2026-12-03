@@ -7,7 +7,7 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node --test test/ledger.test.js",
+    "test": "node --test test/ledger.test.js test/teamEvents.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-munshi \"node --test test/rules.test.js\"",
     "migrate:costs": "node scripts/migrate-costs.js",
     "deploy": "firebase deploy --only functions"

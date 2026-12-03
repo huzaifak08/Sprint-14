@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/models/notification_model.dart';
+import 'package:digital_munshi/notifications/notification_kinds.dart';
+import 'package:digital_munshi/providers/business_provider/business_provider.dart';
+import 'package:digital_munshi/services/participant_service.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:digital_munshi/providers/notification_provider/notification_provider.dart';
 
 class NotificationsView extends ConsumerWidget {
@@ -154,27 +158,9 @@ class _NotificationCardItem extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
 
-    // Context Icon selection driven by string keywords parsed inside incoming payloads
-    IconData leadingIcon;
-    Color iconColor;
-
-    switch (notification.actionType.trim().toLowerCase()) {
-      case 'navigate':
-        leadingIcon = Icons.directions_rounded;
-        iconColor = theme.colorScheme.primary;
-        break;
-      case 'url':
-        leadingIcon = Icons.open_in_new_rounded;
-        iconColor = theme.colorScheme.tertiary;
-        break;
-      case 'refresh':
-        leadingIcon = Icons.cached_rounded;
-        iconColor = Colors.teal;
-        break;
-      default:
-        leadingIcon = Icons.notification_important_outlined;
-        iconColor = Colors.grey;
-    }
+    final kind = NotificationKind.of(notification.type);
+    final leadingIcon = kind.icon;
+    final iconColor = kind.color;
 
     return Container(
       decoration: BoxDecoration(
@@ -218,8 +204,8 @@ class _NotificationCardItem extends ConsumerWidget {
                               notification.title,
                               style: TextStyle(
                                 fontWeight: !notification.isRead
-                                    ? FontWeight.normal
-                                    : FontWeight.bold,
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
                                 fontSize: 14.5,
                                 color: !notification.isRead
                                     ? theme.colorScheme.onSecondary
@@ -253,6 +239,8 @@ class _NotificationCardItem extends ConsumerWidget {
                           height: 1.3,
                         ),
                       ),
+                      if (notification.type == NotificationKind.invite)
+                        _InviteActions(notification: notification),
                       const SizedBox(height: 10),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -310,5 +298,117 @@ class _NotificationCardItem extends ConsumerWidget {
     if (difference.inHours < 24) return "${difference.inHours}h ago";
     if (difference.inDays < 7) return "${difference.inDays}d ago";
     return "${dateTime.day}/${dateTime.month}/${dateTime.year}";
+  }
+}
+
+/// Accept / Decline on a pending invite; afterwards, what became of it.
+class _InviteActions extends ConsumerStatefulWidget {
+  final NotificationModel notification;
+  const _InviteActions({required this.notification});
+
+  @override
+  ConsumerState<_InviteActions> createState() => _InviteActionsState();
+}
+
+class _InviteActionsState extends ConsumerState<_InviteActions> {
+  bool _busy = false;
+
+  Future<void> _respond(bool accept) async {
+    final n = widget.notification;
+    final businessId = n.businessId;
+    if (businessId == null || businessId.isEmpty) return;
+    final notifier = ref.read(notificationProvider.notifier);
+    setState(() => _busy = true);
+    try {
+      await ParticipantService().respondToInvite(
+        businessId: businessId,
+        userId: n.userId,
+        accept: accept,
+      );
+      await notifier.setInviteState(
+        n.id,
+        accept ? InviteState.accepted : InviteState.declined,
+      );
+      if (accept) {
+        // The new business appears in the list now that access exists.
+        await ref.read(businessProvider.notifier).forceRefresh();
+        AppToast.success(
+          "You joined ${n.data['businessName'] ?? 'the business'}.",
+        );
+      } else {
+        AppToast.success("Invite declined.");
+      }
+    } on FirebaseException catch (e) {
+      // Withdrawn by the sender (gone) or already answered elsewhere.
+      if (e.code == 'not-found' || e.code == 'permission-denied') {
+        await notifier.setInviteState(n.id, InviteState.cancelled);
+        AppToast.error("This invite is no longer available.");
+      } else {
+        AppToast.error("Couldn't answer the invite. Check your connection.");
+      }
+    } catch (_) {
+      AppToast.error("Couldn't answer the invite. Check your connection.");
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = widget.notification.data['status'] ?? InviteState.pending;
+    if (status != InviteState.pending) {
+      final (text, color, icon) = switch (status) {
+        InviteState.accepted => (
+          "Accepted",
+          Colors.green,
+          Icons.check_circle_outline,
+        ),
+        InviteState.declined => ("Declined", Colors.orange, Icons.block),
+        _ => ("Withdrawn by sender", Colors.grey, Icons.remove_circle_outline),
+      };
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 6),
+            Text(
+              text,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: _busy ? null : () => _respond(false),
+              child: const Text("Decline"),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FilledButton(
+              onPressed: _busy ? null : () => _respond(true),
+              child: _busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text("Accept"),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

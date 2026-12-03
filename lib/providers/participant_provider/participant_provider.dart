@@ -89,16 +89,38 @@ class ParticipantNotifier extends _$ParticipantNotifier {
   }
 
   /// --- MUTATION: INVITE TEAM MEMBER ---
+  /// Sends [userId] a pending invite as [role]; it shows in the roster as
+  /// pending at once (from the live stream).
   Future<void> inviteUser({
     required String businessId,
-    required String email,
+    required String ownerId,
+    required String userId,
     required String role,
   }) async {
-    await _participantService.inviteParticipantByEmail(
+    final me = ref.read(authControllerProvider).value?.uid;
+    if (me == null) throw Exception("Please sign in again.");
+    await _participantService.inviteUser(
       businessId: businessId,
-      email: email,
+      ownerId: ownerId,
+      inviterId: me,
+      userId: userId,
       role: role,
     );
+  }
+
+  /// --- MUTATION: WITHDRAW A PENDING OR DECLINED INVITE ---
+  /// Online only: an invite that isn't there yet can't be withdrawn later.
+  Future<void> withdrawInvite({
+    required String businessId,
+    required String userId,
+  }) async {
+    await _participantService.removeParticipant(
+      businessId: businessId,
+      userId: userId,
+    );
+    final current = state.value ?? [];
+    state = AsyncData(current.where((p) => p.userId != userId).toList());
+    await ParticipantTable.hardDeleteParticipant("${businessId}_$userId");
   }
 
   /// --- MUTATION: TOGGLE ACCESS STATUS (LOCK / SUSPEND) ---

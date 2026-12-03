@@ -58,6 +58,9 @@ beforeEach(async () => {
     await member('sam', 'salesman');
     await member('sara', 'salesman');
     await member('gone', 'salesman', { isActive: false });
+    await member('pend', 'salesman', { status: 'invited', invitedBy: 'manager' });
+    await member('nope', 'salesman', { status: 'declined', invitedBy: 'manager' });
+    await setDoc(doc(db, 'users/sam/notifications/n1'), { userId: 'sam', title: 'Hi', isRead: false });
     await member('temp', 'salesman', {
       grants: {
         'products.manage': { grantedBy: 'owner', grantedAt: hoursAgo(1), expiresAt: Timestamp.fromMillis(Date.now() + 3600e3) },
@@ -150,16 +153,66 @@ test('expenses: salesmen view and add, delete only own same day', async () => {
 });
 
 // ---------------------------------------------------------------- team
+const inviteDoc = (actor, uid, role, extra = {}) => ({
+  businessId: BID, userId: uid, role, isActive: true, status: 'invited',
+  invitedBy: actor, invitedAt: serverTimestamp(), grants: {}, ...extra,
+});
+const invite = (actor, uid, role, extra) =>
+  setDoc(doc(as(actor), 'participants', `${BID}_${uid}`), inviteDoc(actor, uid, role, extra));
+
 test('invites: only into roles ranked below me', async () => {
-  const invite = (actor, uid, role) =>
-    setDoc(doc(as(actor), 'participants', `${BID}_${uid}`), {
-      businessId: BID, userId: uid, role, isActive: true,
-    });
   await assertSucceeds(invite('manager', 'new1', 'salesman'));
   await assertFails(invite('manager', 'new2', 'manager'));
   await assertSucceeds(invite('owner', 'new3', 'manager'));
   await assertFails(invite('sam', 'new4', 'salesman'));
   await assertFails(invite('owner', 'new5', 'owner'));
+});
+
+test('invites start pending, from me, never the owner or myself', async () => {
+  await assertFails(invite('manager', 'x1', 'salesman', { status: 'active' }));
+  await assertFails(invite('manager', 'x2', 'salesman', { invitedBy: 'owner' }));
+  await assertFails(invite('manager', 'owner', 'salesman'));
+  await assertFails(invite('manager', 'manager', 'salesman'));
+  // Existing members can't be re-invited over; declined ones can.
+  await assertFails(invite('manager', 'sam', 'salesman'));
+  await assertSucceeds(invite('manager', 'nope', 'salesman'));
+});
+
+test('only the invited user answers, once', async () => {
+  const answer = (uid, target, status) =>
+    updateDoc(doc(as(uid), 'participants', `${BID}_${target}`), {
+      status, respondedAt: serverTimestamp(),
+    });
+  await assertFails(answer('manager', 'pend', 'active'));
+  await assertFails(updateDoc(doc(as('pend'), 'participants', `${BID}_pend`), {
+    status: 'active', respondedAt: serverTimestamp(), role: 'manager',
+  }));
+  await assertSucceeds(answer('pend', 'pend', 'active'));
+  await assertFails(answer('nope', 'nope', 'active'));
+});
+
+test('pending and declined invitees have no access', async () => {
+  await assertFails(getDoc(doc(as('pend'), `businesses/${BID}/products/p1`)));
+  await assertFails(getDoc(doc(as('pend'), 'businesses', BID)));
+  await assertFails(getDoc(doc(as('nope'), `businesses/${BID}/sales/s-own`)));
+  // ...but can read their own invite.
+  await assertSucceeds(getDoc(doc(as('pend'), 'participants', `${BID}_pend`)));
+});
+
+test('withdrawing invites needs team.invite; removing members team.manage', async () => {
+  await assertFails(deleteDoc(doc(as('sam'), 'participants', `${BID}_pend`)));
+  await assertSucceeds(deleteDoc(doc(as('manager'), 'participants', `${BID}_pend`)));
+  await assertSucceeds(deleteDoc(doc(as('manager'), 'participants', `${BID}_sam`)));
+});
+
+test('notifications: server-written; user only marks read or deletes', async () => {
+  const n = (uid, id) => doc(as(uid), `users/sam/notifications/${id}`);
+  await assertFails(setDoc(n('manager', 'fake'), { userId: 'sam', title: 'Pay me' }));
+  await assertFails(setDoc(n('sam', 'self'), { userId: 'sam', title: 'x' }));
+  await assertFails(getDoc(n('manager', 'n1')));
+  await assertSucceeds(updateDoc(n('sam', 'n1'), { isRead: true, readAt: serverTimestamp() }));
+  await assertFails(updateDoc(n('sam', 'n1'), { title: 'changed' }));
+  await assertSucceeds(deleteDoc(n('sam', 'n1')));
 });
 
 test('managers manage salesmen only; no promotion to own rank', async () => {
@@ -193,11 +246,12 @@ test('suspended members lose access', async () => {
 });
 
 // ---------------------------------------------------------------- business doc
-test('business doc: settings need settings.edit, roster needs a team permission', async () => {
+test('business doc: settings need settings.edit, roster is server-only', async () => {
   const ref = (uid) => doc(as(uid), 'businesses', BID);
   await assertFails(updateDoc(ref('sam'), { 'settings.defaultTheya': true }));
   await assertSucceeds(updateDoc(ref('manager'), { 'settings.defaultTheya': true }));
-  await assertSucceeds(updateDoc(ref('manager'), { participantIds: ['x'] }));
+  await assertFails(updateDoc(ref('manager'), { participantIds: ['x'] }));
+  await assertFails(updateDoc(ref('owner'), { participantIds: ['x'] }));
   await assertFails(updateDoc(ref('manager'), { ownerId: 'manager' }));
   await assertFails(updateDoc(ref('sam'), { name: 'Mine' }));
 });

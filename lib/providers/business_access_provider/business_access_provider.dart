@@ -36,7 +36,10 @@ BusinessAccess businessAccess(Ref ref, String businessId) {
 
   final team = ref.watch(participantProvider(businessId)).value;
   final member = team?.where((p) => p.userId == uid).firstOrNull;
-  if (member == null || !member.isActive || member.isDeleted) {
+  if (member == null ||
+      !member.hasJoined ||
+      !member.isActive ||
+      member.isDeleted) {
     return BusinessAccess.none;
   }
 
