@@ -16,11 +16,22 @@ class BusinessTable {
         ownerId TEXT NOT NULL,
         logoPath TEXT,
         participantIds TEXT,
+        settings TEXT,
         isSynced INTEGER NOT NULL,
         lastSyncAttempt TEXT,
         isDeleted INTEGER NOT NULL
       )
     ''');
+  }
+
+  /// v21: business-wide settings (JSON).
+  static Future<void> migrateV21(Database db) async {
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'settings',
+      'TEXT',
+    );
   }
 
   static Future<void> saveSingleBusiness(BusinessModel business) async {

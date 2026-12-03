@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:digital_munshi/components/category_selector.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/helpers/number_input.dart';
+import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/models/product_model.dart';
 import 'package:digital_munshi/models/sale_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
@@ -63,7 +64,13 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
     if (_isEditMode) {
       _selectedDate = widget.sale!.dateTime;
     }
+
+    // Start on the business's default category (Theya / Inside).
+    _isTheyaFilter = _settings?.defaultTheya ?? false;
   }
+
+  BusinessSettings? get _settings =>
+      ref.read(singleBusinessProvider(widget.businessId)).value?.settings;
 
   @override
   void dispose() {
@@ -251,8 +258,13 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
     }
 
     final shortfalls = _stockShortfalls(stockLevels);
-    if (shortfalls.isNotEmpty && !await _confirmOverStock(shortfalls)) {
-      return;
+    if (shortfalls.isNotEmpty) {
+      final allowOverStock = _settings?.allowOverStockSales ?? true;
+      if (!allowOverStock) {
+        await _showStockBlocked(shortfalls);
+        return;
+      }
+      if (!await _confirmOverStock(shortfalls)) return;
     }
     if (!mounted) return;
 
@@ -297,6 +309,28 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
     }
 
     Navigator.pop(context);
+  }
+
+  /// Shown instead of [_confirmOverStock] when the business setting
+  /// "Allow sales beyond stock" is off.
+  Future<void> _showStockBlocked(List<String> shortfalls) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text("Not enough stock"),
+        content: Text(
+          "${shortfalls.join('\n')}\n\nThis business doesn't allow sales "
+          "beyond stock. Restock the product or lower the quantity.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("OK"),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<bool> _confirmOverStock(List<String> shortfalls) async {
@@ -385,9 +419,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
                     _ProductDropdown(
                       key: ValueKey(_isTheyaFilter),
                       products: filteredProducts,
-                      selectedIds: _basketItems
-                          .map((e) => e.productId)
-                          .toSet(),
+                      selectedIds: _basketItems.map((e) => e.productId).toSet(),
                       onSelected: (product) {
                         final exists = _basketItems.any(
                           (e) => e.productId == product.id,
@@ -657,8 +689,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
                     Expanded(
                       child: _inputCard(
                         theme,
-                        label:
-                            "MEASUREMENT (${item.unitType.toUpperCase()})",
+                        label: "MEASUREMENT (${item.unitType.toUpperCase()})",
                         controller: item.measurementController,
                         onChanged: (_) => _recalculate(),
                       ),

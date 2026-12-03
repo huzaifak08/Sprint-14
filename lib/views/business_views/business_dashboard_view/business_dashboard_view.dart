@@ -9,6 +9,7 @@ import 'package:digital_munshi/providers/participant_provider/participant_provid
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
 import 'package:digital_munshi/views/business_views/add_update_sale_view.dart';
+import 'package:digital_munshi/views/business_views/business_settings_view.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/components/date_filter_controls.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/components/header_section.dart';
@@ -36,6 +37,26 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initLogic();
+    _applyDefaultPeriod();
+  }
+
+  /// Opens on the period chosen in the business settings.
+  Future<void> _applyDefaultPeriod() async {
+    try {
+      final business = await ref.read(
+        singleBusinessProvider(widget.businessId).future,
+      );
+      if (!mounted) return;
+      final period = DashboardFilterType.values.byName(
+        business.settings.defaultDashboardPeriod,
+      );
+      final notifier = ref.read(dashboardUiProvider.notifier);
+      if (ref.read(dashboardUiProvider).activeFilter != period) {
+        notifier.setFilter(period);
+      }
+    } catch (_) {
+      // Business not available (e.g. just deleted): keep the default.
+    }
   }
 
   @override
@@ -250,6 +271,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
       surfaceTintColor: Colors.transparent,
       title: Text(
         businessState.maybeWhen(
+          skipLoadingOnReload: true,
           data: (business) => business.name,
           orElse: () => "BUSINESS",
         ),
@@ -261,6 +283,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
       ),
       actions: [
         currentRole.when(
+          skipLoadingOnReload: true,
           data: (role) {
             return role.isSalesman == true
                 ? SizedBox.shrink()
@@ -292,6 +315,17 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
         IconButton(
           icon: const Icon(Icons.search),
           onPressed: notifier.toggleSearch,
+        ),
+        IconButton(
+          tooltip: 'Business settings',
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) =>
+                  BusinessSettingsView(businessId: widget.businessId),
+            ),
+          ),
         ),
         const SizedBox(width: 8),
       ],

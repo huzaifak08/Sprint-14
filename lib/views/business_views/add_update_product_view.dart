@@ -77,6 +77,15 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
       } else {
         _classification = "Fixed";
       }
+    } else {
+      // New products start on the business's default category.
+      _isTheya =
+          ref
+              .read(singleBusinessProvider(widget.businessId))
+              .value
+              ?.settings
+              .defaultTheya ??
+          false;
     }
   }
 
@@ -149,28 +158,29 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
         : 0.0;
     final existing = widget.product;
 
-    final details = (existing ??
-            ProductModel(
-              id: const Uuid().v4(),
-              businessId: widget.businessId,
-              title: '',
+    final details =
+        (existing ??
+                ProductModel(
+                  id: const Uuid().v4(),
+                  businessId: widget.businessId,
+                  title: '',
+                  isTheya: _isTheya,
+                  classification: _classification,
+                  retailPrice: 0,
+                  msrpPrice: 0,
+                  unitType: _unitType,
+                  currentStock: 0,
+                  isSynced: false,
+                  isDeleted: false,
+                ))
+            .copyWith(
+              title: _titleController.text.trim(),
               isTheya: _isTheya,
               classification: _classification,
-              retailPrice: 0,
-              msrpPrice: 0,
+              retailPrice: parseAmount(_retailController.text),
+              msrpPrice: parseAmount(_msrpController.text),
               unitType: _unitType,
-              currentStock: 0,
-              isSynced: false,
-              isDeleted: false,
-            ))
-        .copyWith(
-          title: _titleController.text.trim(),
-          isTheya: _isTheya,
-          classification: _classification,
-          retailPrice: parseAmount(_retailController.text),
-          msrpPrice: parseAmount(_msrpController.text),
-          unitType: _unitType,
-        );
+            );
 
     final notifier = ref.read(productProvider(widget.businessId).notifier);
     if (existing == null) {

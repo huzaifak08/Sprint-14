@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Type given to new businesses (and to old records that have none).
@@ -22,6 +24,74 @@ const List<String> businessCurrencies = [
   'EUR',
 ];
 
+/// Dashboard period a business opens on. Stored by name.
+const List<String> dashboardPeriods = ['daily', 'monthly', 'yearly', 'all'];
+
+/// Business-wide preferences, shared by everyone on the team. Owner and
+/// admins change them; salesmen only see them.
+class BusinessSettings {
+  /// Category the sale form and the new-product form start on
+  /// (true = Theya, false = Inside).
+  final bool defaultTheya;
+
+  /// When false, a sale that needs more stock than is left is blocked
+  /// instead of offering "Record anyway".
+  final bool allowOverStockSales;
+
+  /// Period the dashboard opens on, one of [dashboardPeriods].
+  final String defaultDashboardPeriod;
+
+  const BusinessSettings({
+    this.defaultTheya = false,
+    this.allowOverStockSales = true,
+    this.defaultDashboardPeriod = 'daily',
+  });
+
+  BusinessSettings copyWith({
+    bool? defaultTheya,
+    bool? allowOverStockSales,
+    String? defaultDashboardPeriod,
+  }) {
+    return BusinessSettings(
+      defaultTheya: defaultTheya ?? this.defaultTheya,
+      allowOverStockSales: allowOverStockSales ?? this.allowOverStockSales,
+      defaultDashboardPeriod:
+          defaultDashboardPeriod ?? this.defaultDashboardPeriod,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+    'defaultTheya': defaultTheya,
+    'allowOverStockSales': allowOverStockSales,
+    'defaultDashboardPeriod': defaultDashboardPeriod,
+  };
+
+  /// Missing or malformed values fall back to the defaults, so businesses
+  /// created before settings existed behave as they always did.
+  factory BusinessSettings.fromMap(Object? raw) {
+    if (raw is! Map) return const BusinessSettings();
+    final period = raw['defaultDashboardPeriod'];
+    return BusinessSettings(
+      defaultTheya: raw['defaultTheya'] == true,
+      allowOverStockSales: raw['allowOverStockSales'] != false,
+      defaultDashboardPeriod: dashboardPeriods.contains(period)
+          ? period as String
+          : 'daily',
+    );
+  }
+
+  static BusinessSettings fromJsonString(Object? value) {
+    if (value == null || value.toString().isEmpty) {
+      return const BusinessSettings();
+    }
+    try {
+      return BusinessSettings.fromMap(jsonDecode(value.toString()));
+    } catch (_) {
+      return const BusinessSettings();
+    }
+  }
+}
+
 class BusinessModel {
   final String id;
   final String name;
@@ -31,6 +101,7 @@ class BusinessModel {
   final String ownerId;
   final String? logoPath;
   final List<String> participantIds;
+  final BusinessSettings settings;
 
   final bool isSynced;
   final DateTime? lastSyncAttempt;
@@ -45,6 +116,7 @@ class BusinessModel {
     required this.ownerId,
     this.logoPath,
     required this.participantIds,
+    this.settings = const BusinessSettings(),
     required this.isSynced,
     this.lastSyncAttempt,
     required this.isDeleted,
@@ -59,6 +131,7 @@ class BusinessModel {
     String? ownerId,
     String? logoPath,
     List<String>? participantIds,
+    BusinessSettings? settings,
     bool? isSynced,
     DateTime? lastSyncAttempt,
     bool? isDeleted,
@@ -72,6 +145,7 @@ class BusinessModel {
       ownerId: ownerId ?? this.ownerId,
       logoPath: logoPath ?? this.logoPath,
       participantIds: participantIds ?? this.participantIds,
+      settings: settings ?? this.settings,
       isSynced: isSynced ?? this.isSynced,
       lastSyncAttempt: lastSyncAttempt ?? this.lastSyncAttempt,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -89,6 +163,7 @@ class BusinessModel {
       'ownerId': ownerId,
       'logoPath': logoPath,
       'participantIds': participantIds,
+      'settings': settings.toMap(),
     };
   }
 
@@ -102,6 +177,7 @@ class BusinessModel {
       ownerId: map['ownerId'] ?? '',
       logoPath: map['logoPath'],
       participantIds: List<String>.from(map['participantIds'] ?? []),
+      settings: BusinessSettings.fromMap(map['settings']),
       isSynced: true,
       isDeleted: false,
     );
@@ -118,6 +194,7 @@ class BusinessModel {
       'ownerId': ownerId,
       'logoPath': logoPath,
       'participantIds': participantIds.join(','), // CSV for SQLite
+      'settings': jsonEncode(settings.toMap()),
       'isSynced': isSynced ? 1 : 0,
       'lastSyncAttempt': lastSyncAttempt?.toIso8601String(),
       'isDeleted': isDeleted ? 1 : 0,
@@ -139,6 +216,7 @@ class BusinessModel {
               .where((s) => s.isNotEmpty)
               .toList() ??
           [],
+      settings: BusinessSettings.fromJsonString(json['settings']),
       isSynced: (json['isSynced'] ?? 0) == 1,
       lastSyncAttempt: json['lastSyncAttempt'] != null
           ? DateTime.parse(json['lastSyncAttempt'])

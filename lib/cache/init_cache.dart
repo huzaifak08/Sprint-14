@@ -35,7 +35,7 @@ class LocalCacheManager {
 
     return openDatabase(
       path,
-      version: 20, // Increment version number when schema changes
+      version: 21, // Increment version number when schema changes
       onCreate: (db, version) async {
         await ProjectTable.createTable(db);
         await LedgerTable.createTable(db);
@@ -127,6 +127,11 @@ class LocalCacheManager {
         if (oldVersion < 20) {
           await ProjectTable.createTable(db);
           dev.log("v20- Projects table created");
+        }
+
+        if (oldVersion < 21) {
+          await BusinessTable.migrateV21(db);
+          dev.log("v21- Business settings column added");
         }
       },
     );
