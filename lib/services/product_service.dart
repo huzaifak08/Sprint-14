@@ -39,15 +39,28 @@ class ProductService {
           .doc(businessId)
           .collection(productsCollection);
 
+  /// Path: businesses/{businessId}/productCosts — cost prices, readable only
+  /// by people who may see profit.
+  CollectionReference<Map<String, dynamic>> _costRef(String businessId) =>
+      _firestore
+          .collection(businessesCollection)
+          .doc(businessId)
+          .collection(productCostsCollection);
+
   /// Uploads a product's details and any pending stock adjustment in one
-  /// transaction.
+  /// transaction. With [includeCosts] its cost price goes to productCosts
+  /// in the same transaction.
   ///
   /// Stock is never written as a plain value: the adjustment is added to
   /// the cloud figure, so stock moved by sales on other devices is kept.
   /// Each adjustment carries an id stored on the product, so a retried
   /// upload is not applied twice.
-  Future<ProductSyncResult> syncProduct(ProductModel product) {
+  Future<ProductSyncResult> syncProduct(
+    ProductModel product, {
+    bool includeCosts = false,
+  }) {
     final doc = _productRef(product.businessId).doc(product.id);
+    final costDoc = _costRef(product.businessId).doc(product.id);
 
     return _firestore.runTransaction((tx) async {
       final snap = await tx.get(doc);
@@ -81,24 +94,51 @@ class ProductService {
       if (update.isNotEmpty) {
         tx.set(doc, update, SetOptions(merge: true));
       }
+      if (includeCosts && !cloudIsNewer) {
+        tx.set(costDoc, {
+          'retailPrice': product.retailPrice,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
 
       return ProductSyncResult(
         cloudStock: stock,
         fieldsApplied: !cloudIsNewer,
+        // The cloud copy carries no cost; keep the one we have.
         newerCloudProduct: cloudIsNewer
-            ? ProductModel.fromMap({...data, 'id': snap.id})
+            ? ProductModel.fromMap({
+                ...data,
+                'id': snap.id,
+                'retailPrice': product.retailPrice,
+              })
             : null,
         adjustmentSettled: hasAdjustment,
       );
     });
   }
 
-  /// Fetch all products for a specific business
-  Future<List<ProductModel>> getBusinessProducts(String businessId) async {
+  /// All products of a business. Cost prices are merged in only with
+  /// [includeCosts] (the reader must be allowed to see profit); otherwise
+  /// they are 0.
+  Future<List<ProductModel>> getBusinessProducts(
+    String businessId, {
+    bool includeCosts = false,
+  }) async {
     try {
-      final snapshot = await _productRef(businessId).get();
-      return snapshot.docs.map((doc) {
-        return ProductModel.fromMap({...doc.data(), 'id': doc.id});
+      final results = await Future.wait([
+        _productRef(businessId).get(),
+        if (includeCosts) _costRef(businessId).get(),
+      ]);
+      final costs = <String, Object?>{
+        if (includeCosts)
+          for (final d in results[1].docs) d.id: d.data()['retailPrice'],
+      };
+      return results[0].docs.map((doc) {
+        return ProductModel.fromMap({
+          ...doc.data(),
+          'id': doc.id,
+          if (costs.containsKey(doc.id)) 'retailPrice': costs[doc.id],
+        });
       }).toList();
     } catch (err) {
       dev.log("Error fetching products: $err");
@@ -106,15 +146,41 @@ class ProductService {
     }
   }
 
-  /// Deletes a product document from the cloud
+  /// The cloud copy of one product (cost merged in with [includeCosts]),
+  /// or null if it doesn't exist.
+  Future<ProductModel?> getProduct(
+    String businessId,
+    String productId, {
+    bool includeCosts = false,
+  }) async {
+    final snap = await _productRef(businessId).doc(productId).get();
+    final data = snap.data();
+    if (data == null) return null;
+    final cost = includeCosts
+        ? (await _costRef(businessId).doc(productId).get()).data()
+        : null;
+    return ProductModel.fromMap({
+      ...data,
+      'id': snap.id,
+      if (cost != null) 'retailPrice': cost['retailPrice'],
+    });
+  }
+
+  /// Deletes a product from the cloud, with its cost price when
+  /// [includeCosts] (only people who may see costs can delete them).
   Future<bool> deleteProduct({
     required String businessId,
     required String productId,
+    bool includeCosts = false,
   }) async {
     try {
-      await _productRef(businessId).doc(productId).delete();
+      final batch = _firestore.batch()
+        ..delete(_productRef(businessId).doc(productId));
+      if (includeCosts) batch.delete(_costRef(businessId).doc(productId));
+      await batch.commit();
       return true;
     } catch (e) {
+      if (isPermissionDenied(e)) rethrow;
       dev.log("Cloud Delete Product Error: $e", name: "ProductService");
       return false;
     }

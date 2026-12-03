@@ -22,10 +22,15 @@ class BusinessAccess {
   /// Extra permissions given to this member, including expired ones.
   final Map<Permission, PermissionGrant> grants;
 
+  /// The business's time zone (minutes from UTC) for same-day rules, as the
+  /// server rules use it. Null falls back to this device's time zone.
+  final int? utcOffsetMinutes;
+
   const BusinessAccess({
     required this.userId,
     required this.role,
     this.grants = const {},
+    this.utcOffsetMinutes,
   });
 
   /// No access at all: while loading, signed out, or not a member.
@@ -116,7 +121,7 @@ class BusinessAccess {
     if (can(any, now: t)) return true;
     if (!can(own, now: t)) return false;
     if (recordedById.isEmpty || recordedById != userId) return false;
-    return recordedAt != null && _sameDay(recordedAt, t);
+    return recordedAt != null && _sameDay(recordedAt, t, utcOffsetMinutes);
   }
 
   bool canDeleteSale(SaleModel sale, {DateTime? now}) => canDeleteEntry(
@@ -136,9 +141,12 @@ class BusinessAccess {
         now: now,
       );
 
-  /// Same calendar day on this device's clock and timezone.
-  static bool _sameDay(DateTime a, DateTime b) {
-    final x = a.toLocal(), y = b.toLocal();
+  /// Same calendar day in the business's time zone (or this device's).
+  static bool _sameDay(DateTime a, DateTime b, int? offsetMinutes) {
+    DateTime shift(DateTime d) => offsetMinutes == null
+        ? d.toLocal()
+        : d.toUtc().add(Duration(minutes: offsetMinutes));
+    final x = shift(a), y = shift(b);
     return x.year == y.year && x.month == y.month && x.day == y.day;
   }
 }

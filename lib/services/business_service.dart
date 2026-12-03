@@ -66,9 +66,7 @@ class BusinessService {
         );
         for (final doc in docs) {
           if (doc == null || !doc.exists || doc.data() == null) continue;
-          businesses.add(
-            BusinessModel.fromMap({...doc.data()!, 'id': doc.id}),
-          );
+          businesses.add(BusinessModel.fromMap({...doc.data()!, 'id': doc.id}));
         }
       }
 
@@ -177,6 +175,8 @@ class BusinessService {
         productsCollection,
         salesCollection,
         expensesCollection,
+        productCostsCollection,
+        saleFinancialsCollection,
       ]) {
         await _deleteAll(businessDoc.collection(sub));
       }

@@ -501,6 +501,18 @@ class _PreferencesCard extends ConsumerWidget {
                   : null,
             ),
           ),
+          const Divider(height: 1, indent: 16, endIndent: 16),
+          _TimeZoneTile(
+            offsetMinutes: s.utcOffsetMinutes,
+            onUseDevice: canEdit
+                ? () => _save(
+                    ref,
+                    s.copyWith(
+                      utcOffsetMinutes: DateTime.now().timeZoneOffset.inMinutes,
+                    ),
+                  )
+                : null,
+          ),
           if (!canEdit)
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 14),
@@ -510,7 +522,7 @@ class _PreferencesCard extends ConsumerWidget {
                   SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      "Only the owner or an admin can change these.",
+                      "Only the owner or a manager can change these.",
                       style: TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ),
@@ -542,6 +554,46 @@ class _PreferencesCard extends ConsumerWidget {
           SizedBox(width: double.infinity, child: child),
         ],
       ),
+    );
+  }
+}
+
+/// The business's time zone, which decides when a "day" ends for the
+/// same-day delete rule. Offers to switch to this device's zone when they
+/// differ.
+class _TimeZoneTile extends StatelessWidget {
+  final int? offsetMinutes;
+  final VoidCallback? onUseDevice;
+
+  const _TimeZoneTile({required this.offsetMinutes, this.onUseDevice});
+
+  static String _label(int minutes) {
+    final sign = minutes < 0 ? '-' : '+';
+    final m = minutes.abs();
+    final h = m ~/ 60, rest = m % 60;
+    return 'UTC$sign$h${rest == 0 ? '' : ':${rest.toString().padLeft(2, '0')}'}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final device = DateTime.now().timeZoneOffset.inMinutes;
+    final current = offsetMinutes;
+    final differs = current != device;
+    return ListTile(
+      leading: const Icon(Icons.schedule_outlined),
+      title: const Text("Time zone"),
+      subtitle: Text(
+        current == null
+            ? "Not set (each phone uses its own)"
+            : "${_label(current)} · decides when the day ends for "
+                  "same-day deletes",
+      ),
+      trailing: differs && onUseDevice != null
+          ? TextButton(
+              onPressed: onUseDevice,
+              child: Text("Use ${_label(device)}"),
+            )
+          : null,
     );
   }
 }

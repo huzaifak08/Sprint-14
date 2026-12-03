@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
@@ -65,7 +66,7 @@ class ProductNotifier extends _$ProductNotifier {
       // 2. Fetch fresh products from Cloud
       final cloudProducts = await ProductService(
         uid: user.uid,
-      ).getBusinessProducts(businessId);
+      ).getBusinessProducts(businessId, includeCosts: _canSeeCosts(businessId));
 
       // 3. Merge so the cloud copy never overwrites un-uploaded local edits.
       final localRows = await LocalCacheManager.queryAllRows(
@@ -188,6 +189,8 @@ class ProductNotifier extends _$ProductNotifier {
       businessId,
     );
     if (unsynced.isEmpty) return;
+    final includeCosts = _canSeeCosts(businessId);
+    var refused = 0;
 
     for (final p in unsynced) {
       try {
@@ -195,12 +198,13 @@ class ProductNotifier extends _$ProductNotifier {
           final success = await service.deleteProduct(
             businessId: p.businessId,
             productId: p.id,
+            includeCosts: includeCosts,
           );
           if (success) await ProductTable.hardDelete(p.id);
           continue;
         }
 
-        final result = await service.syncProduct(p);
+        final result = await service.syncProduct(p, includeCosts: includeCosts);
         await ProductTable.setCloudStock({p.id: result.cloudStock});
         if (result.adjustmentSettled) {
           await ProductTable.settleStockAdjustment(
@@ -238,12 +242,41 @@ class ProductNotifier extends _$ProductNotifier {
           );
         }
       } catch (e) {
-        dev.log("Product Sync Failed: $e", name: "ProductProvider");
+        if (isPermissionDenied(e)) {
+          // Access changed since the edit was made: undo it locally.
+          final cloud = await service.getProduct(
+            businessId,
+            p.id,
+            includeCosts: includeCosts,
+          );
+          if (cloud == null) {
+            await ProductTable.hardDelete(p.id);
+          } else {
+            await ProductTable.saveSingleProduct(
+              cloud.copyWith(isSynced: true),
+            );
+          }
+          refused++;
+        } else {
+          dev.log("Product Sync Failed: $e", name: "ProductProvider");
+        }
       }
+    }
+
+    if (refused > 0) {
+      AppToast.error(
+        refused == 1
+            ? "A product change wasn't allowed and was undone."
+            : "$refused product changes weren't allowed and were undone.",
+      );
     }
 
     state = AsyncData(await ProductTable.getAllProducts(businessId));
   }
+
+  bool _canSeeCosts(String businessId) => ref
+      .read(businessAccessProvider(businessId))
+      .can(Permission.salesViewProfit);
 
   void _ensureCanManage(String businessId) => ensureAllowed(
     ref.read(businessAccessProvider(businessId)).can(Permission.productsManage),

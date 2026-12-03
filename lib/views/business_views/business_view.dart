@@ -448,6 +448,8 @@ class _BusinessFormSheetState extends ConsumerState<_BusinessFormSheet> {
                     ownerId: uid,
                     logoPath: _logo?.path,
                     participantIds: [],
+                    // Records this device's time zone as the business's day.
+                    settings: BusinessSettings.forThisDevice(),
                     isSynced: false,
                     isDeleted: false,
                   );

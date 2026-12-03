@@ -13,6 +13,10 @@ final String ledgersCollection = "ledgers";
 final String businessesCollection = "businesses";
 final String productsCollection = "products";
 final String salesCollection = "sales";
+/// Cost and profit per sale, written only by the server (Cloud Function).
+const String saleFinancialsCollection = "saleFinancials";
+/// Cost price per product, readable only by people allowed to see cost.
+const String productCostsCollection = "productCosts";
 final String expensesCollection = "expenses";
 final String participantsCollection = 'participants';
 const String notificationsCollection = "notifications";

@@ -73,6 +73,22 @@ class SaleItem {
     'tracksStock': tracksStock,
   };
 
+  /// For Firestore: everything except the cost, which only the server
+  /// stores (in `saleFinancials`, readable by people allowed to see it).
+  Map<String, dynamic> toCloudMap() => toMap()..remove('unitCost');
+
+  /// This line with its cost filled in from the private financials.
+  SaleItem withUnitCost(double cost) => SaleItem(
+    productId: productId,
+    title: title,
+    unitType: unitType,
+    quantity: quantity,
+    measurement: measurement,
+    unitCost: cost,
+    unitMsrp: unitMsrp,
+    tracksStock: tracksStock,
+  );
+
   factory SaleItem.fromMap(Map<String, dynamic> map) {
     return SaleItem(
       productId: map['productId']?.toString() ?? '',
@@ -225,6 +241,8 @@ class SaleModel {
   }
 
   // ===================== FIRESTORE =====================
+  /// The sale as stored in Firestore. Carries no cost data: profit and unit
+  /// costs are worked out by the server and kept in `saleFinancials`.
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -232,11 +250,10 @@ class SaleModel {
       'productIds': productIds,
       'productTitles': productTitles,
       'soldAtPrice': soldAtPrice,
-      'profit': profit,
       'quantity': quantity,
       'measurement': measurement,
       'dateTime': Timestamp.fromDate(dateTime),
-      'items': items.map((i) => i.toMap()).toList(),
+      'items': items.map((i) => i.toCloudMap()).toList(),
       'recordedById': recordedById,
       'recordedAt': recordedAt != null ? Timestamp.fromDate(recordedAt!) : null,
       'stockTracked': stockTracked,
@@ -276,6 +293,24 @@ class SaleModel {
       isSynced: true,
       lastSyncAttempt: null,
       isDeleted: false,
+    );
+  }
+
+  /// Fills in cost and profit from the sale's private financials document
+  /// (`saleFinancials/{id}`: `profit`, `itemCosts` productId -> unit cost).
+  SaleModel withFinancials(Map<String, dynamic>? financials) {
+    if (financials == null) return this;
+    final costs = financials['itemCosts'];
+    return copyWith(
+      profit: (financials['profit'] as num?)?.toDouble() ?? profit,
+      items: costs is Map
+          ? [
+              for (final item in items)
+                item.withUnitCost(
+                  (costs[item.productId] as num?)?.toDouble() ?? item.unitCost,
+                ),
+            ]
+          : items,
     );
   }
 

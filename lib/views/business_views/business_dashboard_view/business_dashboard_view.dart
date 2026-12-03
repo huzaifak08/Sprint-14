@@ -39,11 +39,13 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initLogic();
-    _applyDefaultPeriod();
+    _applyBusinessDefaults();
   }
 
-  /// Opens on the period chosen in the business settings.
-  Future<void> _applyDefaultPeriod() async {
+  /// Opens on the period chosen in the business settings, and records the
+  /// business's time zone the first time someone allowed to change settings
+  /// opens a business created before time zones were stored.
+  Future<void> _applyBusinessDefaults() async {
     try {
       final business = await ref.read(
         singleBusinessProvider(widget.businessId).future,
@@ -55,6 +57,21 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
       final notifier = ref.read(dashboardUiProvider.notifier);
       if (ref.read(dashboardUiProvider).activeFilter != period) {
         notifier.setFilter(period);
+      }
+
+      final canEditSettings = ref
+          .read(businessAccessProvider(widget.businessId))
+          .can(Permission.settingsEdit);
+      if (business.settings.utcOffsetMinutes == null && canEditSettings) {
+        await ref
+            .read(businessProvider.notifier)
+            .updateBusiness(
+              business.copyWith(
+                settings: business.settings.copyWith(
+                  utcOffsetMinutes: DateTime.now().timeZoneOffset.inMinutes,
+                ),
+              ),
+            );
       }
     } catch (_) {
       // Business not available (e.g. just deleted): keep the default.

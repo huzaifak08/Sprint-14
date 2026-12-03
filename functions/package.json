@@ -1,0 +1,23 @@
+{
+  "name": "digital-munshi-functions",
+  "description": "Server-side stock, profit and (later) notifications for Digital Munshi",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test test/ledger.test.js",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-munshi \"node --test test/rules.test.js\"",
+    "migrate:costs": "node scripts/migrate-costs.js",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.1.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.0.0"
+  }
+}

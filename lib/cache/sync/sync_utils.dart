@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 /// Serialises sync jobs per key so the same records are never uploaded twice
@@ -35,6 +36,11 @@ class SyncLock {
 
   static bool isRunning(String key) => _running.containsKey(key);
 }
+
+/// True when the security rules refused a write: retrying won't help, so
+/// the local change should be undone instead.
+bool isPermissionDenied(Object error) =>
+    error is FirebaseException && error.code == 'permission-denied';
 
 /// True when the device has any network connection.
 Future<bool> isOnline() async {

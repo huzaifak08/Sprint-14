@@ -5,8 +5,9 @@ rules_version = '2';
 //
 // Access model:
 //  - users/{uid}/**            -> only that user (others may only drop a notification in)
-//  - businesses/{id}/**        -> owner + ACTIVE staff (participants/{id}_{uid})
-//  - participants/{bid}_{uid}  -> the staff member reads own; owner/admin manage
+//  - businesses/{id}/**        -> by permission: can(bid, 'perm') = owner, role
+//                                 permissions, or an unexpired extra permission
+//  - participants/{bid}_{uid}  -> the member reads own; higher ranks manage lower
 //  - event_* collections       -> only the ledger creator (other members are name-only)
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -38,14 +39,114 @@ service cloud.firestore {
         && get(staffDoc(bid)).data.isActive == true;
     }
 
-    // 'admin' is the old name for 'manager'; both count until migrated.
-    function isAdmin(bid) {
-      return isActiveStaff(bid)
-        && get(staffDoc(bid)).data.role in ['manager', 'admin'];
-    }
-
     function isMember(bid) {
       return isOwner(bid) || isActiveStaff(bid);
+    }
+
+    // ---------- team permissions ----------
+    // Mirrors lib/permissions/ (permission.dart, business_role.dart).
+    // test/permissions/rules_sync_test.dart fails if the lists between the
+    // BEGIN/END markers drift from the app's role definitions.
+
+    // Rank decides who can manage whom (strictly higher only).
+    // 'admin' is the old name for 'manager'.
+    function roleRank(role) {
+      return role == 'owner' ? 100
+        : role in ['manager', 'admin'] ? 50
+        : role == 'salesman' ? 10
+        : 0;
+    }
+
+    function roleHas(role, perm) {
+      return (role in ['manager', 'admin'] && perm != 'business.delete')
+        || (role == 'salesman' && perm in [
+          // BEGIN salesman
+          'team.view',
+          'products.view',
+          'sales.create',
+          'sales.deleteOwn',
+          'expenses.view',
+          'expenses.create',
+          'expenses.deleteOwn'
+          // END salesman
+        ]);
+    }
+
+    // Permissions that can be handed out as extras (never business.delete).
+    function grantable() {
+      return [
+        // BEGIN grantable
+        'business.edit',
+        'settings.edit',
+        'team.view',
+        'team.invite',
+        'team.manage',
+        'team.grant',
+        'products.view',
+        'products.manage',
+        'sales.create',
+        'sales.edit',
+        'sales.deleteAny',
+        'sales.deleteOwn',
+        'sales.viewProfit',
+        'expenses.view',
+        'expenses.create',
+        'expenses.edit',
+        'expenses.deleteAny',
+        'expenses.deleteOwn'
+        // END grantable
+      ];
+    }
+
+    // An extra permission on the member record that hasn't expired.
+    function hasGrant(member, perm) {
+      let grants = member.get('grants', {});
+      return grants.keys().hasAny([perm])
+        && (grants[perm].get('expiresAt', null) == null
+            || grants[perm].expiresAt > request.time);
+    }
+
+    // The one check every business rule uses.
+    function can(bid, perm) {
+      return isOwner(bid)
+        || (isActiveStaff(bid)
+            && (roleHas(get(staffDoc(bid)).data.role, perm)
+                || hasGrant(get(staffDoc(bid)).data, perm)));
+    }
+
+    function myRank(bid) {
+      return isOwner(bid) ? 100
+        : isActiveStaff(bid) ? roleRank(get(staffDoc(bid)).data.role)
+        : 0;
+    }
+
+    // ---------- own entries, same day ----------
+    // "Day" is the business's day: its saved UTC offset (minutes), else UTC.
+    function localDay(bid, t) {
+      let offset = businessDoc(bid).data.get('settings', {}).get('utcOffsetMinutes', 0);
+      return (t + duration.value(offset, 'm')).date();
+    }
+
+    // Whoever deletes needs the "any" permission, or the "own" one for an
+    // entry they recorded on the same (business) day.
+    function canDeleteEntry(bid, entry, anyPerm, ownPerm) {
+      return can(bid, anyPerm)
+        || (can(bid, ownPerm)
+            && entry.get('recordedById', '') == uid()
+            && entry.get('recordedAt', null) is timestamp
+            && localDay(bid, entry.recordedAt) == localDay(bid, request.time));
+    }
+
+    // New entries are stamped by the server: recorded by me, right now.
+    function isNewEntryByMe() {
+      return request.resource.data.get('recordedById', '') == uid()
+        && request.resource.data.get('recordedAt', null) == request.time;
+    }
+
+    // Edits can't change who recorded an entry or when.
+    function keepsAuthorship() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['recordedById', 'recordedAt']);
     }
 
     function isEventCreator(eventId) {
@@ -88,40 +189,115 @@ service cloud.firestore {
 
       allow create: if signedIn() && request.resource.data.ownerId == uid();
 
-      // Owner edits anything; admins edit too (incl. staff roster), but
-      // nobody can hand the business to someone else.
-      allow update: if (isOwner(bid) || isAdmin(bid))
-        && request.resource.data.ownerId == resource.data.ownerId;
+      // Nobody can hand the business to someone else. Settings need
+      // settings.edit, the staff list needs a team permission, and every
+      // other field needs business.edit.
+      allow update: if signedIn()
+        && request.resource.data.ownerId == resource.data.ownerId
+        && businessUpdateAllowed(
+             bid, request.resource.data.diff(resource.data).affectedKeys());
 
-      allow delete: if isOwner(bid);
+      allow delete: if can(bid, 'business.delete');
 
-      // products, sales, expenses
-      match /{sub}/{docId} {
-        allow read, write: if sub in ['products', 'sales', 'expenses'] && isMember(bid);
+      function businessUpdateAllowed(bid, changed) {
+        return (!changed.hasAny(['settings']) || can(bid, 'settings.edit'))
+          && (!changed.hasAny(['participantIds'])
+              || can(bid, 'team.invite') || can(bid, 'team.manage'))
+          && (changed.removeAll(['settings', 'participantIds']).size() == 0
+              || can(bid, 'business.edit'));
+      }
+
+      // Products: everyone who may see them reads; cost prices live in
+      // productCosts, so they may never be written here.
+      match /products/{productId} {
+        allow read: if can(bid, 'products.view');
+        allow create, update: if can(bid, 'products.manage')
+          && !request.resource.data.keys().hasAny(['retailPrice']);
+        allow delete: if can(bid, 'products.manage');
+      }
+
+      // Cost prices: only people who may see cost and profit.
+      match /productCosts/{productId} {
+        allow read: if can(bid, 'sales.viewProfit');
+        allow write: if can(bid, 'sales.viewProfit')
+          && can(bid, 'products.manage');
+      }
+
+      // Sales carry no cost data; stock and profit are worked out by the
+      // onSaleWritten Cloud Function.
+      match /sales/{saleId} {
+        allow read: if isMember(bid);
+
+        allow create: if can(bid, 'sales.create')
+          && isNewEntryByMe()
+          && !request.resource.data.keys().hasAny(['profit']);
+
+        allow update: if can(bid, 'sales.edit')
+          && keepsAuthorship()
+          && !request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['profit', 'stockByServer']);
+
+        allow delete: if canDeleteEntry(
+          bid, resource.data, 'sales.deleteAny', 'sales.deleteOwn');
+      }
+
+      // Cost and profit per sale, written only by the Cloud Function. The
+      // owner may delete them when deleting the whole business.
+      match /saleFinancials/{saleId} {
+        allow read: if can(bid, 'sales.viewProfit');
+        allow delete: if can(bid, 'business.delete');
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if can(bid, 'expenses.view');
+        allow create: if can(bid, 'expenses.create') && isNewEntryByMe();
+        allow update: if can(bid, 'expenses.edit') && keepsAuthorship();
+        allow delete: if canDeleteEntry(
+          bid, resource.data, 'expenses.deleteAny', 'expenses.deleteOwn');
       }
     }
 
-    // ---------- business staff links ----------
-    // Doc id is "{businessId}_{userId}".
+    // ---------- business team members ----------
+    // Doc id is "{businessId}_{userId}". A member can only be invited,
+    // changed or removed by someone of strictly higher rank, and only into
+    // a role ranked below themselves.
     match /participants/{linkId} {
-      // Staff member reads their own links; owner/staff read the roster.
+      // A member reads their own link; members read the roster.
       allow read: if signedIn() && (
         resource.data.userId == uid() || isMember(resource.data.businessId)
       );
 
       allow create: if signedIn()
         && linkId == request.resource.data.businessId + '_' + request.resource.data.userId
-        && request.resource.data.role in ['manager', 'salesman', 'admin']
-        && (isOwner(request.resource.data.businessId) || isAdmin(request.resource.data.businessId));
+        && can(request.resource.data.businessId, 'team.invite')
+        && roleRank(request.resource.data.role) > 0
+        && myRank(request.resource.data.businessId) > roleRank(request.resource.data.role)
+        && request.resource.data.get('grants', {}).size() == 0;
 
       allow update: if signedIn()
         && request.resource.data.businessId == resource.data.businessId
         && request.resource.data.userId == resource.data.userId
-        && request.resource.data.role in ['manager', 'salesman', 'admin']
-        && (isOwner(resource.data.businessId) || isAdmin(resource.data.businessId));
+        && memberUpdateAllowed(
+             resource.data.businessId,
+             request.resource.data.diff(resource.data).affectedKeys());
 
       allow delete: if signedIn()
-        && (isOwner(resource.data.businessId) || isAdmin(resource.data.businessId));
+        && can(resource.data.businessId, 'team.manage')
+        && myRank(resource.data.businessId) > roleRank(resource.data.role);
+
+      function memberUpdateAllowed(bid, changed) {
+        let newRole = request.resource.data.role;
+        return changed.hasOnly(['role', 'isActive', 'grants'])
+          // Only members ranked below me...
+          && myRank(bid) > roleRank(resource.data.role)
+          // ...moved to a known role still below me.
+          && (!changed.hasAny(['role'])
+              || (roleRank(newRole) > 0 && myRank(bid) > roleRank(newRole)))
+          && (!changed.hasAny(['role', 'isActive']) || can(bid, 'team.manage'))
+          && (!changed.hasAny(['grants'])
+              || (can(bid, 'team.grant')
+                  && request.resource.data.get('grants', {}).keys().hasOnly(grantable())));
+      }
     }
 
     // ---------- event ledgers ----------

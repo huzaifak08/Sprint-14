@@ -41,22 +41,35 @@ class BusinessSettings {
   /// Period the dashboard opens on, one of [dashboardPeriods].
   final String defaultDashboardPeriod;
 
+  /// The business's time zone as minutes from UTC (e.g. 300 for UTC+5).
+  /// Decides when a "day" starts for same-day rules, identically in the
+  /// app and in the server rules. Null until set (older businesses).
+  final int? utcOffsetMinutes;
+
   const BusinessSettings({
     this.defaultTheya = false,
     this.allowOverStockSales = true,
     this.defaultDashboardPeriod = 'daily',
+    this.utcOffsetMinutes,
   });
+
+  /// Settings for a new business created on this device.
+  factory BusinessSettings.forThisDevice() => BusinessSettings(
+    utcOffsetMinutes: DateTime.now().timeZoneOffset.inMinutes,
+  );
 
   BusinessSettings copyWith({
     bool? defaultTheya,
     bool? allowOverStockSales,
     String? defaultDashboardPeriod,
+    int? utcOffsetMinutes,
   }) {
     return BusinessSettings(
       defaultTheya: defaultTheya ?? this.defaultTheya,
       allowOverStockSales: allowOverStockSales ?? this.allowOverStockSales,
       defaultDashboardPeriod:
           defaultDashboardPeriod ?? this.defaultDashboardPeriod,
+      utcOffsetMinutes: utcOffsetMinutes ?? this.utcOffsetMinutes,
     );
   }
 
@@ -64,6 +77,7 @@ class BusinessSettings {
     'defaultTheya': defaultTheya,
     'allowOverStockSales': allowOverStockSales,
     'defaultDashboardPeriod': defaultDashboardPeriod,
+    'utcOffsetMinutes': ?utcOffsetMinutes,
   };
 
   /// Missing or malformed values fall back to the defaults, so businesses
@@ -77,6 +91,7 @@ class BusinessSettings {
       defaultDashboardPeriod: dashboardPeriods.contains(period)
           ? period as String
           : 'daily',
+      utcOffsetMinutes: (raw['utcOffsetMinutes'] as num?)?.toInt(),
     );
   }
 

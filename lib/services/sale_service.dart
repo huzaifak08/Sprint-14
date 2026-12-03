@@ -12,16 +12,18 @@ class SaleSyncResult {
   final bool applied;
   final SaleModel? newerCloudSale;
 
-  /// Cloud stock of every product the transaction changed (id -> stock).
-  final Map<String, double> cloudStock;
+  /// How the server will move stock for this upload (productId -> units
+  /// used; negative gives stock back). Applied to the local stock mirror
+  /// straight away so stock looks right before the next refresh.
+  final Map<String, double> stockDelta;
 
-  /// Stock use the cloud now reflects for this sale.
+  /// Stock use the cloud reflects for this sale once the server has run.
   final Map<String, double> syncedStock;
 
   const SaleSyncResult({
     required this.applied,
     this.newerCloudSale,
-    this.cloudStock = const {},
+    this.stockDelta = const {},
     this.syncedStock = const {},
   });
 }
@@ -38,22 +40,21 @@ class SaleService {
           .doc(businessId)
           .collection(salesCollection);
 
-  DocumentReference<Map<String, dynamic>> _productDoc(
-    String businessId,
-    String productId,
-  ) => _firestore
-      .collection(businessesCollection)
-      .doc(businessId)
-      .collection(productsCollection)
-      .doc(productId);
+  CollectionReference<Map<String, dynamic>> _financialsRef(String businessId) =>
+      _firestore
+          .collection(businessesCollection)
+          .doc(businessId)
+          .collection(saleFinancialsCollection);
 
-  /// Uploads (or deletes, when `sale.isDeleted`) a sale and moves product
-  /// stock by the difference, all in one transaction.
+  /// Uploads (or deletes, when `sale.isDeleted`) a sale.
   ///
-  /// The stock change is worked out from the sale as it is in the cloud, so
-  /// retrying after a failure never applies it twice. If the cloud copy was
-  /// edited more recently than [sale], nothing is written and the newer
-  /// cloud copy is returned instead.
+  /// Only the sale itself is written: the `onSaleWritten` Cloud Function
+  /// moves product stock and works out cost and profit on the server, so
+  /// phones never write stock or costs for sales.
+  ///
+  /// If the cloud copy was edited more recently than [sale], nothing is
+  /// written and the newer cloud copy is returned instead. Throws (e.g.
+  /// `permission-denied`) when the rules refuse the change.
   Future<SaleSyncResult> syncSale(SaleModel sale) {
     final saleDoc = _saleRef(sale.businessId).doc(sale.id);
 
@@ -64,58 +65,79 @@ class SaleService {
           ? null
           : SaleModel.fromMap({...data, 'id': snap.id});
 
-      if (cloudSale != null && isNewerEdit(cloudSale.updatedAt, sale.updatedAt)) {
+      if (cloudSale != null &&
+          isNewerEdit(cloudSale.updatedAt, sale.updatedAt)) {
         return SaleSyncResult(applied: false, newerCloudSale: cloudSale);
       }
 
-      final before = cloudSale?.stockEffects ?? const <String, double>{};
       final after = sale.stockEffects; // empty when deleted
-      final delta = stockDelta(before, after);
-
-      // Transactions need every read before the first write.
-      final productSnaps = <String, DocumentSnapshot<Map<String, dynamic>>>{};
-      for (final productId in delta.keys) {
-        productSnaps[productId] = await tx.get(
-          _productDoc(sale.businessId, productId),
-        );
-      }
-
-      final cloudStock = <String, double>{};
-      productSnaps.forEach((productId, productSnap) {
-        // A deleted product has no stock left to adjust.
-        if (!productSnap.exists) return;
-        final current =
-            (productSnap.data()?['currentStock'] as num?)?.toDouble() ?? 0;
-        final next = current - delta[productId]!;
-        tx.update(productSnap.reference, {'currentStock': next});
-        cloudStock[productId] = next;
-      });
+      final delta = stockDelta(
+        cloudSale?.stockEffects ?? const <String, double>{},
+        after,
+      );
 
       if (sale.isDeleted) {
         if (snap.exists) tx.delete(saleDoc);
+      } else if (!snap.exists) {
+        // New sale: stamped by the server as recorded by me, now. The rules
+        // check both, so "same day" can't be faked by a device clock.
+        tx.set(saleDoc, {
+          ...sale.toMap(),
+          'recordedById': uid,
+          'recordedAt': FieldValue.serverTimestamp(),
+          'stockByServer': true,
+        });
       } else {
-        tx.set(saleDoc, sale.toMap());
+        // Edit: who recorded it, when, and how its stock is handled stay
+        // as they are in the cloud.
+        tx.set(
+          saleDoc,
+          sale.toMap()
+            ..remove('recordedById')
+            ..remove('recordedAt'),
+          SetOptions(merge: true),
+        );
       }
 
       return SaleSyncResult(
         applied: true,
-        cloudStock: cloudStock,
+        stockDelta: snap.exists || !sale.isDeleted ? delta : const {},
         syncedStock: after,
       );
     });
   }
 
-  Future<List<SaleModel>> getBusinessSales(String businessId) async {
+  /// Every sale of the business, newest first. With [includeFinancials]
+  /// (people allowed to see profit) each sale gets its cost and profit
+  /// from `saleFinancials`; otherwise profit and costs are 0.
+  Future<List<SaleModel>> getBusinessSales(
+    String businessId, {
+    bool includeFinancials = false,
+  }) async {
     try {
-      final snapshot = await _saleRef(
-        businessId,
-      ).orderBy('dateTime', descending: true).get();
-      return snapshot.docs.map((doc) {
-        return SaleModel.fromMap({...doc.data(), 'id': doc.id});
+      final results = await Future.wait([
+        _saleRef(businessId).orderBy('dateTime', descending: true).get(),
+        if (includeFinancials) _financialsRef(businessId).get(),
+      ]);
+      final financials = includeFinancials
+          ? {for (final d in results[1].docs) d.id: d.data()}
+          : const <String, Map<String, dynamic>>{};
+      return results[0].docs.map((doc) {
+        return SaleModel.fromMap({
+          ...doc.data(),
+          'id': doc.id,
+        }).withFinancials(financials[doc.id]);
       }).toList();
     } catch (err) {
       dev.log("Error fetching sales: $err", name: "SaleService");
-      throw Exception(err.toString());
+      rethrow;
     }
+  }
+
+  /// The cloud copy of one sale, or null if it doesn't exist.
+  Future<SaleModel?> getSale(String businessId, String saleId) async {
+    final snap = await _saleRef(businessId).doc(saleId).get();
+    final data = snap.data();
+    return data == null ? null : SaleModel.fromMap({...data, 'id': snap.id});
   }
 }

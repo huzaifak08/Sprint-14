@@ -3,6 +3,7 @@ import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/expense_table.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/models/expense_model.dart';
 import 'package:digital_munshi/permissions/permission.dart';
@@ -152,6 +153,7 @@ class ExpenseNotifier extends _$ExpenseNotifier {
     final unsynced = (await ExpenseTable.getUnsyncedExpenses())
         .where((e) => e.businessId == businessId)
         .toList();
+    var refused = 0;
 
     for (final e in unsynced) {
       try {
@@ -173,11 +175,33 @@ class ExpenseNotifier extends _$ExpenseNotifier {
           );
         }
       } catch (err) {
-        dev.log(
-          "Sync failed for expense ${e.id}: $err",
-          name: "ExpenseProvider",
-        );
+        if (isPermissionDenied(err)) {
+          // The server refused it (e.g. deleting after the day ended):
+          // undo locally instead of retrying forever.
+          final cloud = await service.getExpense(e.id);
+          if (cloud == null) {
+            await ExpenseTable.hardDelete(e.id);
+          } else {
+            await ExpenseTable.saveSingleExpense(
+              cloud.copyWith(isSynced: true),
+            );
+          }
+          refused++;
+        } else {
+          dev.log(
+            "Sync failed for expense ${e.id}: $err",
+            name: "ExpenseProvider",
+          );
+        }
       }
+    }
+
+    if (refused > 0) {
+      AppToast.error(
+        refused == 1
+            ? "An expense change wasn't allowed and was undone."
+            : "$refused expense changes weren't allowed and were undone.",
+      );
     }
 
     if (unsynced.isNotEmpty) {

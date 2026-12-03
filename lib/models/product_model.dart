@@ -94,7 +94,9 @@ class ProductModel {
   }
 
   // ===================== FIRESTORE =====================
-  /// Every field except stock, which ProductService writes in a transaction.
+  /// Every field except stock, which ProductService writes in a transaction,
+  /// and the cost price, which lives in `productCosts/{id}` so only people
+  /// allowed to see cost can read it.
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -102,7 +104,6 @@ class ProductModel {
       'title': title,
       'isTheya': isTheya,
       'classification': classification,
-      'retailPrice': retailPrice,
       'msrpPrice': msrpPrice,
       'unitType': unitType,
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,

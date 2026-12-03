@@ -75,6 +75,22 @@ class ProductTable {
     await batch.commit(noResult: true);
   }
 
+  /// Moves the local stock mirror by stock the server is about to apply
+  /// (productId -> units used; negative gives stock back), so figures look
+  /// right before the next refresh brings the server's numbers.
+  static Future<void> applyServerStockUse(Map<String, double> use) async {
+    if (use.isEmpty) return;
+    final db = await LocalCacheManager.getDatabase();
+    final batch = db.batch();
+    use.forEach((id, units) {
+      batch.rawUpdate(
+        'UPDATE $tableName SET currentStock = currentStock - ? WHERE id = ?',
+        [units, id],
+      );
+    });
+    await batch.commit(noResult: true);
+  }
+
   /// Marks [uploadedDelta] of a pending stock adjustment as applied in the
   /// cloud. Any further change the user made meanwhile stays pending.
   static Future<void> settleStockAdjustment({
@@ -93,7 +109,11 @@ class ProductTable {
 
   static Future<void> deleteByBusiness(String businessId) async {
     final db = await LocalCacheManager.getDatabase();
-    await db.delete(tableName, where: 'businessId = ?', whereArgs: [businessId]);
+    await db.delete(
+      tableName,
+      where: 'businessId = ?',
+      whereArgs: [businessId],
+    );
   }
 
   /// Saves a list of products using a batch for high performance

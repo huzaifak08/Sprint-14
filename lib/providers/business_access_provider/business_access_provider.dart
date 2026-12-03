@@ -25,8 +25,13 @@ BusinessAccess businessAccess(Ref ref, String businessId) {
   final business = businesses?.where((b) => b.id == businessId).firstOrNull;
   if (business == null) return BusinessAccess.none;
 
+  final offset = business.settings.utcOffsetMinutes;
   if (business.ownerId == uid) {
-    return BusinessAccess(userId: uid, role: BusinessRoles.owner);
+    return BusinessAccess(
+      userId: uid,
+      role: BusinessRoles.owner,
+      utcOffsetMinutes: offset,
+    );
   }
 
   final team = ref.watch(participantProvider(businessId)).value;
@@ -39,6 +44,7 @@ BusinessAccess businessAccess(Ref ref, String businessId) {
     userId: uid,
     role: member.businessRole,
     grants: member.grants,
+    utcOffsetMinutes: offset,
   );
 
   // Recompute exactly when the next extra permission runs out.

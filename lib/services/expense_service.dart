@@ -25,11 +25,19 @@ class ExpenseService {
     return FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(doc);
       final data = snap.data();
+      final map = expense.toMap();
       if (data != null) {
         final cloud = ExpenseModel.fromMap({...data, 'id': snap.id});
         if (isNewerEdit(cloud.updatedAt, expense.updatedAt)) return cloud;
+        // Who recorded it and when never change after creation.
+        map
+          ..remove('recordedById')
+          ..remove('recordedAt');
+      } else {
+        // The server's clock decides the "same day" delete window.
+        map['recordedAt'] = FieldValue.serverTimestamp();
       }
-      tx.set(doc, expense.toMap(), SetOptions(merge: true));
+      tx.set(doc, map, SetOptions(merge: true));
       return null;
     });
   }
@@ -52,6 +60,13 @@ class ExpenseService {
     }
   }
 
+  /// The cloud copy of one expense, or null if it doesn't exist.
+  Future<ExpenseModel?> getExpense(String expenseId) async {
+    final snap = await expensesRef.doc(expenseId).get();
+    final data = snap.data();
+    return data == null ? null : ExpenseModel.fromMap({...data, 'id': snap.id});
+  }
+
   /// --- 3. DELETE EXPENSE DATA ---
   /// Physically removes the document from Firestore after a soft-delete sync
   Future<bool> deleteExpenseData({required String expenseId}) async {
@@ -65,6 +80,7 @@ class ExpenseService {
 
       return true;
     } catch (err) {
+      if (isPermissionDenied(err)) rethrow;
       dev.log("Cloud Expense Deletion Error: $err", name: "ExpenseService");
       return false;
     }

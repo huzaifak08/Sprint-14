@@ -4,6 +4,7 @@ import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
 import 'package:digital_munshi/cache/tables/sale_table.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/sale_model.dart';
 import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/permissions/permission_denied.dart';
@@ -62,9 +63,12 @@ class SaleNotifier extends _$SaleNotifier {
       await syncPending(businessId);
 
       // 2. Fetch fresh cloud data
-      final cloudSales = await SaleService(
-        uid: user.uid,
-      ).getBusinessSales(businessId);
+      final cloudSales = await SaleService(uid: user.uid).getBusinessSales(
+        businessId,
+        includeFinancials: ref
+            .read(businessAccessProvider(businessId))
+            .can(Permission.salesViewProfit),
+      );
 
       // 3. Merge with every local row (incl. unsynced / soft-deleted) so the
       //    cloud copy never overwrites changes that haven't been uploaded.
@@ -167,6 +171,25 @@ class SaleNotifier extends _$SaleNotifier {
     syncPending(businessId);
   }
 
+  /// Replaces a refused local change with the cloud copy, or drops it if
+  /// the sale never reached the cloud.
+  Future<void> _restoreFromCloud(SaleService service, SaleModel local) async {
+    final cloud = await service.getSale(local.businessId, local.id);
+    if (cloud == null) {
+      await SaleTable.hardDelete(local.id);
+    } else {
+      // Keep cost data we had locally; the cloud copy carries none.
+      await SaleTable.saveSingleSale(
+        cloud.copyWith(
+          profit: local.profit,
+          items: cloud.items.isEmpty ? local.items : null,
+          isSynced: true,
+          syncedStock: cloud.stockEffects,
+        ),
+      );
+    }
+  }
+
   /// The cloud stock use recorded in the cache for [saleId]. The copy held
   /// by a screen may be older than a sync that finished meanwhile, so it
   /// must not overwrite this.
@@ -200,6 +223,7 @@ class SaleNotifier extends _$SaleNotifier {
 
     final service = SaleService(uid: user.uid);
     var stockChanged = false;
+    var refused = 0;
 
     for (final s in unsynced) {
       try {
@@ -221,8 +245,8 @@ class SaleNotifier extends _$SaleNotifier {
           continue;
         }
 
-        if (result.cloudStock.isNotEmpty) {
-          await ProductTable.setCloudStock(result.cloudStock);
+        if (result.stockDelta.isNotEmpty) {
+          await ProductTable.applyServerStockUse(result.stockDelta);
           stockChanged = true;
         }
 
@@ -238,8 +262,23 @@ class SaleNotifier extends _$SaleNotifier {
           );
         }
       } catch (e) {
-        dev.log("Sale Sync Failed: $e", name: "SaleProvider");
+        if (isPermissionDenied(e)) {
+          // The server refused it (e.g. deleting own sale after the day
+          // ended, or access removed): undo locally instead of retrying.
+          await _restoreFromCloud(service, s);
+          refused++;
+        } else {
+          dev.log("Sale Sync Failed: $e", name: "SaleProvider");
+        }
       }
+    }
+
+    if (refused > 0) {
+      AppToast.error(
+        refused == 1
+            ? "A sale change wasn't allowed and was undone."
+            : "$refused sale changes weren't allowed and were undone.",
+      );
     }
 
     state = AsyncData(await SaleTable.getBusinessSalesFromCache(businessId));

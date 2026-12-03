@@ -6,6 +6,8 @@ import 'package:digital_munshi/cache/tables/sale_table.dart';
 import 'package:digital_munshi/helpers/number_input.dart';
 import 'package:digital_munshi/helpers/stock_ledger.dart';
 import 'package:digital_munshi/models/product_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -134,11 +136,17 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
   String? _validateSalePrice(String? value) {
     final error = _validateAmount(value);
     if (error != null) return error;
+    // Without access to costs the cost isn't shown, so don't hint at it.
+    if (!_canSeeCost) return null;
     final cost = parseAmount(_retailController.text);
     final price = parseAmount(value ?? '')!;
     if (cost != null && price < cost) return "Below cost";
     return null;
   }
+
+  bool get _canSeeCost => ref
+      .read(businessAccessProvider(widget.businessId))
+      .can(Permission.salesViewProfit);
 
   @override
   void dispose() {
@@ -177,7 +185,10 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
               title: _titleController.text.trim(),
               isTheya: _isTheya,
               classification: _classification,
-              retailPrice: parseAmount(_retailController.text),
+              // Hidden cost field: keep whatever cost the product had.
+              retailPrice: _canSeeCost
+                  ? parseAmount(_retailController.text)
+                  : null,
               msrpPrice: parseAmount(_msrpController.text),
               unitType: _unitType,
             );
@@ -467,19 +478,24 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
     final currency =
         ref.watch(singleBusinessProvider(widget.businessId)).value?.currency ??
         'PKR';
+    final showCost = ref
+        .watch(businessAccessProvider(widget.businessId))
+        .can(Permission.salesViewProfit);
     return Row(
       children: [
-        Expanded(
-          child: _buildPremiumTextField(
-            controller: _retailController,
-            label: "Our Cost",
-            hint: "0",
-            isNumber: true,
-            prefix: currency,
-            validator: _validateAmount,
+        if (showCost) ...[
+          Expanded(
+            child: _buildPremiumTextField(
+              controller: _retailController,
+              label: "Our Cost",
+              hint: "0",
+              isNumber: true,
+              prefix: currency,
+              validator: _validateAmount,
+            ),
           ),
-        ),
-        const SizedBox(width: 16),
+          const SizedBox(width: 16),
+        ],
         Expanded(
           child: _buildPremiumTextField(
             controller: _msrpController,
