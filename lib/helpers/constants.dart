@@ -17,6 +17,7 @@ final String salesCollection = "sales";
 const String saleFinancialsCollection = "saleFinancials";
 /// Cost price per product, readable only by people allowed to see cost.
 const String productCostsCollection = "productCosts";
+const String activityCollection = "activity";
 final String expensesCollection = "expenses";
 final String participantsCollection = 'participants';
 const String notificationsCollection = "notifications";

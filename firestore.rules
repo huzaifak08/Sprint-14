@@ -96,7 +96,8 @@ service cloud.firestore {
         'expenses.create',
         'expenses.edit',
         'expenses.deleteAny',
-        'expenses.deleteOwn'
+        'expenses.deleteOwn',
+        'activity.view'
         // END grantable
       ];
     }
@@ -207,9 +208,11 @@ service cloud.firestore {
 
       function businessUpdateAllowed(bid, changed) {
         // participantIds is kept by the onParticipantWritten function.
+        // deletedAt marks a business being deleted (stops the activity log).
         return !changed.hasAny(['participantIds', 'ownerId'])
+          && (!changed.hasAny(['deletedAt']) || can(bid, 'business.delete'))
           && (!changed.hasAny(['settings']) || can(bid, 'settings.edit'))
-          && (changed.removeAll(['settings']).size() == 0
+          && (changed.removeAll(['settings', 'deletedAt']).size() == 0
               || can(bid, 'business.edit'));
       }
 
@@ -220,6 +223,14 @@ service cloud.firestore {
         allow create, update: if can(bid, 'products.manage')
           && !request.resource.data.keys().hasAny(['retailPrice']);
         allow delete: if can(bid, 'products.manage');
+      }
+
+      // Who did what. Written only by Cloud Functions; removed with the
+      // business.
+      match /activity/{entryId} {
+        allow read: if can(bid, 'activity.view');
+        allow create, update: if false;
+        allow delete: if can(bid, 'business.delete');
       }
 
       // Cost prices: only people who may see cost and profit.

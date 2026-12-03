@@ -174,12 +174,16 @@ class BusinessService {
       );
 
       final businessDoc = _businessRef.doc(businessId);
+      // Mark it first so the server stops logging activity for the
+      // deletions below (they would otherwise leave entries behind).
+      await businessDoc.update({'deletedAt': FieldValue.serverTimestamp()});
       for (final sub in [
         productsCollection,
         salesCollection,
         expensesCollection,
         productCostsCollection,
         saleFinancialsCollection,
+        activityCollection,
       ]) {
         await _deleteAll(businessDoc.collection(sub));
       }

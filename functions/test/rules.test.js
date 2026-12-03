@@ -71,6 +71,7 @@ beforeEach(async () => {
     });
 
     await setDoc(doc(db, `businesses/${BID}/products/p1`), { title: 'Shirt', currentStock: 5 });
+    await setDoc(doc(db, `businesses/${BID}/activity/a1`), { type: 'sale.created', actorId: 'sam' });
     await setDoc(doc(db, `businesses/${BID}/productCosts/p1`), { retailPrice: 100 });
     await setDoc(doc(db, `businesses/${BID}/saleFinancials/s-own`), { profit: 40 });
     await setDoc(doc(db, `businesses/${BID}/sales/s-own`), {
@@ -272,4 +273,22 @@ test('business doc: settings need settings.edit, roster is server-only', async (
   await assertFails(updateDoc(ref('owner'), { participantIds: ['x'] }));
   await assertFails(updateDoc(ref('manager'), { ownerId: 'manager' }));
   await assertFails(updateDoc(ref('sam'), { name: 'Mine' }));
+});
+
+// ---------------------------------------------------------------- activity
+test('activity log: managers read, salesmen do not, nobody writes', async () => {
+  const a = (uid, id = 'a1') => doc(as(uid), `businesses/${BID}/activity/${id}`);
+  await assertSucceeds(getDoc(a('manager')));
+  await assertSucceeds(getDoc(a('owner')));
+  await assertFails(getDoc(a('sam')));
+  await assertFails(setDoc(a('owner', 'fake'), { type: 'sale.created', actorId: 'sam' }));
+  await assertFails(updateDoc(a('owner'), { actorId: 'manager' }));
+  await assertFails(deleteDoc(a('manager')));
+  await assertSucceeds(deleteDoc(a('owner')));
+});
+
+test('only the owner can mark the business as being deleted', async () => {
+  const ref = (uid) => doc(as(uid), 'businesses', BID);
+  await assertFails(updateDoc(ref('manager'), { deletedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref('owner'), { deletedAt: serverTimestamp() }));
 });

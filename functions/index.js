@@ -1,10 +1,17 @@
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { setGlobalOptions, logger } = require('firebase-functions/v2');
-const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
 const { reconcileSale } = require('./src/reconcileSale');
 const { teamEvents, notificationText } = require('./src/teamEvents');
 const { sendNotification, setInviteStatus } = require('./src/notify');
+const { logActivity } = require('./src/logActivity');
+
+/** before / after data of a write event (null when absent). */
+const sides = (event) => ({
+  before: event.data.before.exists ? event.data.before.data() : null,
+  after: event.data.after.exists ? event.data.after.data() : null,
+});
 
 initializeApp();
 
@@ -18,12 +25,47 @@ setGlobalOptions({ region: REGION, maxInstances: 10 });
  * difference and recompute the sale's private cost and profit.
  * Phones never write stock or costs for sales.
  */
-exports.onSaleWritten = onDocumentWritten(
+exports.onSaleWritten = onDocumentWrittenWithAuthContext(
   { document: 'businesses/{businessId}/sales/{saleId}', retry: true },
   async (event) => {
     const { businessId, saleId } = event.params;
-    const result = await reconcileSale(getFirestore(), businessId, saleId);
+    const db = getFirestore();
+    const result = await reconcileSale(db, businessId, saleId);
     logger.info('Sale reconciled', { businessId, saleId, ...result });
+    await logActivity(db, event, 'sale', { businessId, docId: saleId, ...sides(event) });
+  },
+);
+
+/** Activity log for expenses. */
+exports.onExpenseWritten = onDocumentWrittenWithAuthContext(
+  { document: 'businesses/{businessId}/expenses/{expenseId}', retry: true },
+  async (event) => {
+    const { businessId, expenseId } = event.params;
+    await logActivity(getFirestore(), event, 'expense', {
+      businessId, docId: expenseId, ...sides(event),
+    });
+  },
+);
+
+/** Activity log for products (edits and manual stock adjustments). */
+exports.onProductWritten = onDocumentWrittenWithAuthContext(
+  { document: 'businesses/{businessId}/products/{productId}', retry: true },
+  async (event) => {
+    const { businessId, productId } = event.params;
+    await logActivity(getFirestore(), event, 'product', {
+      businessId, docId: productId, ...sides(event),
+    });
+  },
+);
+
+/** Activity log for business details and settings. */
+exports.onBusinessWritten = onDocumentWrittenWithAuthContext(
+  { document: 'businesses/{businessId}', retry: true },
+  async (event) => {
+    const { businessId } = event.params;
+    await logActivity(getFirestore(), event, 'business', {
+      businessId, docId: businessId, ...sides(event),
+    });
   },
 );
 
@@ -36,20 +78,23 @@ const inviteNotificationId = (linkId) => `invite_${linkId}`;
  * participantIds roster in step and writes the notifications (with pushes)
  * for the member and the inviter. Phones never write notifications.
  */
-exports.onParticipantWritten = onDocumentWritten(
+exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
   { document: 'participants/{linkId}', retry: true },
   async (event) => {
     const { linkId } = event.params;
-    const before = event.data.before.exists ? event.data.before.data() : null;
-    const after = event.data.after.exists ? event.data.after.data() : null;
+    const { before, after } = sides(event);
     const link = after || before;
     const { businessId, userId } = link;
     if (!businessId || !userId) return;
 
+    const db = getFirestore();
+    await logActivity(db, event, 'participant', {
+      businessId, docId: linkId, before, after, memberId: userId,
+    });
+
     const plan = teamEvents(before, after);
     if (!plan.notify.length && !plan.inviteStatus && !plan.roster) return;
 
-    const db = getFirestore();
     const businessRef = db.collection('businesses').doc(businessId);
 
     if (plan.roster) {

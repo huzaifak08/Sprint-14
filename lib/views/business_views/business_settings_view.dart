@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/views/business_views/activity_log_view.dart';
 import 'package:digital_munshi/permissions/permission_grant.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -66,6 +67,26 @@ class BusinessSettingsView extends ConsumerWidget {
             const SizedBox(height: 24),
             const _SectionLabel("OVERVIEW"),
             _OverviewCard(business: business),
+            if (access.can(Permission.activityView)) ...[
+              const SizedBox(height: 12),
+              _Card(
+                child: ListTile(
+                  leading: const Icon(Icons.history_rounded),
+                  title: const Text("Activity log"),
+                  subtitle: const Text(
+                    "Who recorded, changed or deleted what",
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ActivityLogView(businessId: business.id),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
             _TeamSection(business: business, access: access),
             const SizedBox(height: 24),

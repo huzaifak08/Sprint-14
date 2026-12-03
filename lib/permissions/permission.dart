@@ -45,7 +45,11 @@ enum Permission {
   expensesDeleteAny('expenses.deleteAny', 'Delete any expense'),
 
   /// Delete expenses you added yourself, on the day you added them.
-  expensesDeleteOwn('expenses.deleteOwn', 'Delete own expenses (same day)');
+  expensesDeleteOwn('expenses.deleteOwn', 'Delete own expenses (same day)'),
+
+  // ---- Activity ----
+  /// See who did what: sales, expenses, products, team and settings.
+  activityView('activity.view', 'See the activity log');
 
   const Permission(this.key, this.label, {this.grantable = true});
 

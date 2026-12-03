@@ -32,6 +32,7 @@ const PERMISSION_LABELS = {
   'expenses.edit': 'Edit expenses',
   'expenses.deleteAny': 'Delete any expense',
   'expenses.deleteOwn': 'Delete own expenses (same day)',
+  'activity.view': 'See the activity log',
   // END permission labels
 };
 
