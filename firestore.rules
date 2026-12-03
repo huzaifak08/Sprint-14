@@ -212,7 +212,7 @@ service cloud.firestore {
         return !changed.hasAny(['participantIds', 'ownerId'])
           && (!changed.hasAny(['deletedAt']) || can(bid, 'business.delete'))
           && (!changed.hasAny(['settings']) || can(bid, 'settings.edit'))
-          && (changed.removeAll(['settings', 'deletedAt']).size() == 0
+          && (changed.difference(['settings', 'deletedAt'].toSet()).size() == 0
               || can(bid, 'business.edit'));
       }
 
