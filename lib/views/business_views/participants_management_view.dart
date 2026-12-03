@@ -3,7 +3,12 @@ import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
+import 'package:digital_munshi/components/role_badge.dart';
 import 'package:digital_munshi/models/participant_model.dart';
+import 'package:digital_munshi/permissions/business_access.dart';
+import 'package:digital_munshi/permissions/business_role.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/models/user_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/participant_provider/participant_provider.dart';
@@ -25,6 +30,9 @@ class _ParticipantsManagementViewState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final participantsAsync = ref.watch(participantProvider(widget.businessId));
+    final access = ref.watch(businessAccessProvider(widget.businessId));
+    final canInvite =
+        access.can(Permission.teamInvite) && access.assignableRoles.isNotEmpty;
 
     final businessAsync = ref.watch(singleBusinessProvider(widget.businessId));
 
@@ -60,8 +68,12 @@ class _ParticipantsManagementViewState
             return _buildEmptyState(theme);
           }
 
-          final adminsCount = staffList.where((p) => p.isAdmin).length;
-          final salesCount = staffList.where((p) => p.isSalesman).length;
+          final managersCount = staffList
+              .where((p) => p.businessRole == BusinessRoles.manager)
+              .length;
+          final salesCount = staffList
+              .where((p) => p.businessRole == BusinessRoles.salesman)
+              .length;
 
           return RefreshIndicator(
             onRefresh: () => ref
@@ -71,7 +83,7 @@ class _ParticipantsManagementViewState
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 const SizedBox(height: 8),
-                _buildRosterMetricsCard(theme, 1, adminsCount, salesCount),
+                _buildRosterMetricsCard(theme, 1, managersCount, salesCount),
                 const SizedBox(height: 24),
 
                 ownerAsync.maybeWhen(
@@ -136,10 +148,14 @@ class _ParticipantsManagementViewState
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     // 🔥 MODIFIED: Handled via high performance standalone Consumer components
+                    final member = staffList[index];
                     return _StaffRosterTileItem(
-                      participant: staffList[index],
+                      participant: member,
+                      // Only members ranked below you can be managed.
+                      canManage: access.canManageMember(member.businessRole),
+                      canChangeRole: access.assignableRoles.length > 1,
                       onAction: (action) =>
-                          _handleMenuAction(action, staffList[index]),
+                          _handleMenuAction(action, member, access),
                     );
                   },
                 ),
@@ -152,17 +168,21 @@ class _ParticipantsManagementViewState
         error: (err, stack) =>
             Center(child: Text("Failed to load workplace parameters: $err")),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: theme.colorScheme.primary,
-        foregroundColor: theme.colorScheme.onPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        icon: const Icon(Icons.person_add_alt_1_rounded),
-        label: const Text(
-          "Add Staff",
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        onPressed: () => _showInviteStaffSheet(context),
-      ),
+      floatingActionButton: !canInvite
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              label: const Text(
+                "Add Staff",
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              onPressed: () => _showInviteStaffSheet(context, access),
+            ),
     );
   }
 
@@ -170,7 +190,7 @@ class _ParticipantsManagementViewState
   Widget _buildRosterMetricsCard(
     ThemeData theme,
     int owners,
-    int admins,
+    int managers,
     int sales,
   ) {
     return Container(
@@ -205,8 +225,8 @@ class _ParticipantsManagementViewState
             color: theme.colorScheme.onSecondary.withValues(alpha: 0.1),
           ),
           _buildSingleMetric(
-            "Admins",
-            admins.toString(),
+            BusinessRoles.manager.pluralLabel,
+            managers.toString(),
             theme.colorScheme.tertiary,
           ),
           Container(
@@ -352,10 +372,12 @@ class _ParticipantsManagementViewState
   }
 
   /// --- 2. OVERLAY SHEET: ADD/INVITE NEW STAFF ---
-  void _showInviteStaffSheet(BuildContext context) {
+  void _showInviteStaffSheet(BuildContext context, BusinessAccess access) {
     final theme = Theme.of(context);
     final emailController = TextEditingController();
-    String selectedRole = 'salesman';
+    // Roles you may invite people as; start on the lowest one.
+    final roles = access.assignableRoles;
+    String selectedRole = roles.last.id;
 
     showModalBottomSheet(
       context: context,
@@ -423,15 +445,16 @@ class _ParticipantsManagementViewState
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'salesman',
-                        child: Text("Salesman (Log Transactions Only)"),
-                      ),
-                      DropdownMenuItem(
-                        value: 'admin',
-                        child: Text("Admin (Full Management Control)"),
-                      ),
+                    isExpanded: true,
+                    items: [
+                      for (final r in roles)
+                        DropdownMenuItem(
+                          value: r.id,
+                          child: Text(
+                            "${r.label} (${r.description})",
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                     ],
                     onChanged: (val) =>
                         setModalState(() => selectedRole = val!),
@@ -496,7 +519,16 @@ class _ParticipantsManagementViewState
   }
 
   /// --- ACTIONS ROUTER ENGINE ---
-  void _handleMenuAction(String action, ParticipantModel participant) async {
+  void _handleMenuAction(
+    String action,
+    ParticipantModel participant,
+    BusinessAccess access,
+  ) async {
+    // The menu is only shown when allowed; re-check in case access changed.
+    if (!access.canManageMember(participant.businessRole)) {
+      AppToast.error("You can't manage this team member.");
+      return;
+    }
     final business = await ref.read(
       singleBusinessProvider(widget.businessId).future,
     );
@@ -532,6 +564,7 @@ class _ParticipantsManagementViewState
       _showRoleUpdateDialog(
         AppData.shared.navigatorKey.currentContext ?? context,
         participant,
+        access.assignableRoles,
       );
     }
   }
@@ -539,6 +572,7 @@ class _ParticipantsManagementViewState
   void _showRoleUpdateDialog(
     BuildContext context,
     ParticipantModel participant,
+    List<BusinessRole> roles,
   ) {
     String roleSelection = participant.role;
     showDialog(
@@ -550,9 +584,9 @@ class _ParticipantsManagementViewState
         ),
         content: DropdownButtonFormField<String>(
           initialValue: roleSelection,
-          items: const [
-            DropdownMenuItem(value: 'salesman', child: Text("Salesman")),
-            DropdownMenuItem(value: 'admin', child: Text("Admin")),
+          items: [
+            for (final r in roles)
+              DropdownMenuItem(value: r.id, child: Text(r.label)),
           ],
           onChanged: (val) => roleSelection = val!,
         ),
@@ -576,7 +610,7 @@ class _ParticipantsManagementViewState
 
               String title = "Privileges Modified";
               String body =
-                  "Your profile access level was changed to: ${roleSelection.toUpperCase()}.";
+                  "Your role was changed to ${BusinessRoles.labelOf(roleSelection)}.";
 
               saveAndSendNotification(
                 title: title,
@@ -629,10 +663,14 @@ class _ParticipantsManagementViewState
 /// --- 🔥 NEW PRODUCTION HIGH PERFORMANCE CUSTOMER ROSTER CONTAINER ITEM ---
 class _StaffRosterTileItem extends ConsumerWidget {
   final ParticipantModel participant;
+  final bool canManage;
+  final bool canChangeRole;
   final ValueChanged<String> onAction;
 
   const _StaffRosterTileItem({
     required this.participant,
+    required this.canManage,
+    required this.canChangeRole,
     required this.onAction,
   });
 
@@ -723,7 +761,7 @@ class _StaffRosterTileItem extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      _buildRoleBadge(theme, participant.role),
+                      RoleBadge(participant.role),
                       if (!participant.isActive) ...[
                         const SizedBox(width: 6),
                         const Text(
@@ -740,77 +778,48 @@ class _StaffRosterTileItem extends ConsumerWidget {
                 ],
               ),
             ),
-            PopupMenuButton<String>(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+            if (canManage)
+              PopupMenuButton<String>(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                icon: Icon(
+                  Icons.more_vert_rounded,
+                  color: theme.colorScheme.onSecondary.withValues(alpha: 0.6),
+                ),
+                onSelected: onAction,
+                itemBuilder: (context) => [
+                  if (canChangeRole)
+                    PopupMenuItem(
+                      value: 'role',
+                      child: LabelIcon(
+                        icon: Icons.shield_outlined,
+                        text: "Change Permissions",
+                      ),
+                    ),
+                  PopupMenuItem(
+                    value: 'toggle_status',
+                    child: LabelIcon(
+                      icon: participant.isActive
+                          ? Icons.lock_outline_rounded
+                          : Icons.lock_open_rounded,
+                      text: participant.isActive
+                          ? "Suspend Access"
+                          : "Restore Access",
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'remove',
+                    child: LabelIcon(
+                      icon: Icons.person_remove_outlined,
+                      text: "Offboard Staff",
+                      color: Colors.red,
+                    ),
+                  ),
+                ],
               ),
-              icon: Icon(
-                Icons.more_vert_rounded,
-                color: theme.colorScheme.onSecondary.withValues(alpha: 0.6),
-              ),
-              onSelected: onAction,
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: 'role',
-                  child: LabelIcon(
-                    icon: Icons.shield_outlined,
-                    text: "Change Permissions",
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'toggle_status',
-                  child: LabelIcon(
-                    icon: participant.isActive
-                        ? Icons.lock_outline_rounded
-                        : Icons.lock_open_rounded,
-                    text: participant.isActive
-                        ? "Suspend Access"
-                        : "Restore Access",
-                  ),
-                ),
-                const PopupMenuDivider(),
-                PopupMenuItem(
-                  value: 'remove',
-                  child: LabelIcon(
-                    icon: Icons.person_remove_outlined,
-                    text: "Offboard Staff",
-                    color: Colors.red,
-                  ),
-                ),
-              ],
-            ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRoleBadge(ThemeData theme, String role) {
-    Color badgeColor;
-    switch (role.toLowerCase()) {
-      case 'owner':
-        badgeColor = theme.colorScheme.primary;
-        break;
-      case 'admin':
-        badgeColor = theme.colorScheme.tertiary;
-        break;
-      default:
-        badgeColor = Colors.teal;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: badgeColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        role.toUpperCase(),
-        style: TextStyle(
-          color: badgeColor,
-          fontSize: 10,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.5,
         ),
       ),
     );

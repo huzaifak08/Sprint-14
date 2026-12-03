@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
-import 'package:digital_munshi/responses/user_business_permissions.dart';
+import 'package:digital_munshi/permissions/business_access.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/views/business_views/participants_management_view.dart';
 import 'package:uuid/uuid.dart';
 import 'package:digital_munshi/models/business_model.dart';
@@ -95,73 +97,67 @@ class _BusinessCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final currentRole = ref.watch(currentBusinessRoleProvider(business.id));
+    final access = ref.watch(businessAccessProvider(business.id));
+    final hasOptions = access.canAny(const [
+      Permission.businessEdit,
+      Permission.teamView,
+      Permission.businessDelete,
+    ]);
 
-    return currentRole.when(
-      data: (role) {
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
-          child: Material(
-            color: Colors.transparent,
-            child: ListTile(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      BusinessDashboardView(businessId: business.id),
-                ),
-              ),
-              onLongPress: () =>
-                  role.isSalesman ? null : _showOptions(context, ref, role),
-              contentPadding: const EdgeInsets.all(16),
-              leading: AppNetworkImage(
-                path: business.logoPath,
-                size: 55,
-                isCircle: false,
-                borderRadius: 15,
-                fallbackLetter: business.name.isNotEmpty
-                    ? business.name[0]
-                    : 'B',
-              ),
-              title: Text(
-                business.name.toUpperCase(),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 14,
-                ),
-              ),
-              subtitle: Text(
-                "${business.type} • ${business.currency}",
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              trailing: Icon(
-                Icons.chevron_right_rounded,
-                color: theme.colorScheme.primary,
-              ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: ListTile(
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => BusinessDashboardView(businessId: business.id),
             ),
           ),
-        );
-      },
-      error: (error, stackTrace) => Text("ERROR"),
-      loading: () => Center(child: CircularProgressIndicator()),
+          onLongPress: hasOptions
+              ? () => _showOptions(context, ref, access)
+              : null,
+          contentPadding: const EdgeInsets.all(16),
+          leading: AppNetworkImage(
+            path: business.logoPath,
+            size: 55,
+            isCircle: false,
+            borderRadius: 15,
+            fallbackLetter: business.name.isNotEmpty ? business.name[0] : 'B',
+          ),
+          title: Text(
+            business.name.toUpperCase(),
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+          ),
+          subtitle: Text(
+            "${business.type} • ${business.currency}",
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+      ),
     );
   }
 
   void _showOptions(
     BuildContext context,
     WidgetRef ref,
-    UserBusinessPermissions role,
+    BusinessAccess access,
   ) {
     showModalBottomSheet(
       context: context,
@@ -184,39 +180,43 @@ class _BusinessCard extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 20),
-            ListTile(
-              leading: const Icon(Icons.edit_note_rounded),
-              title: const Text(
-                "Edit Business Details",
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (context) => _BusinessFormSheet(business: business),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.people),
-              title: const Text(
-                "Manage Participants",
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
+            if (access.can(Permission.businessEdit))
+              ListTile(
+                leading: const Icon(Icons.edit_note_rounded),
+                title: const Text(
+                  "Edit Business Details",
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
                     builder: (context) =>
-                        ParticipantsManagementView(businessId: business.id),
-                  ),
-                );
-              },
-            ),
-            if (role.isOwner)
+                        _BusinessFormSheet(business: business),
+                  );
+                },
+              ),
+            if (access.can(Permission.teamView))
+              ListTile(
+                leading: const Icon(Icons.people),
+                title: const Text(
+                  "Manage Participants",
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.push(
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          ParticipantsManagementView(businessId: business.id),
+                    ),
+                  );
+                },
+              ),
+            if (access.can(Permission.businessDelete))
               ListTile(
                 leading: const Icon(
                   Icons.delete_sweep_rounded,

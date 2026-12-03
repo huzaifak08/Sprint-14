@@ -9,6 +9,9 @@ import 'package:digital_munshi/helpers/number_input.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/models/product_model.dart';
 import 'package:digital_munshi/models/sale_model.dart';
+import 'package:digital_munshi/permissions/business_access.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
@@ -68,6 +71,17 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
     // Start on the business's default category (Theya / Inside).
     _isTheyaFilter = _settings?.defaultTheya ?? false;
   }
+
+  BusinessAccess get _access =>
+      ref.watch(businessAccessProvider(widget.businessId));
+
+  /// An existing sale opened by someone without `sales.edit` is shown
+  /// read-only (they may still be allowed to delete it).
+  bool get _readOnly => _isEditMode && !_access.can(Permission.salesEdit);
+
+  bool get _canDelete => _isEditMode && _access.canDeleteSale(widget.sale!);
+
+  bool get _showProfit => _access.can(Permission.salesViewProfit);
 
   BusinessSettings? get _settings =>
       ref.read(singleBusinessProvider(widget.businessId)).value?.settings;
@@ -288,6 +302,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
       recordedById: (_isEditMode && widget.sale!.recordedById.isNotEmpty)
           ? widget.sale!.recordedById
           : uid,
+      recordedAt: _isEditMode ? widget.sale!.recordedAt : null,
       stockTracked: _tracksStock,
       isSynced: false,
       isDeleted: false,
@@ -397,71 +412,82 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   children: [
-                    _buildSectionLabel("TRANSACTION DATE"),
+                    if (_readOnly) _buildReadOnlyNotice(theme),
+                    IgnorePointer(
+                      ignoring: _readOnly,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildSectionLabel("TRANSACTION DATE"),
 
-                    _buildDatePicker(theme),
+                          _buildDatePicker(theme),
 
-                    _buildSectionLabel("SELECT PRODUCTS"),
+                          _buildSectionLabel("SELECT PRODUCTS"),
 
-                    CategorySelector(
-                      isTheya: _isTheyaFilter,
-                      onChanged: (val) {
-                        FocusScope.of(context).unfocus();
+                          CategorySelector(
+                            isTheya: _isTheyaFilter,
+                            onChanged: (val) {
+                              FocusScope.of(context).unfocus();
 
-                        setState(() {
-                          _isTheyaFilter = val;
-                        });
-                      },
+                              setState(() {
+                                _isTheyaFilter = val;
+                              });
+                            },
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          _ProductDropdown(
+                            key: ValueKey(_isTheyaFilter),
+                            products: filteredProducts,
+                            selectedIds: _basketItems
+                                .map((e) => e.productId)
+                                .toSet(),
+                            onSelected: (product) {
+                              final exists = _basketItems.any(
+                                (e) => e.productId == product.id,
+                              );
+
+                              if (exists) return;
+
+                              setState(() {
+                                _basketItems.add(
+                                  _SaleBasketItem.fromProduct(product),
+                                );
+
+                                if (_basketItems.length == 1) {
+                                  _billingController.text = product.msrpPrice
+                                      .toStringAsFixed(0);
+                                }
+
+                                _recalculate();
+                              });
+                            },
+                          ),
+
+                          _buildSectionLabel("BASKET"),
+
+                          _buildBasket(theme, stockLevels),
+
+                          _buildSectionLabel("COLLECTIVE BILLING"),
+
+                          _buildBillingField(theme),
+
+                          const SizedBox(height: 28),
+
+                          if (_basketItems.isNotEmpty) _buildProfitCard(theme),
+
+                          if (!_isEditMode) _buildBulkToggle(theme),
+                        ],
+                      ),
                     ),
-
-                    const SizedBox(height: 12),
-
-                    _ProductDropdown(
-                      key: ValueKey(_isTheyaFilter),
-                      products: filteredProducts,
-                      selectedIds: _basketItems.map((e) => e.productId).toSet(),
-                      onSelected: (product) {
-                        final exists = _basketItems.any(
-                          (e) => e.productId == product.id,
-                        );
-
-                        if (exists) return;
-
-                        setState(() {
-                          _basketItems.add(
-                            _SaleBasketItem.fromProduct(product),
-                          );
-
-                          if (_basketItems.length == 1) {
-                            _billingController.text = product.msrpPrice
-                                .toStringAsFixed(0);
-                          }
-
-                          _recalculate();
-                        });
-                      },
-                    ),
-
-                    _buildSectionLabel("BASKET"),
-
-                    _buildBasket(theme, stockLevels),
-
-                    _buildSectionLabel("COLLECTIVE BILLING"),
-
-                    _buildBillingField(theme),
-
-                    const SizedBox(height: 28),
-
-                    if (_basketItems.isNotEmpty) _buildProfitCard(theme),
-
-                    if (!_isEditMode) _buildBulkToggle(theme),
 
                     const SizedBox(height: 40),
                   ],
                 ),
               ),
 
-              _buildSubmitButton(theme, stockLevels),
+              if (!_readOnly) _buildSubmitButton(theme, stockLevels),
             ],
           );
         },
@@ -472,7 +498,9 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
   AppBar _buildHeader(ThemeData theme) {
     return AppBar(
       title: Text(
-        _isEditMode ? "UPDATE SALE" : "RECORD SALE",
+        !_isEditMode
+            ? "RECORD SALE"
+            : (_readOnly ? "SALE DETAILS" : "UPDATE SALE"),
         style: const TextStyle(
           fontWeight: FontWeight.w900,
           fontSize: 14,
@@ -483,7 +511,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
       elevation: 0,
       backgroundColor: theme.colorScheme.surface,
       actions: [
-        if (_isEditMode)
+        if (_canDelete)
           IconButton(
             icon: Container(
               padding: const EdgeInsets.all(8),
@@ -843,21 +871,48 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
             ],
           ),
 
-          const Divider(height: 28),
+          if (_showProfit) ...[
+            const Divider(height: 28),
 
-          Row(
-            children: [
-              _statBlock(
-                "YOUR COST",
-                "$_currency ${_totalCost.toStringAsFixed(0)}",
-                theme.colorScheme.onSurface,
-              ),
-              _statBlock(
-                healthy ? "NET PROFIT" : "NET LOSS",
-                "$_currency ${_profit.toStringAsFixed(0)}",
-                healthy ? Colors.green : Colors.red,
-              ),
-            ],
+            Row(
+              children: [
+                _statBlock(
+                  "YOUR COST",
+                  "$_currency ${_totalCost.toStringAsFixed(0)}",
+                  theme.colorScheme.onSurface,
+                ),
+                _statBlock(
+                  healthy ? "NET PROFIT" : "NET LOSS",
+                  "$_currency ${_profit.toStringAsFixed(0)}",
+                  healthy ? Colors.green : Colors.red,
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReadOnlyNotice(ThemeData theme) {
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.lock_outline, size: 18, color: theme.colorScheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _canDelete
+                  ? "You can't edit sales. You can delete this one today because you recorded it."
+                  : "You can view this sale but not change it.",
+              style: const TextStyle(fontSize: 12),
+            ),
           ),
         ],
       ),

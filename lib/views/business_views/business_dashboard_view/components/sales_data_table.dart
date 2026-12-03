@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/components/sync_status_badge.dart';
 import 'package:digital_munshi/models/sale_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/views/business_views/add_update_sale_view.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
 
@@ -21,6 +23,9 @@ class SalesDataTable extends ConsumerWidget {
     final theme = Theme.of(context);
     final ui = ref.watch(dashboardUiProvider);
     final notifier = ref.read(dashboardUiProvider.notifier);
+    final showProfit = ref
+        .watch(businessAccessProvider(businessId))
+        .can(Permission.salesViewProfit);
 
     return Container(
       decoration: BoxDecoration(
@@ -146,30 +151,31 @@ class SalesDataTable extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  DataCell(
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isProfitable
-                            ? theme.colorScheme.primary.withValues(alpha: 0.1)
-                            : theme.colorScheme.error.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        "${isProfitable ? '+' : ''}${sale.profit.toStringAsFixed(0)}",
-                        style: TextStyle(
+                  if (showProfit)
+                    DataCell(
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
                           color: isProfitable
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.error,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 13,
+                              ? theme.colorScheme.primary.withValues(alpha: 0.1)
+                              : theme.colorScheme.error.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          "${isProfitable ? '+' : ''}${sale.profit.toStringAsFixed(0)}",
+                          style: TextStyle(
+                            color: isProfitable
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.error,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   DataCell(
                     Text(
                       sale.quantityLabel,
@@ -184,11 +190,12 @@ class SalesDataTable extends ConsumerWidget {
                 ],
               );
             }).toList(),
-            columns: const [
-              DataColumn(label: Text('PRODUCT')),
-              DataColumn(label: Text('BILL'), numeric: true),
-              DataColumn(label: Text('PROFIT'), numeric: true),
-              DataColumn(label: Text('QTY'), numeric: true),
+            columns: [
+              const DataColumn(label: Text('PRODUCT')),
+              const DataColumn(label: Text('BILL'), numeric: true),
+              if (showProfit)
+                const DataColumn(label: Text('PROFIT'), numeric: true),
+              const DataColumn(label: Text('QTY'), numeric: true),
             ],
           ),
         ),

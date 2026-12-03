@@ -35,7 +35,7 @@ final class EventLedgerNotifierProvider
 }
 
 String _$eventLedgerNotifierHash() =>
-    r'3b4254ad35e1f1ee042709d9a66e82b8294b27dd';
+    r'f37d9e01d8c58b7fac3abb8a944ecae078f00cd5';
 
 abstract class _$EventLedgerNotifier
     extends $AsyncNotifier<List<EventLedgerModel>> {

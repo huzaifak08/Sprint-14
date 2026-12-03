@@ -10,14 +10,12 @@ import 'package:digital_munshi/cache/tables/participant_table.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
 import 'package:digital_munshi/cache/tables/sale_table.dart';
 import 'package:digital_munshi/models/business_model.dart';
-import 'package:digital_munshi/models/participant_model.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/participant_provider/participant_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
-import 'package:digital_munshi/responses/user_business_permissions.dart';
 import 'package:digital_munshi/services/business_service.dart';
 import 'dart:developer' as dev;
 
@@ -172,7 +170,10 @@ class BusinessNotifier extends _$BusinessNotifier {
           try {
             await StorageService().deleteBusinessLogo(b.id);
           } catch (e) {
-            dev.log("Logo delete failed for ${b.id}: $e", name: "BusinessProvider");
+            dev.log(
+              "Logo delete failed for ${b.id}: $e",
+              name: "BusinessProvider",
+            );
           }
 
           // 3. Remove from Local Cache
@@ -244,58 +245,4 @@ Future<BusinessModel> singleBusiness(Ref ref, String businessId) async {
   );
 
   return buss;
-}
-
-@riverpod
-Future<UserBusinessPermissions> currentBusinessRole(
-  Ref ref,
-  String businessId,
-) async {
-  final authUser = ref.watch(authControllerProvider).value;
-  if (authUser == null || businessId.isEmpty) {
-    dev.log("Auth User empty", name: "RoleProvider");
-    return UserBusinessPermissions(role: 'none');
-  }
-
-  try {
-    // 1. Fetch the business profile to verify ownership rules
-    final business = await ref.watch(singleBusinessProvider(businessId).future);
-
-    if (business.ownerId == authUser.uid) {
-      dev.log(
-        "Current user is owner of ${business.name}",
-        name: "RoleProvider",
-      );
-      return UserBusinessPermissions(role: 'owner');
-    }
-
-    // 2. If not the owner, fetch the team participants roster array list
-    final participants = await ref.watch(
-      participantProvider(businessId).future,
-    );
-
-    // Look for the matching member record safely
-    final matchingParticipant = participants
-        .cast<ParticipantModel?>()
-        .firstWhere(
-          (element) => element?.userId == authUser.uid,
-          orElse: () => null,
-        );
-
-    if (matchingParticipant == null || !matchingParticipant.isActive) {
-      dev.log(
-        "User is not an active participant in this workspace",
-        name: "RoleProvider",
-      );
-      return UserBusinessPermissions(role: 'none');
-    }
-
-    final String cleanRole = matchingParticipant.role.toLowerCase().trim();
-    dev.log("User role parsed successfully: $cleanRole", name: "RoleProvider");
-
-    return UserBusinessPermissions(role: cleanRole);
-  } catch (e) {
-    dev.log("Business data assessment exception: $e", name: "RoleProvider");
-    return UserBusinessPermissions(role: 'none');
-  }
 }

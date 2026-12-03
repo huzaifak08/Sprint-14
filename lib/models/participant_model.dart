@@ -1,14 +1,21 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:digital_munshi/permissions/business_role.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/permissions/permission_grant.dart';
 
 class ParticipantModel {
   final String id;
   final String businessId;
   final String userId;
+  /// Stored role id, normalized on read ('admin' becomes 'manager').
   final String role;
   final bool isActive;
   final DateTime assignedAt;
+
+  /// Extra permissions on top of the role (permission -> grant).
+  final Map<Permission, PermissionGrant> grants;
 
   // 🔁 Sync tracking fields consistent with your other models
   final bool isSynced;
@@ -22,15 +29,15 @@ class ParticipantModel {
     required this.role,
     required this.isActive,
     required this.assignedAt,
+    this.grants = const {},
     required this.isSynced,
     required this.isDeleted,
     this.lastSyncAttempt,
   });
 
-  // --- Convenience Helpers for Permission Control ---
-  bool get isOwner => role.toLowerCase() == 'owner';
-  bool get isAdmin => role.toLowerCase() == 'admin';
-  bool get isSalesman => role.toLowerCase() == 'salesman';
+  /// The member's role, or null when this app version doesn't know it.
+  /// Use `BusinessAccess` for permission decisions, not this directly.
+  BusinessRole? get businessRole => BusinessRoles.fromId(role);
 
   // ===================== copyWith =====================
   ParticipantModel copyWith({
@@ -40,6 +47,7 @@ class ParticipantModel {
     String? role,
     bool? isActive,
     DateTime? assignedAt,
+    Map<Permission, PermissionGrant>? grants,
     bool? isSynced,
     bool? isDeleted,
     DateTime? lastSyncAttempt,
@@ -51,6 +59,7 @@ class ParticipantModel {
       role: role ?? this.role,
       isActive: isActive ?? this.isActive,
       assignedAt: assignedAt ?? this.assignedAt,
+      grants: grants ?? this.grants,
       isSynced: isSynced ?? this.isSynced,
       isDeleted: isDeleted ?? this.isDeleted,
       lastSyncAttempt: lastSyncAttempt ?? this.lastSyncAttempt,
@@ -66,6 +75,7 @@ class ParticipantModel {
       'role': role,
       'isActive': isActive,
       'assignedAt': Timestamp.fromDate(assignedAt),
+      'grants': {for (final g in grants.values) g.permission.key: g.toMap()},
       // Note: Cloud Firestore tracks structural parameters, local sync engine flags stay local
     };
   }
@@ -75,11 +85,12 @@ class ParticipantModel {
       id: map['id'] ?? '',
       businessId: map['businessId'] ?? '',
       userId: map['userId'] ?? '',
-      role: map['role'] ?? 'salesman',
+      role: BusinessRoles.normalizeId(map['role']?.toString() ?? 'salesman'),
       isActive: map['isActive'] ?? true,
       assignedAt: map['assignedAt'] is Timestamp
           ? (map['assignedAt'] as Timestamp).toDate()
           : DateTime.now(),
+      grants: PermissionGrant.parseAll(map['grants']),
       isSynced: true,
       isDeleted: false,
       lastSyncAttempt: null,
@@ -95,6 +106,9 @@ class ParticipantModel {
       'role': role,
       'isActive': isActive ? 1 : 0,
       'assignedAt': assignedAt.toIso8601String(),
+      'grants': jsonEncode({
+        for (final g in grants.values) g.permission.key: g.toJson(),
+      }),
       'isSynced': isSynced ? 1 : 0,
       'isDeleted': isDeleted ? 1 : 0,
       'lastSyncAttempt': lastSyncAttempt?.toIso8601String(),
@@ -106,15 +120,25 @@ class ParticipantModel {
       id: json['id'] ?? '',
       businessId: json['businessId'] ?? '',
       userId: json['userId'] ?? '',
-      role: json['role'] ?? 'salesman',
+      role: BusinessRoles.normalizeId(json['role']?.toString() ?? 'salesman'),
       isActive: (json['isActive'] ?? 1) == 1,
       assignedAt: DateTime.parse(json['assignedAt']),
+      grants: _parseDbGrants(json['grants']),
       isSynced: (json['isSynced'] ?? 0) == 1,
       isDeleted: (json['isDeleted'] ?? 0) == 1,
       lastSyncAttempt: json['lastSyncAttempt'] != null
           ? DateTime.parse(json['lastSyncAttempt'])
           : null, // 🔥 ISO string parser fallback
     );
+  }
+
+  static Map<Permission, PermissionGrant> _parseDbGrants(Object? value) {
+    if (value == null || value.toString().isEmpty) return const {};
+    try {
+      return PermissionGrant.parseAll(jsonDecode(value.toString()));
+    } catch (_) {
+      return const {};
+    }
   }
 
   // ===================== STRINGS & EQUALITY =====================

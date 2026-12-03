@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/models/expense_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/views/business_views/expense_view/components/expense_form_sheet.dart';
 
@@ -12,6 +14,9 @@ class ExpenseTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final access = ref.watch(businessAccessProvider(expense.businessId));
+    final canEdit = access.can(Permission.expensesEdit);
+    final canDelete = access.canDeleteExpense(expense);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -27,9 +32,11 @@ class ExpenseTile extends ConsumerWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(15),
           // 🔥 SINGLE TAP: EDIT
-          onTap: () => _showEditSheet(context),
+          onTap: canEdit ? () => _showEditSheet(context) : null,
           // 🔥 LONG PRESS: DELETE
-          onLongPress: () => _showDeleteConfirmation(context, ref),
+          onLongPress: canDelete
+              ? () => _showDeleteConfirmation(context, ref)
+              : null,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(

@@ -5,6 +5,9 @@ import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/models/product_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/permissions/permission_denied.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/services/product_service.dart';
 import 'dart:developer' as dev;
@@ -107,7 +110,11 @@ class ProductNotifier extends _$ProductNotifier {
   /// 2. Add Product (Optimistic UI)
   /// [initialStock] is uploaded as a stock adjustment, added to the cloud
   /// figure (which starts at 0).
-  Future<void> addProduct(ProductModel product, {double initialStock = 0}) async {
+  Future<void> addProduct(
+    ProductModel product, {
+    double initialStock = 0,
+  }) async {
+    _ensureCanManage(product.businessId);
     final hasStock = product.tracksStock && initialStock != 0;
     final local = product.copyWith(
       currentStock: 0,
@@ -129,7 +136,11 @@ class ProductNotifier extends _$ProductNotifier {
   /// Saves the product's details. A stock change (restock or correction)
   /// is passed as [stockDelta] units and added to the cloud figure, so it
   /// can't overwrite stock moved by sales on other devices.
-  Future<void> updateProduct(ProductModel product, {double stockDelta = 0}) async {
+  Future<void> updateProduct(
+    ProductModel product, {
+    double stockDelta = 0,
+  }) async {
+    _ensureCanManage(product.businessId);
     final local = product.copyWith(isSynced: false, updatedAt: DateTime.now());
 
     await ProductTable.saveProductKeepingStock(local);
@@ -147,6 +158,7 @@ class ProductNotifier extends _$ProductNotifier {
 
   /// 4. Delete Product (Optimistic Soft Delete)
   Future<void> deleteProduct(String productId, String businessId) async {
+    _ensureCanManage(businessId);
     final current = state.value ?? [];
     final index = current.indexWhere((p) => p.id == productId);
     if (index == -1) return;
@@ -232,6 +244,11 @@ class ProductNotifier extends _$ProductNotifier {
 
     state = AsyncData(await ProductTable.getAllProducts(businessId));
   }
+
+  void _ensureCanManage(String businessId) => ensureAllowed(
+    ref.read(businessAccessProvider(businessId)).can(Permission.productsManage),
+    'manage products',
+  );
 
   static bool _sameDetails(ProductModel a, ProductModel b) {
     return a.title == b.title &&

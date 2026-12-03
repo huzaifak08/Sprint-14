@@ -38,8 +38,10 @@ service cloud.firestore {
         && get(staffDoc(bid)).data.isActive == true;
     }
 
+    // 'admin' is the old name for 'manager'; both count until migrated.
     function isAdmin(bid) {
-      return isActiveStaff(bid) && get(staffDoc(bid)).data.role == 'admin';
+      return isActiveStaff(bid)
+        && get(staffDoc(bid)).data.role in ['manager', 'admin'];
     }
 
     function isMember(bid) {
@@ -109,13 +111,13 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && linkId == request.resource.data.businessId + '_' + request.resource.data.userId
-        && request.resource.data.role in ['admin', 'salesman']
+        && request.resource.data.role in ['manager', 'salesman', 'admin']
         && (isOwner(request.resource.data.businessId) || isAdmin(request.resource.data.businessId));
 
       allow update: if signedIn()
         && request.resource.data.businessId == resource.data.businessId
         && request.resource.data.userId == resource.data.userId
-        && request.resource.data.role in ['admin', 'salesman']
+        && request.resource.data.role in ['manager', 'salesman', 'admin']
         && (isOwner(resource.data.businessId) || isAdmin(resource.data.businessId));
 
       allow delete: if signedIn()

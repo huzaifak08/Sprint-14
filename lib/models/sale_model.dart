@@ -110,6 +110,11 @@ class SaleModel {
   /// Empty for sales recorded before this was tracked.
   final String recordedById;
 
+  /// When the sale was first recorded (not its [dateTime], which can be
+  /// backdated). Decides "same day" for deleting own sales. Null for sales
+  /// recorded before this was tracked.
+  final DateTime? recordedAt;
+
   /// True when this sale adjusts product stock. Sales recorded before stock
   /// tracking existed stay false, so editing or deleting them never moves
   /// stock that was counted by hand.
@@ -140,6 +145,7 @@ class SaleModel {
     required this.dateTime,
     this.items = const [],
     this.recordedById = '',
+    this.recordedAt,
     this.stockTracked = false,
     this.updatedAt,
     this.syncedStock = const {},
@@ -188,6 +194,7 @@ class SaleModel {
     DateTime? dateTime,
     List<SaleItem>? items,
     String? recordedById,
+    DateTime? recordedAt,
     bool? stockTracked,
     DateTime? updatedAt,
     Map<String, double>? syncedStock,
@@ -207,6 +214,7 @@ class SaleModel {
       dateTime: dateTime ?? this.dateTime,
       items: items ?? this.items,
       recordedById: recordedById ?? this.recordedById,
+      recordedAt: recordedAt ?? this.recordedAt,
       stockTracked: stockTracked ?? this.stockTracked,
       updatedAt: updatedAt ?? this.updatedAt,
       syncedStock: syncedStock ?? this.syncedStock,
@@ -230,6 +238,7 @@ class SaleModel {
       'dateTime': Timestamp.fromDate(dateTime),
       'items': items.map((i) => i.toMap()).toList(),
       'recordedById': recordedById,
+      'recordedAt': recordedAt != null ? Timestamp.fromDate(recordedAt!) : null,
       'stockTracked': stockTracked,
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
     };
@@ -257,6 +266,9 @@ class SaleModel {
                 .toList()
           : const [],
       recordedById: map['recordedById']?.toString() ?? '',
+      recordedAt: map['recordedAt'] is Timestamp
+          ? (map['recordedAt'] as Timestamp).toDate()
+          : null,
       stockTracked: map['stockTracked'] == true,
       updatedAt: map['updatedAt'] is Timestamp
           ? (map['updatedAt'] as Timestamp).toDate()
@@ -282,6 +294,7 @@ class SaleModel {
       'dateTime': dateTime.toIso8601String(),
       'items': jsonEncode(items.map((i) => i.toMap()).toList()),
       'recordedById': recordedById,
+      'recordedAt': recordedAt?.toIso8601String(),
       'stockTracked': stockTracked ? 1 : 0,
       'updatedAt': updatedAt?.toIso8601String(),
       'syncedStock': jsonEncode(syncedStock),
@@ -306,6 +319,9 @@ class SaleModel {
       dateTime: DateTime.parse(json['dateTime']),
       items: _parseItems(json['items']),
       recordedById: json['recordedById']?.toString() ?? '',
+      recordedAt: json['recordedAt'] != null
+          ? DateTime.tryParse(json['recordedAt'].toString())
+          : null,
       stockTracked: (json['stockTracked'] ?? 0) == 1,
       updatedAt: json['updatedAt'] != null
           ? DateTime.tryParse(json['updatedAt'].toString())

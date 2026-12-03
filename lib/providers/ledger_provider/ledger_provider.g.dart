@@ -33,7 +33,7 @@ final class LedgerNotifierProvider
   LedgerNotifier create() => LedgerNotifier();
 }
 
-String _$ledgerNotifierHash() => r'48edd2bcfe396cf1c6b37a82e07383b3791a48c8';
+String _$ledgerNotifierHash() => r'c58ff1938aa349d182cd133b386a0bdb7b4c3c2c';
 
 abstract class _$LedgerNotifier extends $AsyncNotifier<List<LedgerModel>> {
   FutureOr<List<LedgerModel>> build();

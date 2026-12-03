@@ -18,6 +18,7 @@ class ExpenseTable {
         amount REAL NOT NULL,
         dateTime TEXT NOT NULL,
         recordedById TEXT NOT NULL,
+        recordedAt TEXT,
         updatedAt TEXT,
         isSynced INTEGER NOT NULL,
         lastSyncAttempt TEXT,
@@ -44,6 +45,16 @@ class ExpenseTable {
       'TEXT',
     );
     await createIndexes(db);
+  }
+
+  /// v22: when the expense was first added (for same-day deletes).
+  static Future<void> migrateV22(Database db) async {
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'recordedAt',
+      'TEXT',
+    );
   }
 
   static Future<void> deleteByBusiness(String businessId) async {

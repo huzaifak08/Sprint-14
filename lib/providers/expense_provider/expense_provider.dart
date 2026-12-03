@@ -5,6 +5,9 @@ import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/expense_table.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/models/expense_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/permissions/permission_denied.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/services/expense_service.dart';
 import 'dart:developer' as dev;
 
@@ -71,10 +74,18 @@ class ExpenseNotifier extends _$ExpenseNotifier {
 
   /// --- 2. Add Expense ---
   Future<void> addExpense(ExpenseModel expense) async {
+    ensureAllowed(
+      ref
+          .read(businessAccessProvider(expense.businessId))
+          .can(Permission.expensesCreate),
+      'add expenses',
+    );
+    final now = DateTime.now();
     final local = expense.copyWith(
       isSynced: false,
       isDeleted: false,
-      updatedAt: DateTime.now(),
+      recordedAt: expense.recordedAt ?? now,
+      updatedAt: now,
     );
 
     // Update UI immediately
@@ -87,6 +98,12 @@ class ExpenseNotifier extends _$ExpenseNotifier {
 
   /// --- 3. Update Expense ---
   Future<void> updateExpense(ExpenseModel updated) async {
+    ensureAllowed(
+      ref
+          .read(businessAccessProvider(updated.businessId))
+          .can(Permission.expensesEdit),
+      'edit expenses',
+    );
     final local = updated.copyWith(isSynced: false, updatedAt: DateTime.now());
 
     state = AsyncData([
@@ -104,6 +121,10 @@ class ExpenseNotifier extends _$ExpenseNotifier {
     final index = current.indexWhere((e) => e.id == id);
     if (index == -1) return;
     final expense = current[index];
+    ensureAllowed(
+      ref.read(businessAccessProvider(businessId)).canDeleteExpense(expense),
+      'delete this expense',
+    );
     final deletedMarker = expense.copyWith(
       isDeleted: true,
       isSynced: false,
@@ -160,9 +181,7 @@ class ExpenseNotifier extends _$ExpenseNotifier {
     }
 
     if (unsynced.isNotEmpty) {
-      state = AsyncData(
-        await ExpenseTable.getAllExpensesFromCache(businessId),
-      );
+      state = AsyncData(await ExpenseTable.getAllExpensesFromCache(businessId));
     }
   }
 

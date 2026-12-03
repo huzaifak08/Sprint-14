@@ -5,6 +5,9 @@ import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
 import 'package:digital_munshi/cache/tables/sale_table.dart';
 import 'package:digital_munshi/models/sale_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/permissions/permission_denied.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/services/sale_service.dart';
@@ -95,10 +98,18 @@ class SaleNotifier extends _$SaleNotifier {
 
   /// 2. Record Sale (Optimistic)
   Future<void> recordSale(SaleModel sale) async {
+    ensureAllowed(
+      ref
+          .read(businessAccessProvider(sale.businessId))
+          .can(Permission.salesCreate),
+      'record sales',
+    );
+    final now = DateTime.now();
     final local = sale.copyWith(
       isSynced: false,
       isDeleted: false,
-      updatedAt: DateTime.now(),
+      recordedAt: sale.recordedAt ?? now,
+      updatedAt: now,
     );
 
     // Saved before the state update so stock figures (which read the
@@ -111,6 +122,12 @@ class SaleNotifier extends _$SaleNotifier {
 
   /// 3. Update Sale (Optimistic)
   Future<void> updateSale(SaleModel updatedSale) async {
+    ensureAllowed(
+      ref
+          .read(businessAccessProvider(updatedSale.businessId))
+          .can(Permission.salesEdit),
+      'edit sales',
+    );
     final local = updatedSale.copyWith(
       isSynced: false,
       updatedAt: DateTime.now(),
@@ -131,6 +148,12 @@ class SaleNotifier extends _$SaleNotifier {
     final currentSales = state.value ?? [];
     final index = currentSales.indexWhere((s) => s.id == saleId);
     if (index == -1) return;
+    ensureAllowed(
+      ref
+          .read(businessAccessProvider(businessId))
+          .canDeleteSale(currentSales[index]),
+      'delete this sale',
+    );
     final deletedMarker = currentSales[index].copyWith(
       isDeleted: true,
       isSynced: false,

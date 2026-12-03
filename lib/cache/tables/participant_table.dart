@@ -17,12 +17,18 @@ class ParticipantTable {
         role TEXT NOT NULL,
         isActive INTEGER NOT NULL,
         assignedAt TEXT NOT NULL,
+        grants TEXT,
         isSynced INTEGER NOT NULL,
         isDeleted INTEGER NOT NULL,
         lastSyncAttempt TEXT
       )
     ''');
     dev.log("Participant Table Created", name: "ParticipantTable");
+  }
+
+  /// v22: extra permissions given to the member (JSON).
+  static Future<void> migrateV22(Database db) async {
+    await LocalCacheManager.addColumnIfMissing(db, tableName, 'grants', 'TEXT');
   }
 
   /// --- SAVE / UPDATE SINGLE PARTICIPANT ---

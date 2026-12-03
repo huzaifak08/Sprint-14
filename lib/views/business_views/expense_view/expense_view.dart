@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/models/expense_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/views/business_views/expense_view/components/add_expense_sheet.dart';
@@ -84,13 +86,20 @@ class _ExpenseViewState extends ConsumerState<ExpenseView> {
         error: (err, _) => Center(child: Text("Error: $err")),
       ),
       // 🔥 FIX: Replaced .large with standard FAB size
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showAddExpenseSheet(context, ref),
-        backgroundColor: theme.colorScheme.primary,
-        foregroundColor: theme.colorScheme.onPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: const Icon(Icons.add_rounded),
-      ),
+      floatingActionButton:
+          !ref
+              .watch(businessAccessProvider(widget.businessId))
+              .can(Permission.expensesCreate)
+          ? null
+          : FloatingActionButton(
+              onPressed: () => _showAddExpenseSheet(context, ref),
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(Icons.add_rounded),
+            ),
     );
   }
 

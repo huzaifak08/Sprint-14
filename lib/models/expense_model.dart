@@ -9,6 +9,11 @@ class ExpenseModel {
   final DateTime dateTime;
   final String recordedById; // Tracking who added the expense (for roles)
 
+  /// When the expense was first added (not its [dateTime], which can be
+  /// backdated). Decides "same day" for deleting own expenses. Null for
+  /// expenses added before this was tracked.
+  final DateTime? recordedAt;
+
   /// Last local edit time, used to keep the newest edit when two devices
   /// change the same expense.
   final DateTime? updatedAt;
@@ -26,6 +31,7 @@ class ExpenseModel {
     required this.amount,
     required this.dateTime,
     required this.recordedById,
+    this.recordedAt,
     this.updatedAt,
     required this.isSynced,
     this.lastSyncAttempt,
@@ -43,6 +49,7 @@ class ExpenseModel {
     double? amount,
     DateTime? dateTime,
     String? recordedById,
+    DateTime? recordedAt,
     DateTime? updatedAt,
     bool? isSynced,
     DateTime? lastSyncAttempt,
@@ -56,6 +63,7 @@ class ExpenseModel {
       amount: amount ?? this.amount,
       dateTime: dateTime ?? this.dateTime,
       recordedById: recordedById ?? this.recordedById,
+      recordedAt: recordedAt ?? this.recordedAt,
       updatedAt: updatedAt ?? this.updatedAt,
       isSynced: isSynced ?? this.isSynced,
       lastSyncAttempt: lastSyncAttempt ?? this.lastSyncAttempt,
@@ -73,6 +81,7 @@ class ExpenseModel {
       'amount': amount,
       'dateTime': Timestamp.fromDate(dateTime),
       'recordedById': recordedById,
+      'recordedAt': recordedAt != null ? Timestamp.fromDate(recordedAt!) : null,
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
     };
   }
@@ -86,6 +95,9 @@ class ExpenseModel {
       amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
       dateTime: (map['dateTime'] as Timestamp).toDate(),
       recordedById: map['recordedById'] ?? '',
+      recordedAt: map['recordedAt'] is Timestamp
+          ? (map['recordedAt'] as Timestamp).toDate()
+          : null,
       updatedAt: map['updatedAt'] is Timestamp
           ? (map['updatedAt'] as Timestamp).toDate()
           : null,
@@ -105,6 +117,7 @@ class ExpenseModel {
       'amount': amount,
       'dateTime': dateTime.toIso8601String(),
       'recordedById': recordedById,
+      'recordedAt': recordedAt?.toIso8601String(),
       'updatedAt': updatedAt?.toIso8601String(),
       'isSynced': isSynced ? 1 : 0,
       'lastSyncAttempt': lastSyncAttempt?.toIso8601String(),
@@ -121,6 +134,9 @@ class ExpenseModel {
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
       dateTime: DateTime.parse(json['dateTime']),
       recordedById: json['recordedById'] ?? '',
+      recordedAt: json['recordedAt'] != null
+          ? DateTime.tryParse(json['recordedAt'].toString())
+          : null,
       updatedAt: json['updatedAt'] != null
           ? DateTime.tryParse(json['updatedAt'].toString())
           : null,

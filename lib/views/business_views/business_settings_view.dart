@@ -10,7 +10,11 @@ import 'package:digital_munshi/providers/participant_provider/participant_provid
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
 import 'package:digital_munshi/providers/user_provider/user_provider.dart';
-import 'package:digital_munshi/responses/user_business_permissions.dart';
+import 'package:digital_munshi/components/role_badge.dart';
+import 'package:digital_munshi/permissions/business_access.dart';
+import 'package:digital_munshi/permissions/business_role.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/views/business_views/participants_management_view.dart';
 
 final _date = DateFormat('d MMM yyyy');
@@ -32,9 +36,7 @@ class BusinessSettingsView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final businessAsync = ref.watch(singleBusinessProvider(businessId));
-    final role =
-        ref.watch(currentBusinessRoleProvider(businessId)).value ??
-        UserBusinessPermissions(role: 'none');
+    final access = ref.watch(businessAccessProvider(businessId));
 
     return Scaffold(
       appBar: AppBar(
@@ -59,19 +61,19 @@ class BusinessSettingsView extends ConsumerWidget {
         data: (business) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            _HeaderCard(business: business, role: role),
+            _HeaderCard(business: business, access: access),
             const SizedBox(height: 24),
             const _SectionLabel("OVERVIEW"),
             _OverviewCard(business: business),
             const SizedBox(height: 24),
-            _TeamSection(business: business, role: role),
+            _TeamSection(business: business, access: access),
             const SizedBox(height: 24),
             const _SectionLabel("SALE PREFERENCES"),
             _PreferencesCard(
               business: business,
-              canEdit: role.hasAdminPrivileges,
+              canEdit: access.can(Permission.settingsEdit),
             ),
-            if (role.isOwner) ...[
+            if (access.can(Permission.businessDelete)) ...[
               const SizedBox(height: 24),
               const _SectionLabel("DANGER ZONE"),
               _DangerZone(business: business),
@@ -131,64 +133,14 @@ class _Card extends StatelessWidget {
   }
 }
 
-String _roleLabel(String role) {
-  switch (role) {
-    case 'owner':
-      return 'Owner';
-    case 'admin':
-      return 'Admin';
-    case 'salesman':
-      return 'Salesman';
-    default:
-      return 'Member';
-  }
-}
-
-Color _roleColor(String role) {
-  switch (role) {
-    case 'owner':
-      return const Color(0xFFB7791F);
-    case 'admin':
-      return const Color(0xFF3B6FD8);
-    default:
-      return const Color(0xFF2E9E5B);
-  }
-}
-
-class _RoleBadge extends StatelessWidget {
-  final String role;
-  const _RoleBadge(this.role);
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _roleColor(role);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        _roleLabel(role).toUpperCase(),
-        style: TextStyle(
-          fontSize: 9,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.8,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
 // =========================================================================
 // HEADER
 // =========================================================================
 
 class _HeaderCard extends StatelessWidget {
   final BusinessModel business;
-  final UserBusinessPermissions role;
-  const _HeaderCard({required this.business, required this.role});
+  final BusinessAccess access;
+  const _HeaderCard({required this.business, required this.access});
 
   @override
   Widget build(BuildContext context) {
@@ -230,7 +182,7 @@ class _HeaderCard extends StatelessWidget {
                         "You are ",
                         style: TextStyle(fontSize: 12, color: Colors.grey),
                       ),
-                      _RoleBadge(role.role),
+                      RoleBadge(access.role?.id ?? 'none'),
                     ],
                   ),
                 ],
@@ -324,14 +276,27 @@ class _OverviewCard extends ConsumerWidget {
 
 class _TeamSection extends ConsumerWidget {
   final BusinessModel business;
-  final UserBusinessPermissions role;
-  const _TeamSection({required this.business, required this.role});
+  final BusinessAccess access;
+  const _TeamSection({required this.business, required this.access});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final staff = ref.watch(participantProvider(business.id)).value ?? const [];
-    final admins = staff.where((p) => p.isAdmin).toList();
-    final salesmen = staff.where((p) => p.isSalesman).toList();
+    // One group per known role, highest rank first; members whose role this
+    // app version doesn't know go last.
+    final groups = <String, List<ParticipantModel>>{
+      for (final r in BusinessRoles.assignable) r.pluralLabel: [],
+    };
+    final others = <ParticipantModel>[];
+    for (final p in staff) {
+      final r = p.businessRole;
+      (r == null || r.isOwner ? others : groups[r.pluralLabel]!).add(p);
+    }
+    final canManageTeam = access.canAny(const [
+      Permission.teamInvite,
+      Permission.teamManage,
+      Permission.teamGrant,
+    ]);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -339,7 +304,7 @@ class _TeamSection extends ConsumerWidget {
         Row(
           children: [
             const Expanded(child: _SectionLabel("TEAM")),
-            if (role.hasAdminPrivileges)
+            if (canManageTeam)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: TextButton.icon(
@@ -363,8 +328,8 @@ class _TeamSection extends ConsumerWidget {
           child: Column(
             children: [
               _MemberTile(userId: business.ownerId, role: 'owner'),
-              _group("Admins", admins),
-              _group("Salesmen", salesmen),
+              for (final g in groups.entries) _group(g.key, g.value),
+              _group("Other", others),
               if (staff.isEmpty)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -449,7 +414,7 @@ class _MemberTile extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 8),
-            _RoleBadge(role.toLowerCase()),
+            RoleBadge(role),
           ],
         ),
         subtitle: Text(

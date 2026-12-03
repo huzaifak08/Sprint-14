@@ -22,6 +22,7 @@ class SaleTable {
         dateTime TEXT NOT NULL,
         items TEXT,
         recordedById TEXT,
+        recordedAt TEXT,
         stockTracked INTEGER NOT NULL DEFAULT 0,
         updatedAt TEXT,
         syncedStock TEXT,
@@ -73,6 +74,16 @@ class SaleTable {
       'TEXT',
     );
     await createIndexes(db);
+  }
+
+  /// v22: when the sale was first recorded (for same-day deletes).
+  static Future<void> migrateV22(Database db) async {
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'recordedAt',
+      'TEXT',
+    );
   }
 
   /// Records the stock use the cloud now reflects for [saleId].

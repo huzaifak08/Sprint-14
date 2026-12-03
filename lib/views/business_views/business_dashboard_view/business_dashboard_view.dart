@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/participant_provider/participant_provider.dart';
@@ -95,38 +97,41 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     final saleState = ref.watch(saleProvider(widget.businessId));
     final productState = ref.watch(productProvider(widget.businessId));
     final uiState = ref.watch(dashboardUiProvider);
+    final access = ref.watch(businessAccessProvider(widget.businessId));
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       floatingActionButton: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          _buildFab(
-            context,
-            theme,
-            "EXPENSE",
-            () => Navigator.push(
+          if (access.can(Permission.expensesView))
+            _buildFab(
               context,
-              MaterialPageRoute(
-                builder: (_) => ExpenseView(businessId: widget.businessId),
+              theme,
+              "EXPENSE",
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ExpenseView(businessId: widget.businessId),
+                ),
               ),
             ),
-          ),
 
           const SizedBox(width: 12),
 
-          _buildFab(
-            context,
-            theme,
-            "SALE",
-            () => Navigator.push(
+          if (access.can(Permission.salesCreate))
+            _buildFab(
               context,
-              MaterialPageRoute(
-                builder: (_) =>
-                    AddUpdateSaleView(businessId: widget.businessId),
+              theme,
+              "SALE",
+              () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      AddUpdateSaleView(businessId: widget.businessId),
+                ),
               ),
             ),
-          ),
         ],
       ),
       body: saleState.when(
@@ -239,9 +244,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
   ) {
     final notifier = ref.read(dashboardUiProvider.notifier);
     final businessState = ref.watch(singleBusinessProvider(businessId));
-    final currentRole = ref.watch(
-      currentBusinessRoleProvider(widget.businessId),
-    );
+    final access = ref.watch(businessAccessProvider(widget.businessId));
 
     if (ui.isSearching) {
       return SliverAppBar(
@@ -282,27 +285,18 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
         ),
       ),
       actions: [
-        currentRole.when(
-          skipLoadingOnReload: true,
-          data: (role) {
-            return role.isSalesman == true
-                ? SizedBox.shrink()
-                : IconButton(
-                    icon: const Icon(Icons.layers_outlined),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              ManageProductsView(businessId: widget.businessId),
-                        ),
-                      );
-                    },
-                  );
-          },
-          error: (error, stackTrace) => SizedBox.shrink(),
-          loading: () => SizedBox.shrink(),
-        ),
+        if (access.can(Permission.productsManage))
+          IconButton(
+            tooltip: 'Manage products',
+            icon: const Icon(Icons.layers_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) =>
+                    ManageProductsView(businessId: widget.businessId),
+              ),
+            ),
+          ),
         IconButton(
           icon: Icon(
             ui.isSelectionMode

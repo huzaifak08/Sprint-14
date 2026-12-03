@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/models/sale_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart'; // 🔥 Import this
 import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
@@ -47,6 +49,17 @@ class SummaryCard extends ConsumerWidget {
 
     final netProfit = grossProfit - totalExpenses;
 
+    // Without access to cost and profit, the headline shows revenue instead.
+    final showProfit = ref
+        .watch(businessAccessProvider(businessId))
+        .can(Permission.salesViewProfit);
+    final headlineLabel = showProfit
+        ? (hasSelection
+              ? "SELECTED GROSS PROFIT"
+              : periodProfitLabel(ui.activeFilter))
+        : (hasSelection ? "SELECTED REVENUE" : "REVENUE");
+    final headlineValue = showProfit ? netProfit : revenue;
+
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -74,9 +87,7 @@ class SummaryCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    hasSelection
-                        ? "SELECTED GROSS PROFIT"
-                        : periodProfitLabel(ui.activeFilter),
+                    headlineLabel,
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w900,
@@ -86,7 +97,7 @@ class SummaryCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    "$currency ${netProfit.toStringAsFixed(0)}",
+                    "$currency ${headlineValue.toStringAsFixed(0)}",
                     style: TextStyle(
                       fontSize: 32,
                       fontWeight: FontWeight.w900,
@@ -110,14 +121,16 @@ class SummaryCard extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _statItem(theme, "REVENUE", revenue, currency: currency),
-              _statItem(
-                theme,
-                "GROSS",
-                grossProfit,
-                currency: currency,
-                color: Colors.green,
-              ),
+              if (showProfit) ...[
+                _statItem(theme, "REVENUE", revenue, currency: currency),
+                _statItem(
+                  theme,
+                  "GROSS",
+                  grossProfit,
+                  currency: currency,
+                  color: Colors.green,
+                ),
+              ],
               _statItem(
                 theme,
                 "COUNT",
