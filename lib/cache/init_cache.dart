@@ -10,6 +10,7 @@ import 'package:digital_munshi/cache/tables/participant_table.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
 import 'package:digital_munshi/cache/tables/project_table.dart';
 import 'package:digital_munshi/cache/tables/sale_table.dart';
+import 'package:digital_munshi/cache/tables/savings_entry_table.dart';
 import 'package:digital_munshi/cache/tables/settings_table.dart';
 import 'package:digital_munshi/cache/tables/settlement_milestone_table.dart';
 import 'package:digital_munshi/cache/tables/user_table.dart';
@@ -35,7 +36,7 @@ class LocalCacheManager {
 
     return openDatabase(
       path,
-      version: 23, // Increment version number when schema changes
+      version: 24, // Increment version number when schema changes
       onCreate: (db, version) async {
         await ProjectTable.createTable(db);
         await LedgerTable.createTable(db);
@@ -51,6 +52,7 @@ class LocalCacheManager {
         await EventParticipantTable.createTable(db);
         await EventTransactionTable.createTable(db);
         await SettlementMilestoneTable.createTable(db);
+        await SavingsEntryTable.createTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 14) {
@@ -145,6 +147,12 @@ class LocalCacheManager {
           await ParticipantTable.migrateV23(db);
           await NotificationTable.migrateV23(db);
           dev.log("v23- invite status, typed notifications");
+        }
+
+        if (oldVersion < 24) {
+          await EventLedgerTable.migrateV24(db);
+          await SavingsEntryTable.createTable(db);
+          dev.log("v24- event kinds, Savings Planner entries");
         }
       },
     );
@@ -249,6 +257,7 @@ class LocalCacheManager {
     'event_transactions',
     'settlement_milestones',
     ProjectTable.tableName,
+    SavingsEntryTable.tableName,
   ];
 
   /// True if any table still has changes that haven't reached the cloud.

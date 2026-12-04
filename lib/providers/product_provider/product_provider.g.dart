@@ -50,7 +50,7 @@ final class ProductNotifierProvider
   }
 }
 
-String _$productNotifierHash() => r'7a5181f1c42cca0d1b58d39135ff12185975e3b3';
+String _$productNotifierHash() => r'52f9bb318f1a9c9a6c8ec95ea313830801b3e9b6';
 
 final class ProductNotifierFamily extends $Family
     with

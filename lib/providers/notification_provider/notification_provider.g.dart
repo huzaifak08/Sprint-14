@@ -35,7 +35,7 @@ final class NotificationNotifierProvider
 }
 
 String _$notificationNotifierHash() =>
-    r'ffd913c6cbd635ed07f333b6d3f11e1fc77cacdc';
+    r'5d5b46a8f12fc575658e8a8353dab295a1281953';
 
 abstract class _$NotificationNotifier
     extends $AsyncNotifier<List<NotificationModel>> {

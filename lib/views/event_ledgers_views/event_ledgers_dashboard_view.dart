@@ -10,7 +10,7 @@ import 'package:digital_munshi/models/event_participant_model.dart';
 import 'package:digital_munshi/models/event_transaction_model.dart';
 
 import 'event_balances.dart';
-import 'event_ledgers_view.dart' show eventTypeIcon;
+import 'event_kinds.dart';
 
 final _money = NumberFormat('#,##0.##');
 String _fmt(double v) => _money.format(v);
@@ -151,7 +151,7 @@ class _EventLedgersDashboardViewState
           data: (ledger) => Row(
             children: [
               Icon(
-                eventTypeIcon(ledger.type),
+                eventLabelIcon(ledger),
                 size: 20,
                 color: theme.colorScheme.primary,
               ),

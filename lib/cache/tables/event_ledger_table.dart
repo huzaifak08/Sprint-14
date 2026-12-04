@@ -12,6 +12,7 @@ class EventLedgerTable {
         title TEXT NOT NULL,
         creatorId TEXT NOT NULL,
         type TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'split',
         isSettled INTEGER NOT NULL,
         createdAt TEXT NOT NULL,
         metadata TEXT NOT NULL,
@@ -20,6 +21,16 @@ class EventLedgerTable {
         lastSyncAttempt TEXT
       )
     ''');
+  }
+
+  /// v24: what the event does (Split Expenses or Savings Planner).
+  static Future<void> migrateV24(Database db) async {
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'kind',
+      "TEXT NOT NULL DEFAULT 'split'",
+    );
   }
 
   static Future<void> saveSingleLedger(EventLedgerModel ledger) async {

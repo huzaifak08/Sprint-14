@@ -4,6 +4,7 @@ import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/event_ledger_model.dart';
 import 'package:digital_munshi/models/event_participant_model.dart';
 import 'package:digital_munshi/models/event_transaction_model.dart';
+import 'package:digital_munshi/models/savings_entry_model.dart';
 import 'package:digital_munshi/models/settlement_milestone_model.dart';
 
 class EventLedgerService {
@@ -21,6 +22,9 @@ class EventLedgerService {
 
   CollectionReference<Map<String, dynamic>> get _milestoneRef =>
       _firestore.collection(milestonesCollection);
+
+  CollectionReference<Map<String, dynamic>> get _savingsRef =>
+      _firestore.collection(savingsEntriesCollection);
 
   // =========================================================================
   // 1. EVENT LEDGER ENVELOPE OPERATIONS
@@ -238,5 +242,52 @@ class EventLedgerService {
       );
       throw Exception(e.toString());
     }
+  }
+
+  // =========================================================================
+  // 5. SAVINGS PLANNER ENTRIES
+  // =========================================================================
+
+  Future<bool> saveSavingsEntry(SavingsEntryModel entry) async {
+    try {
+      await _savingsRef
+          .doc(entry.id)
+          .set(entry.toMap(), SetOptions(merge: true));
+      return true;
+    } catch (e) {
+      dev.log("Savings entry sync error: $e", name: "EventLedgerService");
+      return false;
+    }
+  }
+
+  Future<bool> deleteSavingsEntry(String entryId) async {
+    try {
+      await _savingsRef.doc(entryId).delete();
+      return true;
+    } catch (e) {
+      dev.log("Savings entry delete error: $e", name: "EventLedgerService");
+      return false;
+    }
+  }
+
+  /// Every entry of a Savings Planner event, live.
+  Stream<List<SavingsEntryModel>> streamSavingsEntries(String eventId) {
+    return _savingsRef
+        .where('eventId', isEqualTo: eventId)
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map((d) => SavingsEntryModel.fromMap({...d.data(), 'id': d.id}))
+              .toList(),
+        );
+  }
+
+  /// Every entry of a Savings Planner event, once (to refresh reminders
+  /// for planners not open on screen).
+  Future<List<SavingsEntryModel>> getSavingsEntries(String eventId) async {
+    final snap = await _savingsRef.where('eventId', isEqualTo: eventId).get();
+    return snap.docs
+        .map((d) => SavingsEntryModel.fromMap({...d.data(), 'id': d.id}))
+        .toList();
   }
 }

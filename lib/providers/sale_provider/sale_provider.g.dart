@@ -50,7 +50,7 @@ final class SaleNotifierProvider
   }
 }
 
-String _$saleNotifierHash() => r'9f063412b336fab7f809411681d94ca60e5ee4a3';
+String _$saleNotifierHash() => r'8e83693b01f95c1ef1bf9364a578cddf30d3a61e';
 
 final class SaleNotifierFamily extends $Family
     with

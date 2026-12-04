@@ -25,6 +25,8 @@ const String eventLedgersCollection = "event_ledgers";
 const String eventParticipantsCollection = "event_participants";
 const String transactionsCollection = "event_transactions";
 const String milestonesCollection = "event_settlement_milestones";
+/// Planned payments of Savings Planner events.
+const String savingsEntriesCollection = "event_savings_entries";
 
 // Method Channel:
 const String methodChannel = "flutter_channel";

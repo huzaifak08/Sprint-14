@@ -11,6 +11,9 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as ts;
 import 'package:flutter_timezone/flutter_timezone.dart';
 
+/// Payload prefix of Savings Planner reminders ("savings:{entryId}").
+const String reminderPayloadPrefix = 'savings:';
+
 class NotificationCloudService {
   FirebaseMessaging get _firebaseMessaging => FirebaseMessaging.instance;
   FlutterLocalNotificationsPlugin get _flutterLocalNotiPlugin =>
@@ -30,6 +33,10 @@ class NotificationCloudService {
   // Must match the channel used by FCM sends and AndroidManifest.xml.
   static const String _defaultChannelId = 'digital_munshi_general';
   static const String _defaultChannelName = 'Digital Munshi notifications';
+
+  /// The app's notification channel, for other schedulers (reminders).
+  static const String channelId = _defaultChannelId;
+  static const String channelName = _defaultChannelName;
 
   /// Creates the default channel up front so pushes received while the app
   /// is in the background (FCM default channel) use it from the start.
@@ -84,6 +91,13 @@ class NotificationCloudService {
     RemoteMessage message,
   ) async {
     _lastForegroundMessage = message;
+    await ensureLocalNotificationsReady();
+  }
+
+  /// Sets up the local-notifications plugin (once per app run). Needed
+  /// before showing or scheduling anything, e.g. Savings Planner reminders
+  /// scheduled at start-up before any push has arrived.
+  Future<void> ensureLocalNotificationsReady() async {
     if (_localPluginInitialized) return;
     _localPluginInitialized = true;
 
@@ -98,6 +112,10 @@ class NotificationCloudService {
     await _flutterLocalNotiPlugin.initialize(
       settings: initSetting,
       onDidReceiveNotificationResponse: (response) {
+        // Planner reminders just open the app; they aren't push messages.
+        if (response.payload?.startsWith(reminderPayloadPrefix) ?? false) {
+          return;
+        }
         final tapped = _lastForegroundMessage;
         if (tapped != null) {
           handleMessage(AppData.shared.navigatorKey.currentContext, tapped);

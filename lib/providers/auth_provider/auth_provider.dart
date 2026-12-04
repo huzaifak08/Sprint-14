@@ -1,3 +1,4 @@
+import 'package:digital_munshi/services/savings_reminder_service.dart';
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -112,6 +113,9 @@ class AuthController extends _$AuthController {
     } catch (e) {
       dev.log("Device token cleanup skipped: $e", name: "AuthController");
     }
+
+    // Planner reminders belong to this account: don't remind the next one.
+    await SavingsReminderService.instance.cancelAll();
 
     try {
       if (!await LocalCacheManager.hasUnsyncedData()) {

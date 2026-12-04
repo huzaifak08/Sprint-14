@@ -398,6 +398,24 @@ service cloud.firestore {
       allow create: if isEventCreator(request.resource.data.eventId);
     }
 
+    // Savings Planner entries. Only the planner's creator for now; sharing
+    // later means widening these checks, the data already carries eventId
+    // and createdById.
+    match /event_savings_entries/{id} {
+      allow read: if isEventCreator(resource.data.eventId);
+      allow create: if isEventCreator(request.resource.data.eventId)
+        && request.resource.data.createdById == uid()
+        && request.resource.data.amount is number
+        && request.resource.data.title is string;
+      allow update: if isEventCreator(resource.data.eventId)
+        && request.resource.data.eventId == resource.data.eventId
+        && request.resource.data.createdById == resource.data.createdById
+        && request.resource.data.amount is number;
+      // An entry deleted before it was ever uploaded has nothing to check.
+      allow delete: if signedIn()
+        && (resource == null || isEventCreator(resource.data.eventId));
+    }
+
     // Everything else is denied by default.
   }
 }

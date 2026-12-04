@@ -344,6 +344,45 @@ test('event ledgers: the app lists its own by creatorId; others cannot', async (
   await assertFails(getDocs(collection(as('sam'), 'event_ledgers')));
 });
 
+test('savings planner entries: only the planner creator reads and writes them', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'event_ledgers', 'P1'), { creatorId: 'sam', title: 'Bills', kind: 'savings' });
+    await setDoc(doc(db, 'event_savings_entries', 'e1'), {
+      eventId: 'P1', createdById: 'sam', title: 'Rent', amount: 5000,
+    });
+  });
+  const entry = (uid, id = 'e1') => doc(as(uid), 'event_savings_entries', id);
+  const fresh = (by, extra = {}) => ({
+    id: 'e2', eventId: 'P1', createdById: by, title: 'Claude', amount: 5000, ...extra,
+  });
+
+  // Reading: one entry, and the list the app asks for.
+  await assertSucceeds(getDoc(entry('sam')));
+  await assertFails(getDoc(entry('sara')));
+  const list = (uid) =>
+    getDocs(query(collection(as(uid), 'event_savings_entries'), where('eventId', '==', 'P1')));
+  await assertSucceeds(list('sam'));
+  await assertFails(list('sara'));
+
+  // Creating: as yourself, in your own planner, with a numeric amount.
+  await assertSucceeds(setDoc(entry('sam', 'e2'), fresh('sam')));
+  await assertFails(setDoc(entry('sam', 'e3'), fresh('sara')));
+  await assertFails(setDoc(entry('sam', 'e3'), fresh('sam', { amount: '5000' })));
+  await assertFails(setDoc(entry('sara', 'e3'), fresh('sara')));
+
+  // Editing: can't move it to another planner or change who added it.
+  await assertSucceeds(updateDoc(entry('sam'), { isDone: true, amount: 4500 }));
+  await assertFails(updateDoc(entry('sam'), { eventId: 'P2' }));
+  await assertFails(updateDoc(entry('sam'), { createdById: 'sara' }));
+  await assertFails(updateDoc(entry('sara'), { isDone: false }));
+
+  // Deleting: the creator, or an entry that never reached the cloud.
+  await assertFails(deleteDoc(entry('sara')));
+  await assertSucceeds(deleteDoc(entry('sam')));
+  await assertSucceeds(deleteDoc(entry('sam', 'never-uploaded')));
+});
+
 test('a business that never reached the cloud can be looked up (to delete it cleanly)', async () => {
   await assertSucceeds(getDoc(doc(as('owner'), 'businesses', 'never-uploaded')));
   await assertFails(getDoc(doc(as('stranger'), 'businesses', BID)));

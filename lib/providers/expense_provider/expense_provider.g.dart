@@ -50,7 +50,7 @@ final class ExpenseNotifierProvider
   }
 }
 
-String _$expenseNotifierHash() => r'e00f734c0f24b5042ec70b01a5258637d7bf514c';
+String _$expenseNotifierHash() => r'e20d48cda9931d924271c3fde37db2be9cf88bdd';
 
 final class ExpenseNotifierFamily extends $Family
     with

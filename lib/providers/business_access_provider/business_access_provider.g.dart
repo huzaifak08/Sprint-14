@@ -88,7 +88,7 @@ final class BusinessAccessProvider
   }
 }
 
-String _$businessAccessHash() => r'f0945e1dee002fa30f61b843f4eb921e0c27d704';
+String _$businessAccessHash() => r'8f69ee48093ab19f1ef75c6b1005d0177542cf45';
 
 /// What the signed-in user may do in [businessId].
 ///

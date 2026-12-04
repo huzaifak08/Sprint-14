@@ -1,3 +1,4 @@
+import 'package:digital_munshi/services/savings_reminder_service.dart';
 import 'dart:async';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'dart:io';
@@ -58,6 +59,10 @@ class _HomeViewState extends ConsumerState<HomeView>
     _notificationService.handleForegroundNotifications(context);
     _notificationService.setUpInteractMessage(context);
     _notificationService.subscribeToAll();
+
+    // Planner reminders live on the phone: rebuild them from saved entries
+    // (covers reinstalls, updates and reboots).
+    SavingsReminderService.instance.rescheduleAll();
 
     // Upload everything that was changed offline once we're back online.
     _connectivitySub = Connectivity().onConnectivityChanged.listen((result) {

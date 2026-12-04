@@ -1,25 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/event_ledger_provider/event_ledger_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:digital_munshi/models/event_ledger_model.dart';
 import 'package:digital_munshi/models/event_participant_model.dart';
+import 'event_kinds.dart';
 import 'event_ledgers_dashboard_view.dart';
+import 'savings_planner_view.dart';
 
-IconData eventTypeIcon(String type) {
-  switch (type.toLowerCase()) {
-    case 'hostel':
-      return Icons.hotel_rounded;
-    case 'trip':
-      return Icons.terrain_rounded;
-    case 'function':
-      return Icons.celebration_rounded;
-    default:
-      return Icons.folder_special_rounded;
-  }
-}
+/// The screen that opens an event, which depends on its kind.
+Widget eventScreenFor(EventLedgerModel ledger) => ledger.isSavings
+    ? SavingsPlannerView(eventId: ledger.id)
+    : EventLedgersDashboardView(eventId: ledger.id);
 
 class EventLedgersView extends ConsumerStatefulWidget {
   const EventLedgersView({super.key});
@@ -45,12 +40,8 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
             child: ledgersList.isEmpty
                 ? ListView(
                     // Scrollable so pull-to-refresh also works when empty.
-                    children: [
-                      SizedBox(
-                        height: MediaQuery.of(context).size.height * 0.6,
-                        child: _buildEmptyHubState(theme),
-                      ),
-                    ],
+                    padding: const EdgeInsets.fromLTRB(20, 32, 20, 96),
+                    children: [_buildEmptyHubState(theme)],
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
@@ -64,8 +55,7 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
                         onOpen: () => Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) =>
-                                EventLedgersDashboardView(eventId: ledger.id),
+                            builder: (_) => eventScreenFor(ledger),
                           ),
                         ),
                         onEdit: () => _showCreateLedgerBottomSheet(
@@ -79,17 +69,16 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) =>
-            Center(child: Text("Couldn't load event ledgers: $err")),
+        error: (err, _) => Center(child: Text("Couldn't load events: $err")),
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'new_event_ledger',
         backgroundColor: theme.colorScheme.primary,
         foregroundColor: theme.colorScheme.onPrimary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        icon: const Icon(Icons.create_new_folder_rounded),
+        icon: const Icon(Icons.add_rounded),
         label: const Text(
-          "New Ledger",
+          "New Event",
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         onPressed: () => _showCreateLedgerBottomSheet(context),
@@ -98,48 +87,48 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
   }
 
   Widget _buildEmptyHubState(ThemeData theme) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.folder_open_rounded,
-              size: 64,
-              color: theme.colorScheme.primary.withValues(alpha: 0.35),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              "No Event Ledgers Yet",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Create a ledger to split hostel bills, track road trips, or manage functions with friends.",
-              textAlign: TextAlign.center,
-              style: TextStyle(color: theme.hintColor, fontSize: 13),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: () => _showCreateLedgerBottomSheet(context),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Create your first ledger'),
-            ),
-          ],
+    return Column(
+      children: [
+        Icon(
+          Icons.event_note_rounded,
+          size: 64,
+          color: theme.colorScheme.primary.withValues(alpha: 0.35),
         ),
-      ),
+        const SizedBox(height: 16),
+        const Text(
+          "No events yet",
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          "Pick the kind that fits what you want to track.",
+          textAlign: TextAlign.center,
+          style: TextStyle(color: theme.hintColor, fontSize: 13),
+        ),
+        const SizedBox(height: 20),
+        for (final info in EventKindInfo.all) ...[
+          _KindOption(
+            info: info,
+            selected: false,
+            onTap: () =>
+                _showCreateLedgerBottomSheet(context, initialKind: info.id),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
     );
   }
 
   void _confirmDeleteDialog(BuildContext context, EventLedgerModel ledger) {
+    final what = ledger.isSavings
+        ? "all of its planned payments and reminders"
+        : "all of its members and transactions";
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text("Delete ledger?"),
+        title: const Text("Delete event?"),
         content: Text(
-          "'${ledger.title}' and all of its members and transactions will be "
-          "deleted for everyone in it. This can't be undone.",
+          "'${ledger.title}' and $what will be deleted. This can't be undone.",
         ),
         actions: [
           TextButton(
@@ -165,6 +154,7 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
   void _showCreateLedgerBottomSheet(
     BuildContext context, {
     EventLedgerModel? existingLedger,
+    String? initialKind,
   }) {
     showModalBottomSheet(
       context: context,
@@ -174,7 +164,10 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => _CreateEventLedgerSheet(existingLedger: existingLedger),
+      builder: (_) => _CreateEventLedgerSheet(
+        existingLedger: existingLedger,
+        initialKind: initialKind,
+      ),
     );
   }
 }
@@ -200,6 +193,7 @@ class _EventLedgerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final accent = EventKindInfo.of(ledger.kind).accent(theme);
 
     return Material(
       color: theme.colorScheme.surface,
@@ -213,22 +207,22 @@ class _EventLedgerCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
+              color: accent.withValues(alpha: 0.18),
               width: 1.5,
             ),
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                backgroundColor: theme.colorScheme.primary.withValues(
-                  alpha: 0.12,
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(
-                  eventTypeIcon(ledger.type),
-                  color: theme.colorScheme.primary,
-                ),
+                child: Icon(eventLabelIcon(ledger), color: accent),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -242,23 +236,20 @@ class _EventLedgerCard extends StatelessWidget {
                         fontSize: 16,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
-                        Text(
-                          ledger.type.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                            color: theme.colorScheme.primary,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        Text(
-                          '  ·  ${DateFormat('d MMM yyyy').format(ledger.createdAt)}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: theme.hintColor,
+                        EventKindPill(kind: ledger.kind),
+                        Flexible(
+                          child: Text(
+                            '  ${_titleCase(ledger.type)} · '
+                            '${DateFormat('d MMM yyyy').format(ledger.createdAt)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: theme.hintColor,
+                            ),
                           ),
                         ),
                         if (!ledger.isSynced) ...[
@@ -354,7 +345,7 @@ class _EventLedgerCard extends StatelessWidget {
                 color: theme.colorScheme.error,
               ),
               title: Text(
-                "Delete ledger",
+                "Delete event",
                 style: TextStyle(
                   color: theme.colorScheme.error,
                   fontWeight: FontWeight.bold,
@@ -372,12 +363,113 @@ class _EventLedgerCard extends StatelessWidget {
   }
 }
 
+String _titleCase(String s) => s.isEmpty
+    ? s
+    : s
+          .split(' ')
+          .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+          .join(' ');
+
+// =========================================================================
+// KIND OPTION (create sheet + empty state)
+// =========================================================================
+class _KindOption extends StatelessWidget {
+  final EventKindInfo info;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _KindOption({
+    required this.info,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = info.accent(theme);
+
+    return Material(
+      color: selected
+          ? accent.withValues(alpha: 0.08)
+          : theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected
+                  ? accent
+                  : theme.colorScheme.outline.withValues(alpha: 0.25),
+              width: selected ? 2 : 1.2,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(info.icon, color: accent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      info.label,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      info.tagline,
+                      style: TextStyle(fontSize: 12, color: theme.hintColor),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: selected
+                    ? Icon(
+                        Icons.check_circle_rounded,
+                        key: const ValueKey('on'),
+                        color: accent,
+                      )
+                    : Icon(
+                        Icons.chevron_right_rounded,
+                        key: const ValueKey('off'),
+                        color: theme.hintColor,
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // =========================================================================
 // BOTTOM SHEET: CREATE / EDIT
 // =========================================================================
 class _CreateEventLedgerSheet extends ConsumerStatefulWidget {
   final EventLedgerModel? existingLedger;
-  const _CreateEventLedgerSheet({this.existingLedger});
+  final String? initialKind;
+  const _CreateEventLedgerSheet({this.existingLedger, this.initialKind});
 
   @override
   ConsumerState<_CreateEventLedgerSheet> createState() =>
@@ -389,32 +481,23 @@ class _CreateEventLedgerSheetState
   final _titleController = TextEditingController();
   final _customTypeController = TextEditingController();
 
-  String _selectedType = "Hostel";
-  bool _isCustomTypeActive = false;
+  late String _kind;
+  String? _selectedLabel;
+  bool _isCustomLabel = false;
   bool _isSaving = false;
   String? _titleError;
   String? _typeError;
 
-  final List<String> _baseTypes = ["Hostel", "Trip", "Function"];
-
   bool get _isEditMode => widget.existingLedger != null;
+  EventKindInfo get _info => EventKindInfo.of(_kind);
 
   @override
   void initState() {
     super.initState();
     final existing = widget.existingLedger;
-    if (existing != null) {
-      _titleController.text = existing.title;
-      final match = _baseTypes.where(
-        (t) => t.toLowerCase() == existing.type.trim().toLowerCase(),
-      );
-      if (match.isNotEmpty) {
-        _selectedType = match.first;
-      } else {
-        _isCustomTypeActive = true;
-        _customTypeController.text = existing.type;
-      }
-    }
+    _kind = existing?.kind ?? EventKind.normalize(widget.initialKind);
+    _selectedLabel = _info.labels.first;
+    if (existing != null) _titleController.text = existing.title;
   }
 
   @override
@@ -424,16 +507,26 @@ class _CreateEventLedgerSheetState
     super.dispose();
   }
 
+  void _pickKind(String kind) {
+    if (kind == _kind) return;
+    setState(() {
+      _kind = kind;
+      _selectedLabel = _info.labels.first;
+      _isCustomLabel = false;
+      _typeError = null;
+    });
+  }
+
   Future<void> _save() async {
     final authUser = ref.read(authControllerProvider).value;
     final title = _titleController.text.trim();
-    final type = _isCustomTypeActive
+    final type = _isCustomLabel
         ? _customTypeController.text.trim()
-        : _selectedType;
+        : (_selectedLabel ?? '');
 
     setState(() {
-      _titleError = title.isEmpty ? 'Give the ledger a name' : null;
-      _typeError = !_isEditMode && type.isEmpty ? 'Enter a type' : null;
+      _titleError = title.isEmpty ? 'Give the event a name' : null;
+      _typeError = !_isEditMode && type.isEmpty ? 'Enter a label' : null;
     });
     if (_titleError != null || _typeError != null) return;
     if (authUser == null) return;
@@ -450,39 +543,44 @@ class _CreateEventLedgerSheetState
       return;
     }
 
-    final newLedgerId = const Uuid().v4();
     final newLedger = EventLedgerModel(
-      id: newLedgerId,
+      id: const Uuid().v4(),
       title: title,
       creatorId: authUser.uid,
       type: type.toLowerCase(),
+      kind: _kind,
       createdAt: DateTime.now(),
       isSynced: false,
     );
-    final me = EventParticipantModel(
-      id: const Uuid().v4(),
-      eventId: newLedgerId,
-      userId: authUser.uid,
-      displayName: "You",
-      joinedAt: DateTime.now(),
-      isSynced: false,
-    );
-
     await ref.read(eventLedgerProvider.notifier).addLedger(newLedger);
-    await ref
-        .read(eventParticipantsRosterProvider(newLedgerId).notifier)
-        .addParticipant(me);
+
+    // Only Split Expenses has people in it.
+    if (!newLedger.isSavings) {
+      await ref
+          .read(eventParticipantsRosterProvider(newLedger.id).notifier)
+          .addParticipant(
+            EventParticipantModel(
+              id: const Uuid().v4(),
+              eventId: newLedger.id,
+              userId: authUser.uid,
+              displayName: "You",
+              joinedAt: DateTime.now(),
+              isSynced: false,
+            ),
+          );
+    }
 
     navigator.pop();
     navigator.push(
-      MaterialPageRoute(
-        builder: (_) => EventLedgersDashboardView(eventId: newLedgerId),
-      ),
+      MaterialPageRoute(builder: (_) => eventScreenFor(newLedger)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final info = _info;
+
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -493,75 +591,122 @@ class _CreateEventLedgerSheetState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              _isEditMode ? "Edit Ledger" : "Create Ledger",
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _isEditMode ? "Edit event" : "New event",
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                // The kind is fixed once created.
+                if (_isEditMode) EventKindPill(kind: _kind),
+              ],
             ),
-            const SizedBox(height: 16),
+            if (!_isEditMode) ...[
+              const SizedBox(height: 4),
+              Text(
+                "What do you want to track?",
+                style: TextStyle(color: theme.hintColor, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              for (final k in EventKindInfo.all) ...[
+                _KindOption(
+                  info: k,
+                  selected: k.id == _kind,
+                  onTap: () => _pickKind(k.id),
+                ),
+                const SizedBox(height: 10),
+              ],
+              const SizedBox(height: 8),
+            ] else
+              const SizedBox(height: 16),
             TextField(
               controller: _titleController,
-              autofocus: !_isEditMode,
+              autofocus: _isEditMode,
               textCapitalization: TextCapitalization.sentences,
               onChanged: (_) {
                 if (_titleError != null) setState(() => _titleError = null);
               },
               decoration: InputDecoration(
-                labelText: "Ledger title",
-                hintText: "e.g., Room 302 Roomies, Swat Trip 2026...",
+                labelText: "Event name",
+                hintText: info.titleHint,
                 errorText: _titleError,
+                prefixIcon: Icon(info.icon),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            // Type is fixed after creation.
-            if (!_isEditMode)
-              _isCustomTypeActive
-                  ? TextField(
-                      controller: _customTypeController,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: InputDecoration(
-                        labelText: "Custom ledger type",
-                        errorText: _typeError,
-                        suffixIcon: IconButton(
-                          icon: const Icon(Icons.cancel),
-                          onPressed: () =>
-                              setState(() => _isCustomTypeActive = false),
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+            // The label is fixed after creation too.
+            if (!_isEditMode) ...[
+              const SizedBox(height: 18),
+              Text(
+                "LABEL",
+                style: TextStyle(
+                  fontSize: 11,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w800,
+                  color: theme.hintColor,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ChipTheme(
+                data: themedChips(theme),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final label in info.labels)
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: !_isCustomLabel && _selectedLabel == label,
+                        onSelected: (_) => setState(() {
+                          _selectedLabel = label;
+                          _isCustomLabel = false;
+                          _typeError = null;
+                        }),
                       ),
-                    )
-                  : DropdownButtonFormField<String>(
-                      initialValue: _selectedType,
-                      decoration: InputDecoration(
-                        labelText: "Ledger type",
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      items: [
-                        ..._baseTypes.map(
-                          (t) => DropdownMenuItem(value: t, child: Text(t)),
-                        ),
-                        const DropdownMenuItem(
-                          value: "ADD_CUSTOM_TYPE",
-                          child: Text(
-                            "+ Add custom type",
-                            style: TextStyle(fontWeight: FontWeight.bold),
+                    ChoiceChip(
+                      avatar: _isCustomLabel
+                          ? null
+                          : const Icon(Icons.add_rounded, size: 18),
+                      label: const Text("Custom"),
+                      selected: _isCustomLabel,
+                      onSelected: (_) => setState(() => _isCustomLabel = true),
+                    ),
+                  ],
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                child: _isCustomLabel
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: TextField(
+                          controller: _customTypeController,
+                          autofocus: true,
+                          textCapitalization: TextCapitalization.words,
+                          onChanged: (_) {
+                            if (_typeError != null) {
+                              setState(() => _typeError = null);
+                            }
+                          },
+                          decoration: InputDecoration(
+                            labelText: "Custom label",
+                            errorText: _typeError,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
                         ),
-                      ],
-                      onChanged: (val) {
-                        if (val == "ADD_CUSTOM_TYPE") {
-                          setState(() => _isCustomTypeActive = true);
-                        } else if (val != null) {
-                          setState(() => _selectedType = val);
-                        }
-                      },
-                    ),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+            ],
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,

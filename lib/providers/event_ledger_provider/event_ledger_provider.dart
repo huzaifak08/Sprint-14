@@ -9,9 +9,12 @@ import 'package:digital_munshi/models/event_transaction_model.dart';
 import 'package:digital_munshi/cache/tables/event_ledger_table.dart';
 import 'package:digital_munshi/cache/tables/event_participant_table.dart';
 import 'package:digital_munshi/cache/tables/event_transaction_table.dart';
+import 'package:digital_munshi/cache/tables/savings_entry_table.dart';
 import 'package:digital_munshi/cache/tables/settlement_milestone_table.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
+import 'package:digital_munshi/providers/savings_provider/savings_provider.dart';
+import 'package:digital_munshi/services/savings_reminder_service.dart';
 import 'package:digital_munshi/services/event_ledger_service.dart';
 import 'dart:developer' as dev;
 
@@ -69,6 +72,13 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
         result.toRemove,
       );
       state = AsyncData(result.visible);
+
+      // Planner entries (and their reminders), including planners changed
+      // on another phone and not opened here yet.
+      await refreshSavingsFromCloud([
+        for (final l in result.visible)
+          if (l.isSavings) l.id,
+      ]);
     } catch (e) {
       dev.log(
         "Cloud Ledgers Envelope Synchronization Sync Failure: $e",
@@ -152,6 +162,15 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
         ms.copyWith(isDeleted: true, isSynced: false),
       );
     }
+
+    // Savings Planner entries, and their reminders.
+    for (final e in await SavingsEntryTable.getAllRowsByEvent(eventId)) {
+      await SavingsEntryTable.save(
+        e.copyWith(isDeleted: true, isSynced: false),
+      );
+      await SavingsReminderService.instance.cancel(e.id);
+    }
+    ref.invalidate(savingsEntriesProvider(eventId));
   }
 
   /// Pull-to-refresh: upload pending changes, then re-fetch from the cloud.
@@ -262,6 +281,29 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
           "Failed background transaction sync: $e",
           name: "EventLedgerProvider",
         );
+      }
+    }
+
+    // C2. Sync Savings Planner entries
+    for (final entry in await SavingsEntryTable.getUnsynced()) {
+      try {
+        if (entry.isDeleted) {
+          if (await _service.deleteSavingsEntry(entry.id)) {
+            await SavingsEntryTable.hardDelete(entry.id);
+          }
+          continue;
+        }
+        final success = await _service.saveSavingsEntry(entry);
+        if (success &&
+            await LocalCacheManager.markSyncedIfUnchanged(
+              SavingsEntryTable.tableName,
+              entry.toJsonDb(),
+            )) {
+          final list = savingsEntriesProvider(entry.eventId);
+          if (ref.exists(list)) ref.read(list.notifier).markSynced({entry.id});
+        }
+      } catch (e) {
+        dev.log("Failed savings entry sync: $e", name: "EventLedgerProvider");
       }
     }
 
