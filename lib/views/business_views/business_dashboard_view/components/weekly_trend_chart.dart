@@ -14,7 +14,12 @@ class WeeklyTrendChart extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final ui = ref.watch(dashboardUiProvider);
-    final points = revenueTrend(sales, ui.activeFilter, ui.selectedDate);
+    final points = revenueTrend(
+      sales,
+      ui.activeFilter,
+      ui.selectedDate,
+      offsetMinutes: ui.utcOffsetMinutes,
+    );
 
     final spots = [
       for (var i = 0; i < points.length; i++)

@@ -44,6 +44,17 @@ test('removing an active member notifies them and leaves the roster', () => {
   assert.strictEqual(p.roster, 'remove');
 });
 
+test('a member leaving on their own tells the owner, not themselves', () => {
+  const member = { ...active, userId: 'u' };
+  const p = teamEvents(member, null, Date.now(), 'u');
+  assert.deepStrictEqual(kinds(p), ['owner:team.memberLeft']);
+  assert.strictEqual(p.roster, 'remove');
+  // Removed by someone else: as before.
+  assert.deepStrictEqual(kinds(teamEvents(member, null, Date.now(), 'o')), ['member:team.removed']);
+  assert.match(notificationText('team.memberLeft', { businessName: 'Shop', memberName: 'Sara' }).body,
+    /Sara left Shop/);
+});
+
 test('docs without status count as active (legacy members)', () => {
   const legacy = { role: 'salesman', isActive: true };
   assert.deepStrictEqual(kinds(teamEvents(legacy, { ...legacy, role: 'manager' })), [

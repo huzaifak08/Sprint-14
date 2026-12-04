@@ -9,7 +9,11 @@ import 'package:digital_munshi/cache/tables/expense_table.dart';
 import 'package:digital_munshi/cache/tables/participant_table.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
 import 'package:digital_munshi/cache/tables/sale_table.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/business_model.dart';
+import 'package:digital_munshi/permissions/permission.dart';
+import 'package:digital_munshi/permissions/permission_denied.dart';
+import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
@@ -17,6 +21,7 @@ import 'package:digital_munshi/providers/participant_provider/participant_provid
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
 import 'package:digital_munshi/services/business_service.dart';
+import 'package:digital_munshi/services/participant_service.dart';
 import 'dart:developer' as dev;
 
 import 'package:digital_munshi/services/storage_service.dart';
@@ -119,6 +124,10 @@ class BusinessNotifier extends _$BusinessNotifier {
 
   /// --- DELETE BUSINESS (Soft) ---
   Future<void> deleteBusiness(String id) async {
+    ensureAllowed(
+      ref.read(businessAccessProvider(id)).can(Permission.businessDelete),
+      'delete this business',
+    );
     final current = state.value ?? [];
     final index = current.indexWhere((b) => b.id == id);
     if (index == -1) return;
@@ -133,6 +142,39 @@ class BusinessNotifier extends _$BusinessNotifier {
     // The business's own data goes with it. Dropping it locally also stops
     // pending sales/products/expenses from being re-uploaded under a
     // business that is being deleted.
+    await _dropLocalData(id);
+
+    syncPending();
+  }
+
+  /// --- LEAVE BUSINESS (members, not the owner) ---
+  /// Removes the signed-in member from the team, then forgets the business
+  /// on this device. Online only: leaving must reach the server, or the
+  /// business would come back on the next refresh. Throws on failure.
+  Future<void> leaveBusiness(String id) async {
+    final uid = ref.read(authControllerProvider).value?.uid;
+    if (uid == null) throw Exception("Please sign in again.");
+    final business = (state.value ?? []).where((b) => b.id == id).firstOrNull;
+    if (business == null) return;
+    if (business.ownerId == uid) {
+      throw Exception("The owner can't leave. Delete the business instead.");
+    }
+    if (!await isOnline()) {
+      throw Exception("You're offline. Connect to leave the business.");
+    }
+
+    await ParticipantService().removeParticipant(businessId: id, userId: uid);
+
+    state = AsyncData([
+      for (final b in state.value ?? <BusinessModel>[])
+        if (b.id != id) b,
+    ]);
+    await BusinessTable.hardDelete(id);
+    await _dropLocalData(id);
+  }
+
+  /// Forgets a business's products, sales, expenses and team on this device.
+  Future<void> _dropLocalData(String id) async {
     await ProductTable.deleteByBusiness(id);
     await SaleTable.deleteByBusiness(id);
     await ExpenseTable.deleteByBusiness(id);
@@ -141,8 +183,6 @@ class BusinessNotifier extends _$BusinessNotifier {
     ref.invalidate(saleProvider(id));
     ref.invalidate(expenseProvider(id));
     ref.invalidate(participantProvider(id));
-
-    syncPending();
   }
 
   /// --- FULL SYNC LOGIC (Storage + Firestore) ---
@@ -157,6 +197,7 @@ class BusinessNotifier extends _$BusinessNotifier {
 
     final service = BusinessService(uid: authUser.uid);
     final unsynced = await BusinessTable.getUnsyncedBusinesses();
+    var refused = 0;
 
     for (final b in unsynced) {
       try {
@@ -183,6 +224,7 @@ class BusinessNotifier extends _$BusinessNotifier {
 
         // --- HANDLE UPLOAD/SAVE ---
         String? finalLogoUrl = b.logoPath;
+        var keepCloudLogo = false;
 
         if (b.logoPath != null && !b.logoPath!.startsWith('http')) {
           final file = File(b.logoPath!);
@@ -196,11 +238,23 @@ class BusinessNotifier extends _$BusinessNotifier {
 
             await storageRef.putFile(file);
             finalLogoUrl = await storageRef.getDownloadURL();
+          } else {
+            // The picked file is gone (e.g. the picker's cache was cleared).
+            // Never upload a path that only meant something on this phone:
+            // keep the cloud logo, and pick it up again on the next refresh.
+            finalLogoUrl = null;
+            keepCloudLogo = true;
           }
         }
 
-        final toSync = b.copyWith(logoPath: finalLogoUrl);
-        final success = await service.saveBusiness(business: toSync);
+        final toSync = b.copyWith(
+          logoPath: finalLogoUrl,
+          clearLogoPath: finalLogoUrl == null,
+        );
+        final success = await service.saveBusiness(
+          business: toSync,
+          keepCloudLogo: keepCloudLogo,
+        );
 
         // Mark synced only if the business wasn't edited during the upload;
         // otherwise the newer edit stays pending and is uploaded next pass.
@@ -223,9 +277,49 @@ class BusinessNotifier extends _$BusinessNotifier {
           ]);
         }
       } catch (e) {
-        dev.log("Sync Failed for ${b.id}: $e", name: "BusinessProvider");
+        if (_isRefused(e)) {
+          // The server refused it (e.g. access changed since the edit was
+          // made): undo locally instead of retrying forever.
+          await _restoreFromCloud(service, b);
+          refused++;
+        } else {
+          dev.log("Sync Failed for ${b.id}: $e", name: "BusinessProvider");
+        }
       }
     }
+
+    if (refused > 0) {
+      AppToast.error(
+        refused == 1
+            ? "A business change wasn't allowed and was undone."
+            : "$refused business changes weren't allowed and were undone.",
+      );
+    }
+  }
+
+  /// Firestore or Storage refused the change: retrying won't help.
+  static bool _isRefused(Object e) =>
+      isPermissionDenied(e) ||
+      (e is FirebaseException &&
+          e.plugin == 'firebase_storage' &&
+          e.code == 'unauthorized');
+
+  /// Replaces a refused local change with the cloud copy, or drops the
+  /// business if the user can't read it (any more).
+  Future<void> _restoreFromCloud(
+    BusinessService service,
+    BusinessModel local,
+  ) async {
+    final cloud = await service.getBusiness(local.id);
+    if (cloud == null) {
+      await BusinessTable.hardDelete(local.id);
+    } else {
+      await BusinessTable.saveSingleBusiness(cloud);
+    }
+    state = AsyncData([
+      for (final item in state.value ?? <BusinessModel>[])
+        if (item.id != local.id) item else ?cloud,
+    ]);
   }
 
   /// --- MANUAL REFRESH ---

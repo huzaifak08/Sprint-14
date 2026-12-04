@@ -3,8 +3,32 @@ import 'package:digital_munshi/models/sale_model.dart';
 
 enum DashboardFilterType { all, daily, monthly, yearly }
 
-/// Whether [date] falls in the period the dashboard is showing.
-bool matchesPeriod(DateTime date, DashboardFilterType filter, DateTime selected) {
+/// [moment] as wall-clock time in the business's time zone
+/// ([offsetMinutes] from UTC, see `BusinessSettings.utcOffsetMinutes`), so
+/// "which day" is the same on every phone. Null uses this device's zone.
+DateTime inBusinessZone(DateTime moment, int? offsetMinutes) {
+  if (offsetMinutes == null) return moment.toLocal();
+  final t = moment.toUtc().add(Duration(minutes: offsetMinutes));
+  return DateTime(
+    t.year,
+    t.month,
+    t.day,
+    t.hour,
+    t.minute,
+    t.second,
+    t.millisecond,
+  );
+}
+
+/// Whether [moment] falls in the period the dashboard is showing.
+/// [selected] is a business-zone date (see [inBusinessZone]).
+bool matchesPeriod(
+  DateTime moment,
+  DashboardFilterType filter,
+  DateTime selected, {
+  int? offsetMinutes,
+}) {
+  final date = inBusinessZone(moment, offsetMinutes);
   switch (filter) {
     case DashboardFilterType.daily:
       return date.year == selected.year &&
@@ -51,7 +75,9 @@ List<TrendPoint> revenueTrend(
   DashboardFilterType filter,
   DateTime selected, {
   DateTime? now,
+  int? offsetMinutes,
 }) {
+  DateTime zoned(DateTime d) => inBusinessZone(d, offsetMinutes);
   final List<DateTime> starts;
   final bool byMonth;
   switch (filter) {
@@ -74,11 +100,12 @@ List<TrendPoint> revenueTrend(
     case DashboardFilterType.all:
       byMonth = true;
       if (sales.isEmpty) return const [];
-      var first = sales.first.dateTime;
-      var last = sales.first.dateTime;
+      var first = zoned(sales.first.dateTime);
+      var last = first;
       for (final s in sales) {
-        if (s.dateTime.isBefore(first)) first = s.dateTime;
-        if (s.dateTime.isAfter(last)) last = s.dateTime;
+        final d = zoned(s.dateTime);
+        if (d.isBefore(first)) first = d;
+        if (d.isAfter(last)) last = d;
       }
       starts = [];
       for (
@@ -91,7 +118,7 @@ List<TrendPoint> revenueTrend(
   }
 
   // Never chart the future (e.g. the rest of the current month or year).
-  final today = now ?? DateTime.now();
+  final today = zoned(now ?? DateTime.now());
   final lastStart = byMonth
       ? DateTime(today.year, today.month)
       : DateTime(today.year, today.month, today.day);
@@ -99,7 +126,7 @@ List<TrendPoint> revenueTrend(
 
   final totals = {for (final start in starts) start: 0.0};
   for (final sale in sales) {
-    final d = sale.dateTime;
+    final d = zoned(sale.dateTime);
     final key = byMonth ? DateTime(d.year, d.month) : DateTime(d.year, d.month, d.day);
     if (totals.containsKey(key)) totals[key] = totals[key]! + sale.soldAtPrice;
   }
@@ -127,6 +154,10 @@ class DashboardUiState {
   final DateTime selectedDate;
   final Set<String> selectedIds;
 
+  /// The business's time zone (minutes from UTC); null = this device's.
+  /// Decides which day a sale or expense belongs to.
+  final int? utcOffsetMinutes;
+
   DashboardUiState({
     this.isSearching = false,
     this.isSelectionMode = false,
@@ -134,6 +165,7 @@ class DashboardUiState {
     this.activeFilter = DashboardFilterType.daily,
     DateTime? selectedDate,
     this.selectedIds = const {},
+    this.utcOffsetMinutes,
   }) : selectedDate = selectedDate ?? DateTime.now();
 
   DashboardUiState copyWith({
@@ -151,6 +183,7 @@ class DashboardUiState {
       activeFilter: activeFilter ?? this.activeFilter,
       selectedDate: selectedDate ?? this.selectedDate,
       selectedIds: selectedIds ?? this.selectedIds,
+      utcOffsetMinutes: utcOffsetMinutes,
     );
   }
 }
@@ -163,6 +196,20 @@ class DashboardUiNotifier extends StateNotifier<DashboardUiState> {
   void updateSearch(String q) => state = state.copyWith(searchQuery: q);
   void setFilter(DashboardFilterType t) =>
       state = state.copyWith(activeFilter: t, selectedIds: {});
+
+  /// Uses the business's time zone and opens on its today.
+  void setTimeZone(int? offsetMinutes) {
+    final today = inBusinessZone(DateTime.now(), offsetMinutes);
+    state = DashboardUiState(
+      isSearching: state.isSearching,
+      isSelectionMode: state.isSelectionMode,
+      searchQuery: state.searchQuery,
+      activeFilter: state.activeFilter,
+      selectedDate: DateTime(today.year, today.month, today.day),
+      selectedIds: const {},
+      utcOffsetMinutes: offsetMinutes,
+    );
+  }
 
   void toggleSelectionMode() {
     state = state.copyWith(
@@ -192,6 +239,7 @@ class DashboardUiNotifier extends StateNotifier<DashboardUiState> {
       state.selectedDate,
       offset,
       saleDays,
+      offsetMinutes: state.utcOffsetMinutes,
     );
     if (next == null) return;
     state = state.copyWith(selectedDate: next, selectedIds: {});
@@ -200,9 +248,10 @@ class DashboardUiNotifier extends StateNotifier<DashboardUiState> {
 
 DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
-/// Calendar days (date only) on which at least one sale was made.
-Set<DateTime> saleDaysOf(Iterable<SaleModel> sales) =>
-    {for (final s in sales) _dateOnly(s.dateTime)};
+/// Calendar days (date only, business zone) with at least one sale.
+Set<DateTime> saleDaysOf(Iterable<SaleModel> sales, {int? offsetMinutes}) => {
+  for (final s in sales) _dateOnly(inBusinessZone(s.dateTime, offsetMinutes)),
+};
 
 /// Where the ‹ / › arrows lead from [current], or null if nowhere
 /// (see [DashboardUiNotifier.adjustDate]).
@@ -212,8 +261,9 @@ DateTime? steppedDate(
   int offset,
   Set<DateTime> saleDays, {
   DateTime? now,
+  int? offsetMinutes,
 }) {
-  final today = _dateOnly(now ?? DateTime.now());
+  final today = _dateOnly(inBusinessZone(now ?? DateTime.now(), offsetMinutes));
   switch (filter) {
     case DashboardFilterType.daily:
       final day = _dateOnly(current);

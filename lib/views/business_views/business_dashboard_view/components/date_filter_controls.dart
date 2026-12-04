@@ -13,9 +13,23 @@ class DateFilterControls extends ConsumerWidget {
     final ui = ref.watch(dashboardUiProvider);
     final notifier = ref.read(dashboardUiProvider.notifier);
     final canGoBack =
-        steppedDate(ui.activeFilter, ui.selectedDate, -1, saleDays) != null;
+        steppedDate(
+          ui.activeFilter,
+          ui.selectedDate,
+          -1,
+          saleDays,
+          offsetMinutes: ui.utcOffsetMinutes,
+        ) !=
+        null;
     final canGoForward =
-        steppedDate(ui.activeFilter, ui.selectedDate, 1, saleDays) != null;
+        steppedDate(
+          ui.activeFilter,
+          ui.selectedDate,
+          1,
+          saleDays,
+          offsetMinutes: ui.utcOffsetMinutes,
+        ) !=
+        null;
 
     return Column(
       children: [

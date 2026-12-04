@@ -149,7 +149,11 @@ function participantEntries(before, after, id, ctx) {
   if (was === 'invited' && is === 'declined') return [e('team.declined', 'declined the invite')];
   if (was === 'invited' && !is) return [e('team.inviteWithdrawn', `withdrew ${name}'s invite`)];
   if (was === 'declined' && !is) return [];
-  if (was === 'active' && !is) return [e('team.removed', `removed ${name} from the team`)];
+  if (was === 'active' && !is) {
+    return ctx.actorId && ctx.actorId === link.userId
+      ? [e('team.left', 'left the team')]
+      : [e('team.removed', `removed ${name} from the team`)];
+  }
   if (was !== 'active' || is !== 'active') return [];
 
   const out = [];
@@ -209,7 +213,8 @@ function categoryOf(type) {
  * @param {object|null} before
  * @param {object|null} after
  * @param {string} id document id
- * @param {{currency?: string, memberName?: string, now?: number}} ctx
+ * @param {{currency?: string, memberName?: string, now?: number,
+ *   actorId?: string}} ctx
  * @returns {Array<{type, category, summary, targetId}>}
  */
 function activityEntries(kind, before, after, id, ctx = {}) {

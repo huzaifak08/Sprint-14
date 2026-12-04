@@ -30,6 +30,7 @@ async function logActivity(db, event, kind, { businessId, docId, before, after, 
     const entries = activityEntries(kind, before, after, docId, {
       currency: business.get('currency') || '',
       memberName,
+      actorId: event.authId,
     });
     if (!entries.length) return;
 

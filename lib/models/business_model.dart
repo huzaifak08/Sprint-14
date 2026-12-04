@@ -145,6 +145,9 @@ class BusinessModel {
     DateTime? createdAt,
     String? ownerId,
     String? logoPath,
+
+    /// Removes the logo (a null [logoPath] keeps the current one).
+    bool clearLogoPath = false,
     List<String>? participantIds,
     BusinessSettings? settings,
     bool? isSynced,
@@ -158,7 +161,7 @@ class BusinessModel {
       currency: currency ?? this.currency,
       createdAt: createdAt ?? this.createdAt,
       ownerId: ownerId ?? this.ownerId,
-      logoPath: logoPath ?? this.logoPath,
+      logoPath: clearLogoPath ? null : (logoPath ?? this.logoPath),
       participantIds: participantIds ?? this.participantIds,
       settings: settings ?? this.settings,
       isSynced: isSynced ?? this.isSynced,
@@ -168,6 +171,9 @@ class BusinessModel {
   }
 
   // ===================== FIRESTORE =====================
+  /// What the app uploads. Leaves out [participantIds]: the server keeps the
+  /// roster (onParticipantWritten) and the rules refuse any client change to
+  /// it, so sending a stale cached copy would get the whole edit refused.
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -177,7 +183,6 @@ class BusinessModel {
       'createdAt': Timestamp.fromDate(createdAt),
       'ownerId': ownerId,
       'logoPath': logoPath,
-      'participantIds': participantIds,
       'settings': settings.toMap(),
     };
   }

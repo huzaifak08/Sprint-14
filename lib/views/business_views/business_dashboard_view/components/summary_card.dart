@@ -42,7 +42,12 @@ class SummaryCard extends ConsumerWidget {
     if (!hasSelection) {
       totalExpenses = (expenseState.value ?? [])
           .where(
-            (e) => matchesPeriod(e.dateTime, ui.activeFilter, ui.selectedDate),
+            (e) => matchesPeriod(
+              e.dateTime,
+              ui.activeFilter,
+              ui.selectedDate,
+              offsetMinutes: ui.utcOffsetMinutes,
+            ),
           )
           .fold(0.0, (sum, e) => sum + e.amount);
     }

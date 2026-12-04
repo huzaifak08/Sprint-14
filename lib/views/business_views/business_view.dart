@@ -386,7 +386,16 @@ class _BusinessFormSheetState extends ConsumerState<_BusinessFormSheet> {
                   : null,
             ),
           ),
-          const SizedBox(height: 24),
+          if (_logo != null || _remoteLogo != null)
+            TextButton.icon(
+              onPressed: () => setState(() {
+                _logo = null;
+                _remoteLogo = null;
+              }),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              label: const Text("Remove logo"),
+            ),
+          const SizedBox(height: 16),
           TextField(
             controller: nameController,
             decoration: InputDecoration(
@@ -459,7 +468,8 @@ class _BusinessFormSheetState extends ConsumerState<_BusinessFormSheet> {
                     name: name,
                     type: _type,
                     currency: _currency,
-                    logoPath: _logo?.path ?? widget.business?.logoPath,
+                    logoPath: _logo?.path ?? _remoteLogo,
+                    clearLogoPath: _logo == null && _remoteLogo == null,
                   );
                   ref.read(businessProvider.notifier).updateBusiness(updated);
                 }

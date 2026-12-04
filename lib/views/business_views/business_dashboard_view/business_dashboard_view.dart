@@ -58,6 +58,8 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
       if (ref.read(dashboardUiProvider).activeFilter != period) {
         notifier.setFilter(period);
       }
+      // Days follow the business's time zone, the same on every phone.
+      notifier.setTimeZone(business.settings.utcOffsetMinutes);
 
       final canEditSettings = ref
           .read(businessAccessProvider(widget.businessId))
@@ -188,6 +190,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
                   sale.dateTime,
                   uiState.activeFilter,
                   uiState.selectedDate,
+                  offsetMinutes: uiState.utcOffsetMinutes,
                 ),
               )
               .toList();
@@ -207,7 +210,12 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
                     const SizedBox(height: 24),
                     WeeklyTrendChart(sales: searchedSales),
                     const SizedBox(height: 24),
-                    DateFilterControls(saleDays: saleDaysOf(allSales)),
+                    DateFilterControls(
+                      saleDays: saleDaysOf(
+                        allSales,
+                        offsetMinutes: uiState.utcOffsetMinutes,
+                      ),
+                    ),
                     const SizedBox(height: 32),
                     HeaderSection(
                       uiState: uiState,

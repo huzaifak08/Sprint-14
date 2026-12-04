@@ -92,7 +92,8 @@ exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
       businessId, docId: linkId, before, after, memberId: userId,
     });
 
-    const plan = teamEvents(before, after);
+    const actorId = event.authType === 'app_user' ? event.authId : null;
+    const plan = teamEvents(before, after, Date.now(), actorId);
     if (!plan.notify.length && !plan.inviteStatus && !plan.roster) return;
 
     const businessRef = db.collection('businesses').doc(businessId);
@@ -127,7 +128,9 @@ exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
     };
 
     for (const { kind, to, permission, expiresAt } of plan.notify) {
-      const recipient = to === 'member' ? userId : inviterId;
+      const recipient = to === 'member' ? userId
+        : to === 'owner' ? business.get('ownerId')
+        : inviterId;
       if (!recipient) continue;
       const isInvite = kind === 'team.invite';
       const { title, body } = notificationText(kind, { ...context, permission, expiresAt });

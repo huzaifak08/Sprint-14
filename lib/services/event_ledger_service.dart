@@ -52,35 +52,17 @@ class EventLedgerService {
         name: "EventLedgerService",
       );
 
-      final membershipSnapshot = await _participantRef
-          .where('userId', isEqualTo: userId)
-          .where('isActive', isEqualTo: true)
+      // Only a ledger's creator may read it (firestore.rules; other members
+      // are names on the roster), so ask for exactly those. Going through
+      // the user's participant links instead requested ledgers they can't
+      // read, or that were deleted, and each was refused.
+      final snapshot = await _ledgerRef
+          .where('creatorId', isEqualTo: userId)
           .get();
 
-      if (membershipSnapshot.docs.isEmpty) return [];
-
-      final List<String> targetEventIds = membershipSnapshot.docs
-          .map((doc) => doc.data()['eventId'] as String)
-          .toList();
-
-      // Fetched doc-by-doc rather than with `whereIn` on the document id:
-      // security rules can't check a document-id query, so it would be
-      // rejected. Ledgers the user can't read (or that are gone) are skipped.
-      final docs = await Future.wait(
-        targetEventIds.toSet().map((id) async {
-          try {
-            return await _ledgerRef.doc(id).get();
-          } on FirebaseException catch (e) {
-            if (e.code == 'permission-denied') return null;
-            rethrow;
-          }
-        }),
-      );
-
       return [
-        for (final doc in docs)
-          if (doc != null && doc.exists && doc.data() != null)
-            EventLedgerModel.fromMap(doc.data()!),
+        for (final doc in snapshot.docs)
+          EventLedgerModel.fromMap({...doc.data(), 'id': doc.id}),
       ];
     } catch (e) {
       dev.log(

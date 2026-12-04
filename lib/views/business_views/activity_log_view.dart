@@ -377,6 +377,7 @@ class _EntryTile extends ConsumerWidget {
       Colors.orange,
     ),
     'team.removed' => (Icons.person_remove_outlined, Colors.red),
+    'team.left' => (Icons.logout_rounded, Colors.blueGrey),
     'team.suspended' => (Icons.lock_outline_rounded, Colors.red),
     _ when type.startsWith('team.') => (Icons.group_outlined, Colors.indigo),
     _ => (Icons.settings_outlined, Colors.blueGrey),

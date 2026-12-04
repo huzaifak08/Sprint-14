@@ -93,17 +93,19 @@ function statusOf(doc) {
 /**
  * @param {object|null} before participant data before the write (null on create)
  * @param {object|null} after participant data after the write (null on delete)
+ * @param {number} now
+ * @param {string|null} actorId who made the change (from the trigger's auth)
  * @returns {{
- *   notify: Array<{kind: string, to: 'member'|'inviter'}>,
+ *   notify: Array<{kind: string, to: 'member'|'inviter'|'owner'}>,
  *   inviteStatus: null|'pending'|'accepted'|'declined'|'cancelled',
  *   roster: null|'add'|'remove'
  * }}
  *   notify: notifications to create. 'member' is the participant, 'inviter'
- *     whoever sent the (latest) invite.
+ *     whoever sent the (latest) invite, 'owner' the business owner.
  *   inviteStatus: new state for the member's invite notification.
  *   roster: change to the business's participantIds.
  */
-function teamEvents(before, after, now = Date.now()) {
+function teamEvents(before, after, now = Date.now(), actorId = null) {
   const was = statusOf(before);
   const status = statusOf(after);
   const out = { notify: [], inviteStatus: null, roster: null };
@@ -135,7 +137,11 @@ function teamEvents(before, after, now = Date.now()) {
   }
 
   if (was === 'active' && status === null) {
-    out.notify.push({ kind: 'team.removed', to: 'member' });
+    // The member left on their own: tell the owner instead.
+    const left = actorId != null && actorId === before.userId;
+    out.notify.push(left
+      ? { kind: 'team.memberLeft', to: 'owner' }
+      : { kind: 'team.removed', to: 'member' });
     out.roster = 'remove';
     return out;
   }
@@ -197,6 +203,11 @@ function notificationText(kind, c) {
       return {
         title: 'Invite declined',
         body: `${c.memberName || 'A user'} declined your invite to ${biz}.`,
+      };
+    case 'team.memberLeft':
+      return {
+        title: 'Member left',
+        body: `${c.memberName || 'A member'} left ${biz}.`,
       };
     case 'team.removed':
       return { title: `Removed from ${biz}`, body: `You no longer have access to ${biz}.` };

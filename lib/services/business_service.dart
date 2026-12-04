@@ -19,21 +19,44 @@ class BusinessService {
 
   /// Saves or Updates a Business profile in Firestore (Upsert)
   /// Used for both initial creation and editing (name change, etc.)
-  Future<bool> saveBusiness({required BusinessModel business}) async {
+  ///
+  /// With [keepCloudLogo] the logo is left as it is in the cloud (used when
+  /// a newly picked logo file is gone and couldn't be uploaded).
+  Future<bool> saveBusiness({
+    required BusinessModel business,
+    bool keepCloudLogo = false,
+  }) async {
     try {
       dev.log(
         "Syncing Business profile to cloud: ${business.name}",
         name: "BusinessService",
       );
 
-      await _businessRef
-          .doc(business.id)
-          .set(business.toMap(), SetOptions(merge: true));
+      final data = business.toMap();
+      if (keepCloudLogo) data.remove('logoPath');
+      await _businessRef.doc(business.id).set(data, SetOptions(merge: true));
 
       return true;
     } catch (err) {
+      // Refused by the rules: retrying won't help, the caller undoes it.
+      if (isPermissionDenied(err)) rethrow;
       dev.log("Cloud Business Sync Error: $err", name: "BusinessService");
       return false;
+    }
+  }
+
+  /// The cloud copy of one business, or null if it doesn't exist or the user
+  /// can no longer read it.
+  Future<BusinessModel?> getBusiness(String businessId) async {
+    try {
+      final snap = await _businessRef.doc(businessId).get();
+      final data = snap.data();
+      return data == null
+          ? null
+          : BusinessModel.fromMap({...data, 'id': snap.id});
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') return null;
+      rethrow;
     }
   }
 
@@ -166,6 +189,8 @@ class BusinessService {
   ///
   /// Safe to retry: each step deletes whatever is left, and the business
   /// document goes last so a half-finished delete is retried on next sync.
+  /// A business that isn't in the cloud (never uploaded, or already fully
+  /// deleted) counts as done. Throws when the rules refuse the delete.
   Future<bool> deleteBusinessData({required String businessId}) async {
     try {
       dev.log(
@@ -174,6 +199,9 @@ class BusinessService {
       );
 
       final businessDoc = _businessRef.doc(businessId);
+      // The business document is deleted last, so if it's missing nothing
+      // under it can be left either (the rules need it for every write).
+      if (!(await businessDoc.get()).exists) return true;
       // Mark it first so the server stops logging activity for the
       // deletions below (they would otherwise leave entries behind).
       await businessDoc.update({'deletedAt': FieldValue.serverTimestamp()});
@@ -197,6 +225,7 @@ class BusinessService {
 
       return true;
     } catch (err) {
+      if (isPermissionDenied(err)) rethrow;
       dev.log("Cloud Business Deletion Error: $err", name: "BusinessService");
       return false;
     }

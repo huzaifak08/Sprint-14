@@ -5,6 +5,7 @@ import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/participant_table.dart';
 import 'package:digital_munshi/models/participant_model.dart';
+import 'package:digital_munshi/permissions/business_role.dart';
 import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/permissions/permission_denied.dart';
 import 'package:digital_munshi/permissions/permission_grant.dart';
@@ -103,6 +104,14 @@ class ParticipantNotifier extends _$ParticipantNotifier {
   }) async {
     final me = ref.read(authControllerProvider).value?.uid;
     if (me == null) throw Exception("Please sign in again.");
+    final access = ref.read(businessAccessProvider(businessId));
+    ensureAllowed(
+      access.can(Permission.teamInvite) &&
+          access.assignableRoles.any(
+            (r) => r.id == BusinessRoles.normalizeId(role),
+          ),
+      'invite people as this role',
+    );
     await _participantService.inviteUser(
       businessId: businessId,
       ownerId: ownerId,
@@ -118,6 +127,15 @@ class ParticipantNotifier extends _$ParticipantNotifier {
     required String businessId,
     required String userId,
   }) async {
+    final member = _member(userId);
+    final access = ref.read(businessAccessProvider(businessId));
+    ensureAllowed(
+      member != null &&
+          !member.hasJoined &&
+          access.can(Permission.teamInvite) &&
+          access.rank > (member.businessRole?.rank ?? 0),
+      'withdraw this invite',
+    );
     await _participantService.removeParticipant(
       businessId: businessId,
       userId: userId,
@@ -174,6 +192,16 @@ class ParticipantNotifier extends _$ParticipantNotifier {
     );
     await _changeGrant(member, permission, null);
   }
+
+  /// Suspending, restoring, changing the role of or removing a member needs
+  /// team.manage and a higher rank than theirs.
+  void _ensureCanManage(String businessId, ParticipantModel member) =>
+      ensureAllowed(
+        ref
+            .read(businessAccessProvider(businessId))
+            .canManageMember(member.businessRole),
+        'manage this member',
+      );
 
   ParticipantModel? _member(String userId) =>
       (state.value ?? const []).where((p) => p.userId == userId).firstOrNull;
@@ -247,6 +275,7 @@ class ParticipantNotifier extends _$ParticipantNotifier {
     if (targetIndex == -1) return;
 
     final originalParticipant = currentList[targetIndex];
+    _ensureCanManage(businessId, originalParticipant);
     final modifiedParticipant = originalParticipant.copyWith(
       isActive: isActive,
       isSynced: false,
@@ -285,6 +314,14 @@ class ParticipantNotifier extends _$ParticipantNotifier {
     if (targetIndex == -1) return;
 
     final originalParticipant = currentList[targetIndex];
+    _ensureCanManage(businessId, originalParticipant);
+    ensureAllowed(
+      ref
+          .read(businessAccessProvider(businessId))
+          .assignableRoles
+          .any((r) => r.id == BusinessRoles.normalizeId(newRole)),
+      'give this role',
+    );
     final modifiedParticipant = originalParticipant.copyWith(
       role: newRole,
       isSynced: false,
@@ -322,6 +359,7 @@ class ParticipantNotifier extends _$ParticipantNotifier {
     if (targetIndex == -1) return;
 
     final targetParticipant = currentList[targetIndex];
+    _ensureCanManage(businessId, targetParticipant);
 
     // 1. Optimistic Delete from View
     final updatedList = [...currentList]..removeAt(targetIndex);

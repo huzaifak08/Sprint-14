@@ -6,6 +6,7 @@ import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
+import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
 import 'package:digital_munshi/views/business_views/expense_view/components/add_expense_sheet.dart';
 import 'package:digital_munshi/views/business_views/expense_view/components/expense_tile.dart';
 
@@ -18,7 +19,19 @@ class ExpenseView extends ConsumerStatefulWidget {
 }
 
 class _ExpenseViewState extends ConsumerState<ExpenseView> {
-  DateTime selectedDate = DateTime.now();
+  /// Day picked by the user; null shows the business's today.
+  DateTime? _pickedDate;
+
+  /// The business's time zone, so days match the dashboard on every phone.
+  /// (build watches the business, so this stays current.)
+  int? get _offset => ref
+      .read(singleBusinessProvider(widget.businessId))
+      .value
+      ?.settings
+      .utcOffsetMinutes;
+
+  DateTime get selectedDate =>
+      _pickedDate ?? inBusinessZone(DateTime.now(), _offset);
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +61,7 @@ class _ExpenseViewState extends ConsumerState<ExpenseView> {
               );
               // 🔥 FIX: Ensure the widget is still attached to the tree
               if (picked != null && mounted) {
-                setState(() => selectedDate = picked);
+                setState(() => _pickedDate = picked);
               }
             },
           ),
@@ -59,10 +72,12 @@ class _ExpenseViewState extends ConsumerState<ExpenseView> {
         data: (expenses) {
           final dailyExpenses = expenses
               .where(
-                (e) =>
-                    e.dateTime.year == selectedDate.year &&
-                    e.dateTime.month == selectedDate.month &&
-                    e.dateTime.day == selectedDate.day,
+                (e) => matchesPeriod(
+                  e.dateTime,
+                  DashboardFilterType.daily,
+                  selectedDate,
+                  offsetMinutes: _offset,
+                ),
               )
               .toList();
 

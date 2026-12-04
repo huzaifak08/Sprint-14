@@ -17,6 +17,34 @@ service firebase.storage {
         && (request.resource == null || isImageUnder5MB());
     }
 
+    function businessPath(bid) {
+      return /databases/(default)/documents/businesses/$(bid);
+    }
+
+    function memberPath(bid) {
+      return /databases/(default)/documents/participants/$(bid + '_' + request.auth.uid);
+    }
+
+    // Who may change the logo: the owner, or an accepted, unsuspended member
+    // with business.edit (managers by role, others by an unexpired extra
+    // permission). Mirrors can(bid, 'business.edit') in firestore.rules.
+    function canEditBusiness(bid) {
+      let business = firestore.get(businessPath(bid)).data;
+      return business.ownerId == request.auth.uid
+        || (firestore.exists(memberPath(bid))
+            && memberCanEdit(firestore.get(memberPath(bid)).data));
+    }
+
+    function memberCanEdit(m) {
+      let grants = m.get('grants', {});
+      return m.isActive == true
+        && m.get('status', 'active') == 'active'
+        && (m.role in ['manager', 'admin']
+            || (grants.keys().hasAny(['business.edit'])
+                && (grants['business.edit'].get('expiresAt', null) == null
+                    || grants['business.edit'].expiresAt > request.time)));
+    }
+
     // Business logos: businesses/{bid}/logo.jpg
     // The app uploads the logo before the business doc reaches Firestore,
     // so a not-yet-existing business (random UUID id) is allowed too.
@@ -24,10 +52,7 @@ service firebase.storage {
       allow read: if request.auth != null;
       allow write: if request.auth != null
         && (request.resource == null || isImageUnder5MB())
-        && (
-          !firestore.exists(/databases/(default)/documents/businesses/$(bid))
-          || firestore.get(/databases/(default)/documents/businesses/$(bid)).data.ownerId == request.auth.uid
-        );
+        && (!firestore.exists(businessPath(bid)) || canEditBusiness(bid));
     }
 
     // Everything else is denied by default.

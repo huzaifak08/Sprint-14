@@ -62,6 +62,10 @@ test('team: invite lifecycle, roles, suspension and permissions', () => {
   assert.deepStrictEqual(run(invited, active), ['team|team.joined|joined as Salesman']);
   assert.deepStrictEqual(run(invited, null), ["team|team.inviteWithdrawn|withdrew Sara's invite"]);
   assert.deepStrictEqual(run(active, null), ['team|team.removed|removed Sara from the team']);
+  assert.deepStrictEqual(
+    summaries(activityEntries('participant', active, null, 'b_u', { ...ctx, actorId: 'u' })),
+    ['team|team.left|left the team'],
+  );
   assert.deepStrictEqual(run(active, { ...active, role: 'manager', isActive: false }), [
     "team|team.roleChanged|changed Sara's role to Manager",
     'team|team.suspended|suspended Sara',

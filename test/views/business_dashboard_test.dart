@@ -146,4 +146,50 @@ void main() {
       expect(points.map((p) => p.revenue), [5, 0, 7]);
     });
   });
+
+  group('business time zone', () {
+    // 20:00 UTC on 4 Dec is already 5 Dec in Pakistan (UTC+5).
+    final lateEvening = DateTime.utc(2026, 12, 4, 20);
+    const pkt = 300;
+
+    test('inBusinessZone gives the business wall-clock time', () {
+      final t = inBusinessZone(lateEvening, pkt);
+      expect([t.year, t.month, t.day, t.hour], [2026, 12, 5, 1]);
+    });
+
+    test('a sale counts on the business day, whatever the phone zone', () {
+      expect(
+        matchesPeriod(
+          lateEvening,
+          DashboardFilterType.daily,
+          DateTime(2026, 12, 5),
+          offsetMinutes: pkt,
+        ),
+        isTrue,
+      );
+      expect(
+        matchesPeriod(
+          lateEvening,
+          DashboardFilterType.daily,
+          DateTime(2026, 12, 4),
+          offsetMinutes: pkt,
+        ),
+        isFalse,
+      );
+    });
+
+    test('sale days and the trend use the business day', () {
+      final s = sale(lateEvening, 10);
+      expect(saleDaysOf([s], offsetMinutes: pkt), {DateTime(2026, 12, 5)});
+      final points = revenueTrend(
+        [s],
+        DashboardFilterType.daily,
+        DateTime(2026, 12, 5),
+        now: DateTime.utc(2026, 12, 5, 12),
+        offsetMinutes: pkt,
+      );
+      expect(points.last.start, DateTime(2026, 12, 5));
+      expect(points.last.revenue, 10);
+    });
+  });
 }

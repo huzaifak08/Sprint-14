@@ -48,6 +48,11 @@ class NotificationKind {
       Icons.person_remove_outlined,
       Colors.redAccent,
     ),
+    NotificationKind(
+      'team.memberLeft',
+      Icons.logout_rounded,
+      Colors.blueGrey,
+    ),
   ];
 
   static const fallback = NotificationKind(

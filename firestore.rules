@@ -191,8 +191,16 @@ service cloud.firestore {
     match /businesses/{bid} {
       // ownerId is checked on the doc itself so `where('ownerId', ==, uid)`
       // queries pass; staff fetch their businesses by single-doc gets.
-      allow read: if signedIn()
+      allow list: if signedIn()
         && (resource.data.ownerId == uid() || isActiveStaff(bid));
+
+      // A missing business may be looked up (ids are random UUIDs, so this
+      // reveals nothing): deleting a business that never reached the cloud
+      // checks first instead of failing on it forever.
+      allow get: if signedIn()
+        && (resource == null
+            || resource.data.ownerId == uid()
+            || isActiveStaff(bid));
 
       allow create: if signedIn() && request.resource.data.ownerId == uid();
 
@@ -280,8 +288,17 @@ service cloud.firestore {
     // a role ranked below themselves.
     match /participants/{linkId} {
       // A member reads their own link; members read the roster.
-      allow read: if signedIn() && (
+      allow list: if signedIn() && (
         resource.data.userId == uid() || isMember(resource.data.businessId)
+      );
+
+      // A missing link (the invite transaction checks first) is readable only
+      // by people who may invite to that business, so outsiders can't probe
+      // who belongs where. Business ids (UUIDs) and user ids contain no '_'.
+      allow get: if signedIn() && (
+        resource == null
+          ? can(linkId.split('_')[0], 'team.invite')
+          : (resource.data.userId == uid() || isMember(resource.data.businessId))
       );
 
       // Joining takes consent: a link starts as a pending invite and only
@@ -307,11 +324,15 @@ service cloud.firestore {
 
       // Removing a member needs team.manage; withdrawing a pending or
       // declined invite only team.invite. Either way, ranked below me.
-      allow delete: if signedIn()
-        && myRank(resource.data.businessId) > roleRank(resource.data.role)
-        && (can(resource.data.businessId, 'team.manage')
-            || (resource.data.get('status', 'active') != 'active'
-                && can(resource.data.businessId, 'team.invite')));
+      // A member who joined may also leave on their own.
+      allow delete: if signedIn() && (
+        (resource.data.userId == uid()
+          && resource.data.get('status', 'active') == 'active')
+        || (myRank(resource.data.businessId) > roleRank(resource.data.role)
+          && (can(resource.data.businessId, 'team.manage')
+              || (resource.data.get('status', 'active') != 'active'
+                  && can(resource.data.businessId, 'team.invite'))))
+      );
 
       function isValidInvite(linkId) {
         let d = request.resource.data;

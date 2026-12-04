@@ -19,6 +19,11 @@ const {
   Timestamp,
   FieldPath,
   deleteField,
+  runTransaction,
+  collection,
+  query,
+  where,
+  getDocs,
 } = require('firebase/firestore');
 
 const BID = 'shop';
@@ -171,6 +176,27 @@ test('invites: only into roles ranked below me', async () => {
   await assertFails(invite('owner', 'new5', 'owner'));
 });
 
+test('inviting a new person: the app reads the missing link first, in a transaction', async () => {
+  // The app's invite runs in a transaction that first gets the (not yet
+  // existing) link to check for a pending invite or existing member.
+  const inviteInTx = (actor, uid) => {
+    const db = as(actor);
+    const ref = doc(db, 'participants', `${BID}_${uid}`);
+    return runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists()) throw new Error('already there');
+      tx.set(ref, inviteDoc(actor, uid, 'salesman'));
+    });
+  };
+  await assertSucceeds(inviteInTx('manager', 'fresh1'));
+  await assertSucceeds(inviteInTx('owner', 'fresh2'));
+  // Without team.invite (or outside the business) the missing link can't
+  // even be read, so membership can't be probed.
+  await assertFails(getDoc(doc(as('sam'), 'participants', `${BID}_fresh3`)));
+  await assertFails(getDoc(doc(as('stranger'), 'participants', `${BID}_fresh3`)));
+  await assertFails(getDoc(doc(as('stranger'), 'participants', `${BID}_sam`)));
+});
+
 test('invites start pending, from me, never the owner or myself', async () => {
   await assertFails(invite('manager', 'x1', 'salesman', { status: 'active' }));
   await assertFails(invite('manager', 'x2', 'salesman', { invitedBy: 'owner' }));
@@ -275,6 +301,20 @@ test('business doc: settings need settings.edit, roster is server-only', async (
   await assertFails(updateDoc(ref('sam'), { name: 'Mine' }));
 });
 
+test('business edits as the app uploads them pass even after the roster changed', async () => {
+  // The server added someone since this device last fetched the business.
+  await env.withSecurityRulesDisabled((ctx) =>
+    updateDoc(doc(ctx.firestore(), 'businesses', BID), { participantIds: ['sam'] }));
+  const edit = (uid, extra = {}) => setDoc(doc(as(uid), 'businesses', BID), {
+    ownerId: 'owner', name: 'Shop 2', settings: { utcOffsetMinutes: 0 }, ...extra,
+  }, { merge: true });
+  // A stale cached roster gets the whole edit refused...
+  await assertFails(edit('owner', { participantIds: [] }));
+  // ...so the app leaves it out (BusinessModel.toMap).
+  await assertSucceeds(edit('owner'));
+  await assertSucceeds(edit('manager'));
+});
+
 // ---------------------------------------------------------------- activity
 test('activity log: managers read, salesmen do not, nobody writes', async () => {
   const a = (uid, id = 'a1') => doc(as(uid), `businesses/${BID}/activity/${id}`);
@@ -291,4 +331,29 @@ test('only the owner can mark the business as being deleted', async () => {
   const ref = (uid) => doc(as(uid), 'businesses', BID);
   await assertFails(updateDoc(ref('manager'), { deletedAt: serverTimestamp() }));
   await assertSucceeds(updateDoc(ref('owner'), { deletedAt: serverTimestamp() }));
+});
+
+test('event ledgers: the app lists its own by creatorId; others cannot', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'event_ledgers', 'L1'), { creatorId: 'sam', title: 'Trip' });
+  });
+  const mine = (uid, creator) =>
+    getDocs(query(collection(as(uid), 'event_ledgers'), where('creatorId', '==', creator)));
+  await assertSucceeds(mine('sam', 'sam'));
+  await assertFails(mine('sara', 'sam'));
+  await assertFails(getDocs(collection(as('sam'), 'event_ledgers')));
+});
+
+test('a business that never reached the cloud can be looked up (to delete it cleanly)', async () => {
+  await assertSucceeds(getDoc(doc(as('owner'), 'businesses', 'never-uploaded')));
+  await assertFails(getDoc(doc(as('stranger'), 'businesses', BID)));
+});
+
+test('members can leave on their own; invitees and others cannot use that', async () => {
+  await assertSucceeds(deleteDoc(doc(as('sam'), 'participants', `${BID}_sam`)));
+  await assertSucceeds(deleteDoc(doc(as('manager'), 'participants', `${BID}_manager`)));
+  // A pending invitee declines instead of deleting.
+  await assertFails(deleteDoc(doc(as('pend'), 'participants', `${BID}_pend`)));
+  // Leaving is only for yourself.
+  await assertFails(deleteDoc(doc(as('sara'), 'participants', `${BID}_temp`)));
 });

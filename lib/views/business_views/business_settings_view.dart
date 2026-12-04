@@ -105,6 +105,11 @@ class BusinessSettingsView extends ConsumerWidget {
               const _SectionLabel("DANGER ZONE"),
               _DangerZone(business: business),
             ],
+            if (access.isMember && !access.isOwner) ...[
+              const SizedBox(height: 24),
+              const _SectionLabel("LEAVE"),
+              _LeaveBusiness(business: business),
+            ],
           ],
         ),
       ),
@@ -743,5 +748,70 @@ class _DangerZone extends ConsumerWidget {
     Navigator.of(context).popUntil((route) => route.isFirst);
     await notifier.deleteBusiness(business.id);
     AppToast.success("${business.name} deleted");
+  }
+}
+
+// =========================================================================
+// LEAVE (team members, not the owner)
+// =========================================================================
+
+class _LeaveBusiness extends ConsumerWidget {
+  final BusinessModel business;
+  const _LeaveBusiness({required this.business});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _Card(
+      child: ListTile(
+        leading: const Icon(Icons.logout_rounded, color: Colors.red),
+        title: const Text(
+          "Leave business",
+          style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+        ),
+        subtitle: const Text(
+          "You'll lose access until someone invites you again.",
+          style: TextStyle(fontSize: 12),
+        ),
+        onTap: () => _confirm(context, ref),
+      ),
+    );
+  }
+
+  Future<void> _confirm(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text("Leave ${business.name}?"),
+        content: const Text(
+          "You'll no longer see its sales, products or expenses. "
+          "The owner will be told you left.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("CANCEL"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("LEAVE", style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+
+    // Grab what we need first: this widget is gone once we navigate away.
+    final notifier = ref.read(businessProvider.notifier);
+    final navigator = Navigator.of(context);
+    try {
+      // Leave first: if it fails (e.g. offline) the user stays where they are.
+      await notifier.leaveBusiness(business.id);
+    } catch (e) {
+      AppToast.error(e.toString().replaceFirst('Exception: ', ''));
+      return;
+    }
+    navigator.popUntil((route) => route.isFirst);
+    AppToast.success("You left ${business.name}");
   }
 }
