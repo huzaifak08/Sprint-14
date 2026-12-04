@@ -10,7 +10,8 @@
     "test": "node --test test/ledger.test.js test/teamEvents.test.js test/activity.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-munshi \"node --test test/rules.test.js\"",
     "migrate:costs": "node scripts/migrate-costs.js",
-    "deploy": "firebase deploy --only functions"
+    "deploy": "firebase deploy --only functions",
+    "test:storage-rules": "firebase emulators:exec --only firestore,storage --project demo-munshi \"node --test test/storage.rules.test.js\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",

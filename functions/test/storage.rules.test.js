@@ -1,0 +1,108 @@
+// Cloud Storage rules tests. Run from functions/: npm run test:storage-rules
+// (starts the Firestore and Storage emulators for a demo project; needs
+// Java). The logo rules read Firestore, so both emulators run together.
+const test = require('node:test');
+const { after, before, beforeEach } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} = require('@firebase/rules-unit-testing');
+const { doc, setDoc, Timestamp } = require('firebase/firestore');
+const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
+
+const BID = 'shop';
+let env;
+
+const rules = (file) => fs.readFileSync(path.join(__dirname, '..', '..', file), 'utf8');
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-munshi',
+    firestore: { rules: rules('firestore.rules') },
+    storage: { rules: rules('storage.rules') },
+  });
+});
+
+after(async () => env && env.cleanup());
+
+const inAnHour = () => Timestamp.fromMillis(Date.now() + 3600e3);
+const anHourAgo = () => Timestamp.fromMillis(Date.now() - 3600e3);
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.clearStorage();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const member = (uid, role, extra = {}) =>
+      setDoc(doc(db, 'participants', `${BID}_${uid}`), {
+        businessId: BID, userId: uid, role, isActive: true, ...extra,
+      });
+    await setDoc(doc(db, 'businesses', BID), { ownerId: 'owner', name: 'Shop' });
+    await member('manager', 'manager');
+    await member('admin', 'admin'); // old name for manager
+    await member('sam', 'salesman');
+    await member('gone', 'manager', { isActive: false });
+    await member('pend', 'manager', { status: 'invited' });
+    await member('helper', 'salesman', {
+      grants: { 'business.edit': { grantedBy: 'owner', grantedAt: anHourAgo(), expiresAt: inAnHour() } },
+    });
+    await member('lapsed', 'salesman', {
+      grants: { 'business.edit': { grantedBy: 'owner', grantedAt: anHourAgo(), expiresAt: anHourAgo() } },
+    });
+    await member('forever', 'salesman', {
+      grants: { 'business.edit': { grantedBy: 'owner', grantedAt: anHourAgo(), expiresAt: null } },
+    });
+    await uploadBytes(ref(ctx.storage(), `businesses/${BID}/logo.jpg`), new Uint8Array([1]), {
+      contentType: 'image/jpeg',
+    });
+  });
+});
+
+const storageAs = (uid) => env.authenticatedContext(uid).storage();
+const image = new Uint8Array([1, 2, 3]);
+const uploadLogo = (uid, bid = BID, contentType = 'image/jpeg', bytes = image) =>
+  uploadBytes(ref(storageAs(uid), `businesses/${bid}/logo.jpg`), bytes, { contentType });
+
+test('owner and managers can change the logo; salesmen cannot', async () => {
+  await assertSucceeds(uploadLogo('owner'));
+  await assertSucceeds(uploadLogo('manager'));
+  await assertSucceeds(uploadLogo('admin'));
+  await assertFails(uploadLogo('sam'));
+  await assertFails(uploadLogo('stranger'));
+});
+
+test('suspended members and pending invitees cannot change the logo', async () => {
+  await assertFails(uploadLogo('gone'));
+  await assertFails(uploadLogo('pend'));
+});
+
+test('an unexpired business.edit extra permission allows it; an expired one not', async () => {
+  await assertSucceeds(uploadLogo('helper'));
+  await assertSucceeds(uploadLogo('forever'));
+  await assertFails(uploadLogo('lapsed'));
+});
+
+test('deleting the logo follows the same rule', async () => {
+  await assertFails(deleteObject(ref(storageAs('sam'), `businesses/${BID}/logo.jpg`)));
+  await assertSucceeds(deleteObject(ref(storageAs('manager'), `businesses/${BID}/logo.jpg`)));
+});
+
+test('a business not in Firestore yet accepts its first logo', async () => {
+  // The app uploads the logo before the new business document.
+  await assertSucceeds(uploadLogo('owner', 'brand-new'));
+});
+
+test('only images under 5 MB', async () => {
+  await assertFails(uploadLogo('owner', BID, 'text/plain'));
+  await assertFails(uploadLogo('owner', BID, 'image/jpeg', new Uint8Array(5 * 1024 * 1024)));
+});
+
+test('any signed-in user can read logos; signed-out users cannot', async () => {
+  await assertSucceeds(getBytes(ref(storageAs('stranger'), `businesses/${BID}/logo.jpg`)));
+  await assertFails(
+    getBytes(ref(env.unauthenticatedContext().storage(), `businesses/${BID}/logo.jpg`)),
+  );
+});
