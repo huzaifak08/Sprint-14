@@ -30,6 +30,10 @@ class SaleItem {
   /// ('Matching' products are unlimited and are not counted).
   final bool tracksStock;
 
+  /// What the customer paid for this line. The sale's bill is the sum of
+  /// its lines, so revenue per product is exact.
+  final double lineTotal;
+
   const SaleItem({
     required this.productId,
     required this.title,
@@ -39,6 +43,7 @@ class SaleItem {
     required this.unitCost,
     required this.unitMsrp,
     required this.tracksStock,
+    required this.lineTotal,
   });
 
   bool get isLinear => isLinearUnit(unitType);
@@ -49,16 +54,32 @@ class SaleItem {
   double get totalCost => unitCost * effectiveQuantity;
   double get totalMsrp => unitMsrp * effectiveQuantity;
 
-  SaleItem copyWith({double? quantity, double? measurement}) {
+  /// Gross profit of this line (meaningful only when the cost is known).
+  double get lineProfit => lineTotal - totalCost;
+
+  /// Price per piece / per metre actually charged.
+  double get unitPrice =>
+      effectiveQuantity == 0 ? 0 : lineTotal / effectiveQuantity;
+
+  /// How much below the list price this line was sold (negative = above).
+  double get discount => totalMsrp - lineTotal;
+
+  SaleItem copyWith({
+    double? quantity,
+    double? measurement,
+    double? unitCost,
+    double? lineTotal,
+  }) {
     return SaleItem(
       productId: productId,
       title: title,
       unitType: unitType,
       quantity: quantity ?? this.quantity,
       measurement: measurement ?? this.measurement,
-      unitCost: unitCost,
+      unitCost: unitCost ?? this.unitCost,
       unitMsrp: unitMsrp,
       tracksStock: tracksStock,
+      lineTotal: lineTotal ?? this.lineTotal,
     );
   }
 
@@ -71,6 +92,7 @@ class SaleItem {
     'unitCost': unitCost,
     'unitMsrp': unitMsrp,
     'tracksStock': tracksStock,
+    'lineTotal': lineTotal,
   };
 
   /// For Firestore: everything except the cost, which only the server
@@ -78,18 +100,14 @@ class SaleItem {
   Map<String, dynamic> toCloudMap() => toMap()..remove('unitCost');
 
   /// This line with its cost filled in from the private financials.
-  SaleItem withUnitCost(double cost) => SaleItem(
-    productId: productId,
-    title: title,
-    unitType: unitType,
-    quantity: quantity,
-    measurement: measurement,
-    unitCost: cost,
-    unitMsrp: unitMsrp,
-    tracksStock: tracksStock,
-  );
+  SaleItem withUnitCost(double cost) => copyWith(unitCost: cost);
 
-  factory SaleItem.fromMap(Map<String, dynamic> map) {
+  /// Reads one line. [fallbackLineTotal] is used for lines recorded before
+  /// line totals existed (see [parseItems]).
+  factory SaleItem.fromMap(
+    Map<String, dynamic> map, {
+    double fallbackLineTotal = 0,
+  }) {
     return SaleItem(
       productId: map['productId']?.toString() ?? '',
       title: map['title']?.toString() ?? '',
@@ -99,7 +117,39 @@ class SaleItem {
       unitCost: (map['unitCost'] as num?)?.toDouble() ?? 0.0,
       unitMsrp: (map['unitMsrp'] as num?)?.toDouble() ?? 0.0,
       tracksStock: map['tracksStock'] == true,
+      lineTotal: (map['lineTotal'] as num?)?.toDouble() ?? fallbackLineTotal,
     );
+  }
+
+  /// Reads a sale's lines. Lines saved before line totals existed get one:
+  /// a single line is the whole [bill]; several lines share the bill by
+  /// list value (equally when there is no list value). Mirrors
+  /// `lineTotals` in functions/src/ledger.js.
+  static List<SaleItem> parseItems(Iterable<Map> raw, double bill) {
+    final maps = [for (final m in raw) Map<String, dynamic>.from(m)];
+    final lines = [for (final m in maps) SaleItem.fromMap(m)];
+    final missing = [
+      for (var i = 0; i < maps.length; i++)
+        if (maps[i]['lineTotal'] is! num) i,
+    ];
+    if (missing.isEmpty) return lines;
+
+    var known = 0.0;
+    for (var i = 0; i < lines.length; i++) {
+      if (!missing.contains(i)) known += lines[i].lineTotal;
+    }
+    final remaining = bill - known;
+    final listValue = missing.fold<double>(
+      0,
+      (total, i) => total + lines[i].totalMsrp,
+    );
+    for (final i in missing) {
+      final share = listValue > 0
+          ? lines[i].totalMsrp / listValue
+          : 1 / missing.length;
+      lines[i] = lines[i].copyWith(lineTotal: remaining * share);
+    }
+    return lines;
   }
 }
 
@@ -181,6 +231,33 @@ class SaleModel {
           (effects[item.productId] ?? 0) + item.effectiveQuantity;
     }
     return effects;
+  }
+
+  /// Lines to use for per-product figures. Sales recorded before lines
+  /// existed only kept totals: their products share the bill and cost
+  /// equally, one line of [quantity] for a single product, 1 each otherwise.
+  List<SaleItem> get summaryLines {
+    if (items.isNotEmpty || productIds.isEmpty) return items;
+    final n = productIds.length;
+    final cost = (soldAtPrice - profit) / n;
+    return [
+      for (var i = 0; i < n; i++)
+        () {
+          final qty = n == 1 ? quantity : 1.0;
+          return SaleItem(
+            productId: productIds[i],
+            title: i < productTitles.length ? productTitles[i] : '',
+            unitType: 'Piece',
+            quantity: qty,
+            measurement: 1,
+            unitCost: qty == 0 ? 0 : cost / qty,
+            // List price unknown: counts as sold at list (no discount).
+            unitMsrp: qty == 0 ? 0 : soldAtPrice / n / qty,
+            tracksStock: false,
+            lineTotal: soldAtPrice / n,
+          );
+        }(),
+    ];
   }
 
   /// Short quantity text for lists, e.g. "3 pcs", "2 × 2.5 Meter", "3 items".
@@ -277,10 +354,10 @@ class SaleModel {
       measurement: (map['measurement'] as num?)?.toDouble() ?? 1.0,
       dateTime: (map['dateTime'] as Timestamp).toDate(),
       items: map['items'] is List
-          ? (map['items'] as List)
-                .whereType<Map>()
-                .map((m) => SaleItem.fromMap(Map<String, dynamic>.from(m)))
-                .toList()
+          ? SaleItem.parseItems(
+              (map['items'] as List).whereType<Map>(),
+              (map['soldAtPrice'] as num?)?.toDouble() ?? 0.0,
+            )
           : const [],
       recordedById: map['recordedById']?.toString() ?? '',
       recordedAt: map['recordedAt'] is Timestamp
@@ -352,7 +429,10 @@ class SaleModel {
       quantity: (json['quantity'] as num?)?.toDouble() ?? 1.0,
       measurement: (json['measurement'] as num?)?.toDouble() ?? 1.0,
       dateTime: DateTime.parse(json['dateTime']),
-      items: _parseItems(json['items']),
+      items: _parseItems(
+        json['items'],
+        (json['soldAtPrice'] as num?)?.toDouble() ?? 0.0,
+      ),
       recordedById: json['recordedById']?.toString() ?? '',
       recordedAt: json['recordedAt'] != null
           ? DateTime.tryParse(json['recordedAt'].toString())
@@ -386,13 +466,13 @@ class SaleModel {
     return str.split(',');
   }
 
-  static List<SaleItem> _parseItems(dynamic value) {
+  static List<SaleItem> _parseItems(dynamic value, double bill) {
     if (value == null || value.toString().isEmpty) return const [];
     try {
-      return (jsonDecode(value.toString()) as List)
-          .whereType<Map>()
-          .map((m) => SaleItem.fromMap(Map<String, dynamic>.from(m)))
-          .toList();
+      return SaleItem.parseItems(
+        (jsonDecode(value.toString()) as List).whereType<Map>(),
+        bill,
+      );
     } catch (_) {
       return const [];
     }

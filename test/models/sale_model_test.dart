@@ -9,6 +9,7 @@ SaleItem item(
   double cost = 100,
   double msrp = 150,
   bool tracks = true,
+  double? total,
 }) => SaleItem(
   productId: id,
   title: 'Item $id',
@@ -18,6 +19,7 @@ SaleItem item(
   unitCost: cost,
   unitMsrp: msrp,
   tracksStock: tracks,
+  lineTotal: total ?? msrp * (unit == 'Piece' ? qty : qty * measurement),
 );
 
 SaleModel sale({
@@ -103,6 +105,68 @@ void main() {
       expect(restored.productTitles, ['One', 'Two']);
       expect(restored.items, isEmpty);
       expect(restored.stockTracked, isFalse);
+    });
+  });
+
+  group('line totals', () {
+    test('line figures: profit, price per unit, discount', () {
+      final cloth = item('a', unit: 'Meter', measurement: 2.5, total: 300);
+      expect(cloth.lineProfit, 50); // 300 - 2.5 m × 100
+      expect(cloth.unitPrice, 120);
+      expect(cloth.discount, 75); // list 375
+    });
+
+    test('survive the cloud and SQLite round trips', () {
+      final s = sale(items: [item('a', total: 120), item('b', total: 0)]);
+      final row = SaleModel.fromJsonDb(s.toJsonDb());
+      expect(row.items.map((i) => i.lineTotal), [120, 0]);
+      final cloud = s.items.first.toCloudMap();
+      expect(cloud['lineTotal'], 120);
+      expect(cloud.containsKey('unitCost'), isFalse);
+    });
+
+    test('older lines: one line is the bill, several share by list value', () {
+      final one = SaleItem.parseItems([
+        {'productId': 'a', 'quantity': 1, 'unitMsrp': 150},
+      ], 500);
+      expect(one.single.lineTotal, 500);
+
+      final shared = SaleItem.parseItems([
+        {'productId': 'a', 'quantity': 2, 'unitMsrp': 300},
+        {'productId': 'b', 'quantity': 1, 'unitMsrp': 200},
+      ], 1000);
+      expect(shared.map((i) => i.lineTotal), [750, 250]);
+
+      final equal = SaleItem.parseItems([
+        {'productId': 'a'},
+        {'productId': 'b'},
+      ], 100);
+      expect(equal.map((i) => i.lineTotal), [50, 50]);
+
+      // Lines that have a total keep it; the rest share what's left.
+      final mixed = SaleItem.parseItems([
+        {'productId': 'a', 'lineTotal': 400},
+        {'productId': 'b', 'quantity': 1, 'unitMsrp': 10},
+      ], 1000);
+      expect(mixed.map((i) => i.lineTotal), [400, 600]);
+    });
+
+    test('summaryLines rebuilds lines for sales recorded before items', () {
+      final single = sale().copyWith(
+        productIds: ['p'],
+        productTitles: ['Suit'],
+        quantity: 3,
+      );
+      final line = single.summaryLines.single;
+      expect(line.productId, 'p');
+      expect(line.quantity, 3);
+      expect(line.lineTotal, 500);
+      expect(line.lineProfit, closeTo(100, 1e-9));
+      expect(line.discount, closeTo(0, 1e-9));
+
+      final pair = sale().copyWith(productIds: ['p', 'q']);
+      expect(pair.summaryLines.map((l) => l.lineTotal), [250, 250]);
+      expect(pair.summaryLines.map((l) => l.quantity), [1, 1]);
     });
   });
 

@@ -3,10 +3,13 @@ const {
   stockEffects,
   stockDelta,
   appliedStock,
+  lineTotals,
   computeFinancials,
   hasCostFields,
   stripItemCosts,
 } = require('./ledger');
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 /**
  * Brings product stock and the sale's private financials in line with the
@@ -73,20 +76,25 @@ async function reconcileSale(db, businessId, saleId) {
       fin && typeof fin.profit === 'number' ? fin.profit : undefined,
     );
     tx.set(finRef, {
-      revenue: typeof sale.soldAtPrice === 'number' ? sale.soldAtPrice : 0,
+      revenue: money.revenue,
       profit: money.profit,
       totalCost: money.totalCost,
       itemCosts: money.itemCosts,
+      itemProfits: money.itemProfits,
       appliedStock: desired,
       updatedAt: FieldValue.serverTimestamp(),
     });
 
+    const saleFix = {};
     if (hasCostFields(sale)) {
-      tx.update(saleRef, {
-        profit: FieldValue.delete(),
-        items: stripItemCosts(sale.items),
-      });
+      saleFix.profit = FieldValue.delete();
+      saleFix.items = stripItemCosts(sale.items);
     }
+    // The lines are the bill: correct a total that doesn't add up.
+    if (lineTotals(sale).explicit && Math.abs(num(sale.soldAtPrice) - money.revenue) > 0.005) {
+      saleFix.soldAtPrice = money.revenue;
+    }
+    if (Object.keys(saleFix).length) tx.update(saleRef, saleFix);
 
     return { deleted: false, delta, profit: money.profit };
   });

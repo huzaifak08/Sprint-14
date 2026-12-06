@@ -63,6 +63,33 @@ function appliedStock(sale, financials) {
 }
 
 /**
+ * What each line of a sale was sold for, in item order.
+ *
+ * `explicit` is true when every line carries its own `lineTotal` (sales
+ * recorded since line prices exist); their sum is then the true bill.
+ * Older lines get one, like SaleItem.parseItems in the app: a single line
+ * is the whole bill, several share what's left by list value (equally
+ * when there is none).
+ */
+function lineTotals(sale) {
+  const items = sale && Array.isArray(sale.items) ? sale.items : [];
+  const bill = num(sale && sale.soldAtPrice);
+  const totals = items.map((i) => (i && typeof i.lineTotal === 'number' ? i.lineTotal : null));
+  const missing = totals.map((t, idx) => (t === null ? idx : -1)).filter((idx) => idx >= 0);
+  if (missing.length === 0) return { totals, explicit: items.length > 0 };
+
+  const known = totals.reduce((s, t) => s + (t === null ? 0 : t), 0);
+  const remaining = bill - known;
+  const listValue = (i) => num(i && i.unitMsrp) * effectiveQuantity(i || {});
+  const listSum = missing.reduce((s, idx) => s + listValue(items[idx]), 0);
+  for (const idx of missing) {
+    const share = listSum > 0 ? listValue(items[idx]) / listSum : 1 / missing.length;
+    totals[idx] = remaining * share;
+  }
+  return { totals, explicit: false };
+}
+
+/**
  * Cost and profit for a sale.
  *
  * Unit costs are a snapshot: a product line keeps the cost recorded the
@@ -76,19 +103,24 @@ function appliedStock(sale, financials) {
  */
 function computeFinancials(sale, previousCosts = {}, currentCosts = {}, previousProfit) {
   const items = Array.isArray(sale.items) ? sale.items : [];
-  const revenue = num(sale.soldAtPrice);
 
   // Sales recorded before item lines existed only stored a total profit.
   if (items.length === 0) {
+    const revenue = num(sale.soldAtPrice);
     const profit = num(previousProfit, num(sale.profit));
-    return { itemCosts: {}, totalCost: revenue - profit, profit };
+    return { revenue, itemCosts: {}, itemProfits: {}, totalCost: revenue - profit, profit };
   }
 
+  const { totals, explicit } = lineTotals(sale);
+  // With a price on every line, the lines are the bill.
+  const revenue = explicit ? totals.reduce((s, t) => s + t, 0) : num(sale.soldAtPrice);
+
   const itemCosts = {};
+  const itemProfits = {};
   let totalCost = 0;
-  for (const item of items) {
+  items.forEach((item, idx) => {
     const id = item.productId;
-    if (!id) continue;
+    if (!id) return;
     if (!(id in itemCosts)) {
       // Recorded snapshot first, then a cost still carried on the line by
       // an older app version, then today's cost price.
@@ -96,9 +128,11 @@ function computeFinancials(sale, previousCosts = {}, currentCosts = {}, previous
       else if (typeof item.unitCost === 'number') itemCosts[id] = item.unitCost;
       else itemCosts[id] = num(currentCosts[id]);
     }
-    totalCost += itemCosts[id] * effectiveQuantity(item);
-  }
-  return { itemCosts, totalCost, profit: revenue - totalCost };
+    const lineCost = itemCosts[id] * effectiveQuantity(item);
+    totalCost += lineCost;
+    itemProfits[id] = (itemProfits[id] || 0) + totals[idx] - lineCost;
+  });
+  return { revenue, itemCosts, itemProfits, totalCost, profit: revenue - totalCost };
 }
 
 /** True when sale data still carries cost fields that must not be readable by staff. */
@@ -125,6 +159,7 @@ module.exports = {
   stockEffects,
   stockDelta,
   appliedStock,
+  lineTotals,
   computeFinancials,
   hasCostFields,
   stripItemCosts,

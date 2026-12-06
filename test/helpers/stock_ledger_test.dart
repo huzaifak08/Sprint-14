@@ -44,6 +44,7 @@ SaleModel sale(
       unitCost: 100,
       unitMsrp: 150,
       tracksStock: true,
+      lineTotal: 150,
     ),
   ],
   stockTracked: true,

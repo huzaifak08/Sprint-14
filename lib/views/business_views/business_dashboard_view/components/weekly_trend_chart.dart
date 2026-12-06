@@ -8,7 +8,12 @@ import 'package:digital_munshi/views/business_views/business_dashboard_view/busi
 class WeeklyTrendChart extends ConsumerWidget {
   /// Search-filtered sales from every date; the chart picks its own range.
   final List<SaleModel> sales;
-  const WeeklyTrendChart({super.key, required this.sales});
+
+  /// What each sale adds (default its bill; with a product filter, the
+  /// matching lines only).
+  final double Function(SaleModel sale)? valueOf;
+
+  const WeeklyTrendChart({super.key, required this.sales, this.valueOf});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -19,6 +24,7 @@ class WeeklyTrendChart extends ConsumerWidget {
       ui.activeFilter,
       ui.selectedDate,
       offsetMinutes: ui.utcOffsetMinutes,
+      valueOf: valueOf,
     );
 
     final spots = [

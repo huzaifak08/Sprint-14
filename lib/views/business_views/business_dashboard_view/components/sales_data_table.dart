@@ -12,10 +12,15 @@ class SalesDataTable extends ConsumerWidget {
   final List<SaleModel> sales;
   final String businessId;
 
+  /// Products the dashboard is narrowed to. When set, bill and profit show
+  /// only those products' lines, with a hint for the rest of the basket.
+  final Set<String> productFilter;
+
   const SalesDataTable({
     super.key,
     required this.sales,
     required this.businessId,
+    this.productFilter = const {},
   });
 
   @override
@@ -54,13 +59,31 @@ class SalesDataTable extends ConsumerWidget {
             ),
             rows: sales.map((sale) {
               final isSelected = ui.selectedIds.contains(sale.id);
-              final bool isProfitable = sale.profit > 0;
+
+              // With a product filter: only the matching lines count.
+              final filtered = productFilter.isNotEmpty;
+              final lines = filtered
+                  ? matchingLines(sale, productFilter)
+                  : const <SaleItem>[];
+              final bill = filtered
+                  ? lines.fold<double>(0, (s, l) => s + l.lineTotal)
+                  : sale.soldAtPrice;
+              final profit = filtered
+                  ? lines.fold<double>(0, (s, l) => s + l.lineProfit)
+                  : sale.profit;
+              final otherItems = filtered
+                  ? sale.summaryLines.length - lines.length
+                  : 0;
+              final bool isProfitable = profit > 0;
 
               // 🔥 Handle Multi-Product Display Logic
-              final String displayTitle = sale.productTitles.isNotEmpty
-                  ? sale.productTitles.first.toUpperCase()
+              final titles = filtered && lines.isNotEmpty
+                  ? [for (final l in lines) l.title]
+                  : sale.productTitles;
+              final String displayTitle = titles.isNotEmpty
+                  ? titles.first.toUpperCase()
                   : "NO TITLE";
-              final int extraCount = sale.productTitles.length - 1;
+              final int extraCount = titles.length - 1;
 
               return DataRow(
                 selected: isSelected,
@@ -143,12 +166,29 @@ class SalesDataTable extends ConsumerWidget {
                     ),
                   ),
                   DataCell(
-                    Text(
-                      sale.soldAtPrice.toStringAsFixed(0),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          bill.toStringAsFixed(0),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        if (otherItems > 0)
+                          Text(
+                            "+$otherItems other item${otherItems == 1 ? '' : 's'}",
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.4,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   if (showProfit)
@@ -165,7 +205,7 @@ class SalesDataTable extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          "${isProfitable ? '+' : ''}${sale.profit.toStringAsFixed(0)}",
+                          "${isProfitable ? '+' : ''}${profit.toStringAsFixed(0)}",
                           style: TextStyle(
                             color: isProfitable
                                 ? theme.colorScheme.primary

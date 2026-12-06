@@ -49,6 +49,10 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
   double _profit = 0.0;
 
+  /// Line prices when the user started editing the total; the new total is
+  /// spread over the lines in these proportions. Reset when a line changes.
+  List<double>? _spreadBase;
+
   /// New sales move stock. Sales recorded before stock tracking existed
   /// stay untracked when edited, so hand-counted stock isn't disturbed.
   bool get _tracksStock => widget.sale?.stockTracked ?? true;
@@ -112,7 +116,6 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
       setState(() {
         _basketItems.clear();
         _basketItems.addAll(items.map(_SaleBasketItem.fromItem));
-        _billingController.text = _fmt(sale.soldAtPrice);
         _recalculate();
       });
     });
@@ -146,6 +149,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
           unitCost: product?.retailPrice ?? 0,
           unitMsrp: product?.msrpPrice ?? 0,
           tracksStock: false,
+          lineTotal: 0, // Shared out below.
         ),
       );
     }
@@ -172,29 +176,105 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
           unitCost: share / units,
           unitMsrp: share / units,
           tracksStock: false,
+          lineTotal: 0, // Shared out below.
         );
       }
     }
-    return items;
+
+    // Only the bill was stored: one line is the whole bill, several share
+    // it by list value (equally when there is none).
+    final listSum = items.fold<double>(0, (s, i) => s + i.totalMsrp);
+    return [
+      for (final item in items)
+        item.copyWith(
+          lineTotal: items.length == 1
+              ? sale.soldAtPrice
+              : listSum > 0
+              ? sale.soldAtPrice * item.totalMsrp / listSum
+              : sale.soldAtPrice / items.length,
+        ),
+    ];
   }
 
-  void _recalculate() {
+  /// Recomputes the totals from the lines. The total bill field shows the
+  /// sum of the lines, except while the user is typing in it
+  /// ([keepTotalText]).
+  void _recalculate({bool keepTotalText = false}) {
     double collectiveMsrp = 0;
     double collectiveCost = 0;
+    double linesTotal = 0;
 
     for (final item in _basketItems) {
       final line = item.toItem();
       collectiveMsrp += line.totalMsrp;
       collectiveCost += line.totalCost;
+      linesTotal += line.lineTotal;
     }
 
-    final billing = parseAmount(_billingController.text) ?? 0;
-
     setState(() {
+      if (!keepTotalText) {
+        _billingController.text = _basketItems.isEmpty ? '' : _fmt(linesTotal);
+      }
       _totalMSRP = collectiveMsrp;
       _totalCost = collectiveCost;
-      _profit = billing - collectiveCost;
+      _profit = linesTotal - collectiveCost;
     });
+  }
+
+  /// A line's quantity, measurement or price changed.
+  void _onLineChanged(_SaleBasketItem item, {bool priceTyped = false}) {
+    if (priceTyped) {
+      item.priceEdited = true;
+    } else {
+      item.followListPrice();
+    }
+    _spreadBase = null;
+    _recalculate();
+  }
+
+  /// The user typed a new total bill: spread it over the lines in the
+  /// proportions they had when editing the total began (by list value if
+  /// those are all 0, equally if that is 0 too). The last line takes the
+  /// rounding so the lines always add up to the total.
+  void _spreadTotal(String text) {
+    final total = parseAmount(text);
+    if (total == null || total < 0 || _basketItems.isEmpty) {
+      _recalculate(keepTotalText: true);
+      return;
+    }
+    final lines = _basketItems.map((e) => e.toItem()).toList();
+    _spreadBase ??= [for (final l in lines) l.lineTotal];
+
+    var weights = _spreadBase!;
+    if (weights.fold<double>(0, (s, w) => s + w) <= 0) {
+      weights = [for (final l in lines) l.totalMsrp];
+    }
+    if (weights.fold<double>(0, (s, w) => s + w) <= 0) {
+      weights = [for (final _ in lines) 1.0];
+    }
+    final weightSum = weights.fold<double>(0, (s, w) => s + w);
+
+    double round(double v) => total % 1 == 0
+        ? v.roundToDouble()
+        : (v * 100).roundToDouble() / 100;
+
+    var assigned = 0.0;
+    for (var i = 0; i < _basketItems.length; i++) {
+      final isLast = i == _basketItems.length - 1;
+      final value = isLast
+          ? total - assigned
+          : round(total * weights[i] / weightSum);
+      assigned += value;
+      _basketItems[i].priceController.text = _fmt(value);
+      _basketItems[i].priceEdited = true;
+    }
+    _recalculate(keepTotalText: true);
+  }
+
+  /// Adds or removes a basket line.
+  void _onBasketChanged() {
+    _spreadBase = null;
+    _recalculate();
   }
 
   void _resetForm() {
@@ -206,6 +286,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
     setState(() {
       _basketItems.clear();
+      _spreadBase = null;
 
       _billingController.clear();
 
@@ -256,11 +337,17 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
           return "Enter a measurement above 0 for ${item.title}.";
         }
       }
+      // 0 is allowed (an item given free).
+      final price = parseAmount(item.priceController.text);
+      if (price == null || price < 0) {
+        return "Enter a price for ${item.title} (0 or more).";
+      }
     }
-    final billing = parseAmount(_billingController.text);
-    if (billing == null || billing <= 0) {
-      return "Enter the total bill (above 0).";
-    }
+    final total = _basketItems.fold<double>(
+      0,
+      (s, e) => s + e.toItem().lineTotal,
+    );
+    if (total <= 0) return "The total bill must be above 0.";
     return null;
   }
 
@@ -284,7 +371,8 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
     final items = _basketItems.map((e) => e.toItem()).toList();
     final firstLinear = items.where((i) => i.isLinear).firstOrNull;
-    final billing = parseAmount(_billingController.text)!;
+    // The lines are the bill.
+    final billing = items.fold<double>(0, (s, i) => s + i.lineTotal);
     final uid = ref.read(currentUserProvider).value?.uid ?? '';
 
     final sale = SaleModel(
@@ -450,18 +538,10 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
                               if (exists) return;
 
-                              setState(() {
-                                _basketItems.add(
-                                  _SaleBasketItem.fromProduct(product),
-                                );
-
-                                if (_basketItems.length == 1) {
-                                  _billingController.text = product.msrpPrice
-                                      .toStringAsFixed(0);
-                                }
-
-                                _recalculate();
-                              });
+                              _basketItems.add(
+                                _SaleBasketItem.fromProduct(product),
+                              );
+                              _onBasketChanged();
                             },
                           ),
 
@@ -674,13 +754,12 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
                   ),
                   GestureDetector(
                     onTap: () {
-                      setState(() {
-                        item.dispose();
-
-                        _basketItems.remove(item);
-
-                        _recalculate();
-                      });
+                      _basketItems.remove(item);
+                      _onBasketChanged();
+                      // Dispose after the frame that stops showing it.
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => item.dispose(),
+                      );
                     },
                     child: Container(
                       padding: const EdgeInsets.all(8),
@@ -707,7 +786,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
                       theme,
                       label: "QUANTITY",
                       controller: item.qtyController,
-                      onChanged: (_) => _recalculate(),
+                      onChanged: (_) => _onLineChanged(item),
                     ),
                   ),
 
@@ -719,11 +798,22 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
                         theme,
                         label: "MEASUREMENT (${item.unitType.toUpperCase()})",
                         controller: item.measurementController,
-                        onChanged: (_) => _recalculate(),
+                        onChanged: (_) => _onLineChanged(item),
                       ),
                     ),
                 ],
               ),
+
+              const SizedBox(height: 12),
+
+              _inputCard(
+                theme,
+                label: "PRICE ($_currency)",
+                controller: item.priceController,
+                onChanged: (_) => _onLineChanged(item, priceTyped: true),
+              ),
+
+              _buildLineHints(item.toItem()),
 
               if (isLinear) ...[
                 const SizedBox(height: 18),
@@ -768,14 +858,8 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
                       ),
                       onChanged: (v) {
                         HapticFeedback.selectionClick();
-
-                        setState(() {
-                          item.measurementController.text = v.toStringAsFixed(
-                            2,
-                          );
-
-                          _recalculate();
-                        });
+                        item.measurementController.text = v.toStringAsFixed(2);
+                        _onLineChanged(item);
                       },
                     ),
                   ],
@@ -789,11 +873,64 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
   }
 
   Widget _buildBillingField(ThemeData theme) {
-    return _inputCard(
-      theme,
-      label: "TOTAL BILLING ($_currency)",
-      controller: _billingController,
-      onChanged: (_) => _recalculate(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _inputCard(
+          theme,
+          label: "TOTAL BILL ($_currency)",
+          controller: _billingController,
+          onChanged: _spreadTotal,
+        ),
+        if (_basketItems.length > 1)
+          const Padding(
+            padding: EdgeInsets.only(top: 6, left: 4),
+            child: Text(
+              "The sum of the line prices. Changing it spreads the new "
+              "total over the lines.",
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Under a line's price: price per piece / metre, discount against the
+  /// list price, and a below-cost warning for people who can see cost.
+  Widget _buildLineHints(SaleItem line) {
+    final unit = line.isLinear ? line.unitType : 'pc';
+    final hints = <String>[
+      if (line.effectiveQuantity > 0 && line.effectiveQuantity != 1)
+        "≈ $_currency ${_fmt(line.unitPrice)} / $unit",
+      if (line.discount > 0.005)
+        "${_fmt(line.discount)} off list ${_fmt(line.totalMsrp)}"
+      else if (line.discount < -0.005)
+        "${_fmt(-line.discount)} above list ${_fmt(line.totalMsrp)}"
+      else
+        "At list price",
+    ];
+    final belowCost = _showProfit && line.lineTotal < line.totalCost - 0.005;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, left: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            hints.join(' • '),
+            style: const TextStyle(fontSize: 11, color: Colors.grey),
+          ),
+          if (belowCost)
+            Text(
+              "Below cost ($_currency ${_fmt(line.totalCost)})",
+              style: const TextStyle(
+                fontSize: 11,
+                color: Colors.red,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -839,6 +976,8 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
   Widget _buildProfitCard(ThemeData theme) {
     final healthy = _profit >= 0;
+    // Total bill = profit + cost (see _recalculate).
+    final discount = _totalMSRP - (_profit + _totalCost);
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -870,6 +1009,31 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
               ),
             ],
           ),
+
+          if (discount.abs() > 0.005) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  discount > 0 ? "DISCOUNT" : "ABOVE LIST",
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.grey,
+                  ),
+                ),
+                Text(
+                  "$_currency ${_fmt(discount.abs())}",
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: discount > 0 ? Colors.orange : Colors.green,
+                  ),
+                ),
+              ],
+            ),
+          ],
 
           if (_showProfit) ...[
             const Divider(height: 28),
@@ -1022,6 +1186,13 @@ class _SaleBasketItem {
 
   final TextEditingController measurementController;
 
+  /// What the customer pays for this line.
+  final TextEditingController priceController;
+
+  /// True once the price was set by hand (typed, or from spreading the
+  /// total). Until then it follows list price × quantity.
+  bool priceEdited;
+
   _SaleBasketItem({
     required this.productId,
     required this.title,
@@ -1031,12 +1202,20 @@ class _SaleBasketItem {
     required this.tracksStock,
     double quantity = 1,
     double measurement = 1,
+    double? lineTotal,
   }) : qtyController = TextEditingController(
          text: quantity.toStringAsFixed(quantity % 1 == 0 ? 0 : 2),
        ),
        measurementController = TextEditingController(
          text: measurement.toStringAsFixed(2),
-       );
+       ),
+       priceController = TextEditingController(),
+       priceEdited = lineTotal != null {
+    priceController.text = _fmtAmount(
+      lineTotal ??
+          unitMsrp * (isLinearUnit(unitType) ? quantity * measurement : quantity),
+    );
+  }
 
   factory _SaleBasketItem.fromProduct(ProductModel product) {
     return _SaleBasketItem(
@@ -1059,10 +1238,17 @@ class _SaleBasketItem {
       tracksStock: item.tracksStock,
       quantity: item.quantity,
       measurement: item.measurement,
+      lineTotal: item.lineTotal,
     );
   }
 
   bool get isLinear => isLinearUnit(unitType);
+
+  /// Price follows list price × quantity until set by hand.
+  void followListPrice() {
+    if (priceEdited) return;
+    priceController.text = _fmtAmount(toItem().totalMsrp);
+  }
 
   SaleItem toItem() {
     return SaleItem(
@@ -1076,14 +1262,19 @@ class _SaleBasketItem {
       unitCost: unitCost,
       unitMsrp: unitMsrp,
       tracksStock: tracksStock,
+      lineTotal: parseAmount(priceController.text) ?? 0,
     );
   }
 
   void dispose() {
     qtyController.dispose();
     measurementController.dispose();
+    priceController.dispose();
   }
 }
+
+String _fmtAmount(double v) =>
+    v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
 class _ProductDropdown extends StatefulWidget {
   final List<ProductModel> products;

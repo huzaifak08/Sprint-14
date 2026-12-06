@@ -70,12 +70,15 @@ class TrendPoint {
 /// * monthly - each day of the selected month
 /// * yearly  - each month of the selected year
 /// * all     - each month from the first sale to the last
+/// [valueOf] is what a sale adds to its bucket (default: its whole bill;
+/// with a product filter, only the matching lines).
 List<TrendPoint> revenueTrend(
   List<SaleModel> sales,
   DashboardFilterType filter,
   DateTime selected, {
   DateTime? now,
   int? offsetMinutes,
+  double Function(SaleModel sale)? valueOf,
 }) {
   DateTime zoned(DateTime d) => inBusinessZone(d, offsetMinutes);
   final List<DateTime> starts;
@@ -128,9 +131,153 @@ List<TrendPoint> revenueTrend(
   for (final sale in sales) {
     final d = zoned(sale.dateTime);
     final key = byMonth ? DateTime(d.year, d.month) : DateTime(d.year, d.month, d.day);
-    if (totals.containsKey(key)) totals[key] = totals[key]! + sale.soldAtPrice;
+    if (totals.containsKey(key)) {
+      totals[key] = totals[key]! + (valueOf?.call(sale) ?? sale.soldAtPrice);
+    }
   }
   return [for (final start in starts) TrendPoint(start, totals[start]!)];
+}
+
+// =========================================================================
+// PER-PRODUCT SUMMARY
+// =========================================================================
+
+/// Lines of [sale] for the products in [productIds].
+List<SaleItem> matchingLines(SaleModel sale, Set<String> productIds) => [
+  for (final l in sale.summaryLines)
+    if (productIds.contains(l.productId)) l,
+];
+
+/// Whether [sale] sold any of [productIds].
+bool saleHasProducts(SaleModel sale, Set<String> productIds) =>
+    sale.summaryLines.any((l) => productIds.contains(l.productId));
+
+/// What one product did over a set of sales.
+class ProductStats {
+  final String productId;
+
+  /// Title on its most recent sale line (callers prefer the product's
+  /// current title when it still exists).
+  final String title;
+  final String unitType;
+
+  /// Pieces, or metres / gaz for products sold by length.
+  final double units;
+  final double revenue;
+  final double cost;
+
+  /// List price × units: what it would have brought at list price.
+  final double listValue;
+
+  /// Sales that contain it.
+  final int saleCount;
+
+  const ProductStats({
+    required this.productId,
+    required this.title,
+    required this.unitType,
+    required this.units,
+    required this.revenue,
+    required this.cost,
+    required this.listValue,
+    required this.saleCount,
+  });
+
+  double get gross => revenue - cost;
+  double get avgPrice => units == 0 ? 0 : revenue / units;
+  double get discount => listValue - revenue;
+}
+
+/// Combined figures for the selected products, plus one [rows] entry per
+/// product (highest revenue first).
+class ProductSummary {
+  final List<ProductStats> rows;
+
+  /// Sales that contain at least one of the products (a sale with two of
+  /// them counts once).
+  final int saleCount;
+
+  const ProductSummary({required this.rows, required this.saleCount});
+
+  double get revenue => rows.fold(0, (s, r) => s + r.revenue);
+  double get cost => rows.fold(0, (s, r) => s + r.cost);
+  double get gross => revenue - cost;
+  double get listValue => rows.fold(0, (s, r) => s + r.listValue);
+  double get discount => listValue - revenue;
+
+  /// Units only add up when every product uses the same unit.
+  double? get units {
+    if (rows.isEmpty) return 0;
+    final unit = rows.first.unitType;
+    if (rows.any((r) => r.unitType != unit)) return null;
+    return rows.fold<double>(0, (s, r) => s + r.units);
+  }
+}
+
+/// Per-product figures for [productIds] over [sales] (already filtered to
+/// the period on screen).
+ProductSummary summarizeProducts(
+  Iterable<SaleModel> sales,
+  Set<String> productIds,
+) {
+  final units = <String, double>{};
+  final revenue = <String, double>{};
+  final cost = <String, double>{};
+  final list = <String, double>{};
+  final count = <String, int>{};
+  final title = <String, String>{};
+  final unit = <String, String>{};
+  final latest = <String, DateTime>{};
+  var saleCount = 0;
+
+  for (final sale in sales) {
+    final lines = matchingLines(sale, productIds);
+    if (lines.isEmpty) continue;
+    saleCount++;
+    final seen = <String>{};
+    for (final l in lines) {
+      final id = l.productId;
+      units[id] = (units[id] ?? 0) + l.effectiveQuantity;
+      revenue[id] = (revenue[id] ?? 0) + l.lineTotal;
+      cost[id] = (cost[id] ?? 0) + l.totalCost;
+      list[id] = (list[id] ?? 0) + l.totalMsrp;
+      if (seen.add(id)) count[id] = (count[id] ?? 0) + 1;
+      final at = latest[id];
+      if (at == null || sale.dateTime.isAfter(at)) {
+        latest[id] = sale.dateTime;
+        if (l.title.isNotEmpty) title[id] = l.title;
+        unit[id] = l.unitType;
+      }
+    }
+  }
+
+  final rows = [
+    for (final id in units.keys)
+      ProductStats(
+        productId: id,
+        title: title[id] ?? '',
+        unitType: unit[id] ?? 'Piece',
+        units: units[id]!,
+        revenue: revenue[id]!,
+        cost: cost[id]!,
+        listValue: list[id]!,
+        saleCount: count[id]!,
+      ),
+  ]..sort((a, b) => b.revenue.compareTo(a.revenue));
+  return ProductSummary(rows: rows, saleCount: saleCount);
+}
+
+/// The part of [periodExpenses] carried by products that brought in
+/// [selectedRevenue] out of the period's [periodRevenue] (a share by
+/// revenue, not a real cost of the products).
+double expenseShare({
+  required double selectedRevenue,
+  required double periodRevenue,
+  required double periodExpenses,
+}) {
+  if (periodRevenue <= 0 || selectedRevenue <= 0) return 0;
+  final share = (selectedRevenue / periodRevenue).clamp(0.0, 1.0);
+  return periodExpenses * share;
 }
 
 /// Chart heading for the chosen period.
@@ -154,6 +301,9 @@ class DashboardUiState {
   final DateTime selectedDate;
   final Set<String> selectedIds;
 
+  /// Products the dashboard is narrowed to (empty = all sales).
+  final Set<String> productFilter;
+
   /// The business's time zone (minutes from UTC); null = this device's.
   /// Decides which day a sale or expense belongs to.
   final int? utcOffsetMinutes;
@@ -165,6 +315,7 @@ class DashboardUiState {
     this.activeFilter = DashboardFilterType.daily,
     DateTime? selectedDate,
     this.selectedIds = const {},
+    this.productFilter = const {},
     this.utcOffsetMinutes,
   }) : selectedDate = selectedDate ?? DateTime.now();
 
@@ -175,6 +326,7 @@ class DashboardUiState {
     DashboardFilterType? activeFilter,
     DateTime? selectedDate,
     Set<String>? selectedIds,
+    Set<String>? productFilter,
   }) {
     return DashboardUiState(
       isSearching: isSearching ?? this.isSearching,
@@ -183,6 +335,7 @@ class DashboardUiState {
       activeFilter: activeFilter ?? this.activeFilter,
       selectedDate: selectedDate ?? this.selectedDate,
       selectedIds: selectedIds ?? this.selectedIds,
+      productFilter: productFilter ?? this.productFilter,
       utcOffsetMinutes: utcOffsetMinutes,
     );
   }
@@ -207,9 +360,18 @@ class DashboardUiNotifier extends StateNotifier<DashboardUiState> {
       activeFilter: state.activeFilter,
       selectedDate: DateTime(today.year, today.month, today.day),
       selectedIds: const {},
+      productFilter: state.productFilter,
       utcOffsetMinutes: offsetMinutes,
     );
   }
+
+  /// Narrows the dashboard to [productIds] (empty shows every sale).
+  /// Hand-picked sales are cleared, as they may no longer be listed.
+  void setProductFilter(Set<String> productIds) =>
+      state = state.copyWith(productFilter: productIds, selectedIds: {});
+
+  void removeProduct(String productId) =>
+      setProductFilter({...state.productFilter}..remove(productId));
 
   void toggleSelectionMode() {
     state = state.copyWith(

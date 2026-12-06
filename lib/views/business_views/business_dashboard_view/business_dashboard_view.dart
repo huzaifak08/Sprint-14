@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:digital_munshi/models/product_model.dart';
+import 'package:digital_munshi/models/sale_model.dart';
 import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
@@ -15,6 +17,8 @@ import 'package:digital_munshi/views/business_views/business_settings_view.dart'
 import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/components/date_filter_controls.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/components/header_section.dart';
+import 'package:digital_munshi/views/business_views/business_dashboard_view/components/product_filter_bar.dart';
+import 'package:digital_munshi/views/business_views/business_dashboard_view/components/product_summary_card.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/components/sales_data_table.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/components/summary_card.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/components/weekly_trend_chart.dart';
@@ -158,10 +162,21 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
         error: (e, s) => Center(child: Text("Error: $e")),
         data: (allSales) {
           final allProducts = productState.value ?? [];
+          final productFilter = uiState.productFilter;
+          bool inPeriod(SaleModel sale) => matchesPeriod(
+            sale.dateTime,
+            uiState.activeFilter,
+            uiState.selectedDate,
+            offsetMinutes: uiState.utcOffsetMinutes,
+          );
 
-          // Search applies to every period; the chart needs sales outside
-          // the selected day too (e.g. the last 7 days).
+          // Search and the product filter apply to every period; the chart
+          // needs sales outside the selected day too (e.g. the last 7 days).
           final searchedSales = allSales.where((sale) {
+            if (productFilter.isNotEmpty &&
+                !saleHasProducts(sale, productFilter)) {
+              return false;
+            }
             if (uiState.searchQuery.isNotEmpty) {
               final q = uiState.searchQuery.toLowerCase();
 
@@ -184,16 +199,17 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
             return true;
           }).toList();
 
-          final filteredSales = searchedSales
-              .where(
-                (sale) => matchesPeriod(
-                  sale.dateTime,
-                  uiState.activeFilter,
-                  uiState.selectedDate,
-                  offsetMinutes: uiState.utcOffsetMinutes,
-                ),
-              )
-              .toList();
+          final filteredSales = searchedSales.where(inPeriod).toList();
+
+          // With a product filter, money figures count only those products'
+          // lines, not the rest of a mixed basket.
+          double Function(SaleModel)? matchingRevenue;
+          if (productFilter.isNotEmpty) {
+            matchingRevenue = (sale) => matchingLines(
+              sale,
+              productFilter,
+            ).fold(0.0, (s, l) => s + l.lineTotal);
+          }
 
           return CustomScrollView(
             physics: const BouncingScrollPhysics(),
@@ -203,12 +219,30 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
-                    SummaryCard(
-                      sales: filteredSales,
-                      businessId: widget.businessId,
+                    ProductFilterBar(
+                      options: _productOptions(allProducts, allSales),
                     ),
+                    const SizedBox(height: 12),
+                    if (productFilter.isEmpty)
+                      SummaryCard(
+                        sales: filteredSales,
+                        businessId: widget.businessId,
+                      )
+                    else
+                      ProductSummaryCard(
+                        sales: filteredSales,
+                        // Every sale in the period, for the expense share.
+                        periodRevenue: allSales
+                            .where(inPeriod)
+                            .fold(0.0, (s, sale) => s + sale.soldAtPrice),
+                        businessId: widget.businessId,
+                        products: {for (final p in allProducts) p.id: p},
+                      ),
                     const SizedBox(height: 24),
-                    WeeklyTrendChart(sales: searchedSales),
+                    WeeklyTrendChart(
+                      sales: searchedSales,
+                      valueOf: matchingRevenue,
+                    ),
                     const SizedBox(height: 24),
                     DateFilterControls(
                       saleDays: saleDaysOf(
@@ -225,6 +259,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
                     SalesDataTable(
                       sales: filteredSales,
                       businessId: widget.businessId,
+                      productFilter: productFilter,
                     ),
                   ]),
                 ),
@@ -234,6 +269,39 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
         },
       ),
     );
+  }
+
+  /// Products for the filter: current ones (by title), then deleted ones
+  /// that still appear in sales.
+  List<ProductOption> _productOptions(
+    List<ProductModel> products,
+    List<SaleModel> sales,
+  ) {
+    final current = [...products]
+      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    final known = {for (final p in products) p.id};
+    final deleted = <String, String>{};
+    for (final sale in sales) {
+      for (final l in sale.summaryLines) {
+        if (l.productId.isEmpty || known.contains(l.productId)) continue;
+        deleted.putIfAbsent(l.productId, () => l.title);
+      }
+    }
+    return [
+      for (final p in current)
+        ProductOption(
+          id: p.id,
+          title: p.title,
+          subtitle: "${p.isTheya ? 'Theya' : 'Inside'} • ${p.classification}",
+        ),
+      for (final e in deleted.entries)
+        ProductOption(
+          id: e.key,
+          title: e.value.isEmpty ? 'Unknown product' : e.value,
+          subtitle: "Deleted • only in past sales",
+          isDeleted: true,
+        ),
+    ];
   }
 
   Widget _buildFab(

@@ -4,6 +4,7 @@ const {
   stockEffects,
   stockDelta,
   appliedStock,
+  lineTotals,
   computeFinancials,
   hasCostFields,
   stripItemCosts,
@@ -72,10 +73,59 @@ test('costs: snapshot, then line cost, then current price', () => {
 
 test('sales without lines keep their stored profit', () => {
   assert.deepEqual(computeFinancials({ soldAtPrice: 500, items: [] }, {}, {}, 120), {
+    revenue: 500,
     itemCosts: {},
+    itemProfits: {},
     totalCost: 380,
     profit: 120,
   });
+});
+
+test('line totals are the bill when every line has one', () => {
+  const sale = {
+    soldAtPrice: 999, // stale total: the lines win
+    items: [
+      line({ productId: 'shirt', lineTotal: 1800 }), // 2 pcs
+      line({ productId: 'jeans', quantity: 1, lineTotal: 2500 }),
+    ],
+  };
+  assert.deepEqual(lineTotals(sale), { totals: [1800, 2500], explicit: true });
+  const r = computeFinancials(sale, { shirt: 500, jeans: 1500 });
+  assert.equal(r.revenue, 4300);
+  assert.equal(r.totalCost, 2500);
+  assert.equal(r.profit, 1800);
+  assert.deepEqual(r.itemProfits, { shirt: 800, jeans: 1000 });
+});
+
+test('older lines without totals: one line is the bill, several share by list value', () => {
+  assert.deepEqual(lineTotals({ soldAtPrice: 700, items: [line()] }), {
+    totals: [700],
+    explicit: false,
+  });
+  const shared = lineTotals({
+    soldAtPrice: 1000,
+    items: [
+      line({ productId: 'a', unitMsrp: 300 }), // list 600
+      line({ productId: 'b', quantity: 1, unitMsrp: 200 }), // list 200
+    ],
+  });
+  assert.deepEqual(shared, { totals: [750, 250], explicit: false });
+  // No list value: equal shares.
+  assert.deepEqual(
+    lineTotals({ soldAtPrice: 100, items: [line({ productId: 'a' }), line({ productId: 'b' })] })
+      .totals,
+    [50, 50],
+  );
+  // Stored bill is kept as revenue for such sales.
+  assert.equal(computeFinancials({ soldAtPrice: 700, items: [line()] }).revenue, 700);
+});
+
+test('a product on two lines adds up its profit', () => {
+  const r = computeFinancials(
+    { items: [line({ lineTotal: 300 }), line({ lineTotal: 200 })] },
+    { p1: 100 },
+  );
+  assert.deepEqual(r.itemProfits, { p1: 100 }); // 500 - 4 pcs × 100
 });
 
 test('cost fields are detected and stripped', () => {
