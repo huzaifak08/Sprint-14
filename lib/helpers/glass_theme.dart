@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 /// The premium "Glass" theme, in the style of Apple's dark glass: panes of
@@ -234,44 +234,66 @@ class GlassBackground extends StatefulWidget {
 }
 
 class _GlassBackgroundState extends State<GlassBackground>
-    with SingleTickerProviderStateMixin {
-  final _clock = ValueNotifier<double>(_now());
-  Ticker? _ticker;
-  Duration _lastFrame = Duration.zero;
-
-  static double _now() => DateTime.now().millisecondsSinceEpoch / 1000.0;
+    with WidgetsBindingObserver {
+  /// Bumped to repaint the drifting orbs. Only the shared backdrop (no
+  /// route animations) drives it; a page's own backdrop only paints while
+  /// its route animates, and those animations repaint it.
+  final _tick = ValueNotifier<int>(0);
+  Timer? _timer;
+  bool _wantsDrift = false;
 
   @override
   void initState() {
     super.initState();
     _Grain.ensure();
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final animate = widget.animate && !MediaQuery.disableAnimationsOf(context);
-    if (animate && _ticker == null) {
-      // The orbs move a fraction of a pixel per frame: ~24 fps is plenty
-      // and saves battery.
-      _ticker = createTicker((elapsed) {
-        if (!_visible) return;
-        if (elapsed - _lastFrame < const Duration(milliseconds: 40)) return;
-        _lastFrame = elapsed;
-        _clock.value = _now();
-      })..start();
-    } else if (!animate && _ticker != null) {
-      _ticker!.dispose();
-      _ticker = null;
+    _wantsDrift =
+        widget.animate &&
+        widget.enter == null &&
+        !MediaQuery.disableAnimationsOf(context);
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(GlassBackground old) {
+    super.didUpdateWidget(old);
+    _wantsDrift =
+        widget.animate &&
+        widget.enter == null &&
+        !MediaQuery.disableAnimationsOf(context);
+    _syncTimer();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _syncTimer();
+
+  /// The orbs move a fraction of a pixel per frame, so ~25 updates a
+  /// second is plenty; paused while the app is in the background.
+  void _syncTimer() {
+    final resumed =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (_wantsDrift && resumed) {
+      _timer ??= Timer.periodic(
+        const Duration(milliseconds: 40),
+        (_) => _tick.value++,
+      );
+    } else {
+      _timer?.cancel();
+      _timer = null;
     }
   }
 
-  bool get _visible => _isMoving(widget.enter, widget.exit);
-
   @override
   void dispose() {
-    _ticker?.dispose();
-    _clock.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _tick.dispose();
     super.dispose();
   }
 
@@ -282,7 +304,7 @@ class _GlassBackgroundState extends State<GlassBackground>
       children: [
         RepaintBoundary(
           child: CustomPaint(
-            painter: _BackdropPainter(_clock, widget.enter, widget.exit),
+            painter: _BackdropPainter(_tick, widget.enter, widget.exit),
           ),
         ),
         widget.child,
@@ -363,7 +385,7 @@ bool _isMoving(Animation<double>? enter, Animation<double>? exit) {
 }
 
 class _BackdropPainter extends CustomPainter {
-  final ValueListenable<double> clock;
+  final Listenable clock;
   final Animation<double>? enter;
   final Animation<double>? exit;
   _BackdropPainter(this.clock, this.enter, this.exit)
@@ -391,7 +413,8 @@ class _BackdropPainter extends CustomPainter {
     );
 
     final vmax = math.max(size.width, size.height);
-    final t = clock.value;
+    // Everyone reads the same wall clock, so backdrops line up.
+    final t = DateTime.now().millisecondsSinceEpoch / 1000.0;
     for (final orb in _orbs) {
       // Ease back and forth, like CSS `ease-in-out infinite alternate`.
       final phase = (t / orb.seconds) % 2;
@@ -653,7 +676,8 @@ final ThemeData glassTheme = () {
       backgroundColor: _sheet,
       modalBackgroundColor: _sheet,
       surfaceTintColor: Colors.transparent,
-      modalBarrierColor: _barrier,
+      // Lighter than for dialogs, so the blurred screen shows through.
+      modalBarrierColor: const Color(0x59000000),
       dragHandleColor: _white(0.3),
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),

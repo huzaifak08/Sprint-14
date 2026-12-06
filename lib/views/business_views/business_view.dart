@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,7 +84,7 @@ class BusinessView extends ConsumerWidget {
     WidgetRef ref, {
     BusinessModel? existingBusiness,
   }) {
-    showModalBottomSheet(
+    showAppSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -164,12 +165,12 @@ class _BusinessCard extends ConsumerWidget {
     WidgetRef ref,
     BusinessAccess access,
   ) {
-    showModalBottomSheet(
+    showAppSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: sheetColor(Theme.of(context)),
+          color: sheetFill(Theme.of(context)),
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
@@ -194,7 +195,7 @@ class _BusinessCard extends ConsumerWidget {
                 ),
                 onTap: () {
                   Navigator.pop(context);
-                  showModalBottomSheet(
+                  showAppSheet(
                     context: context,
                     isScrollControlled: true,
                     backgroundColor: Colors.transparent,
@@ -351,7 +352,7 @@ class _BusinessFormSheetState extends ConsumerState<_BusinessFormSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: sheetColor(theme),
+        color: sheetFill(theme),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
       ),
       padding: EdgeInsets.only(

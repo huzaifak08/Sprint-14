@@ -99,7 +99,7 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: sheetColor(theme),
+        color: sheetFill(theme),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
       ),
       padding: EdgeInsets.only(

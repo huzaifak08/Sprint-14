@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -18,7 +19,7 @@ Future<void> showMemberPermissionsSheet(
   required String businessId,
   required String userId,
 }) {
-  return showModalBottomSheet(
+  return showAppSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -222,7 +223,7 @@ class MemberPermissionsSheet extends ConsumerWidget {
     BuildContext context,
     Permission permission,
   ) async {
-    final length = await showModalBottomSheet<_Length>(
+    final length = await showAppSheet<_Length>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(

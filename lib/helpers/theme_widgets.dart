@@ -55,3 +55,9 @@ Color sheetColor(ThemeData theme) =>
 /// glass theme the bar is clear and frosts when content scrolls under it.
 Color barColor(ThemeData theme, Color normal) =>
     theme.extension<GlassStyle>()?.bar ?? normal;
+
+/// Fill for a custom sheet that paints its own background (opened with a
+/// clear `backgroundColor`). In the glass theme the frosted frame from
+/// `showAppSheet` paints the glass, so the fill is clear.
+Color sheetFill(ThemeData theme) =>
+    isGlass(theme) ? Colors.transparent : theme.colorScheme.surface;

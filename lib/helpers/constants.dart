@@ -13,8 +13,10 @@ final String ledgersCollection = "ledgers";
 final String businessesCollection = "businesses";
 final String productsCollection = "products";
 final String salesCollection = "sales";
+
 /// Cost and profit per sale, written only by the server (Cloud Function).
 const String saleFinancialsCollection = "saleFinancials";
+
 /// Cost price per product, readable only by people allowed to see cost.
 const String productCostsCollection = "productCosts";
 const String activityCollection = "activity";
@@ -25,6 +27,7 @@ const String eventLedgersCollection = "event_ledgers";
 const String eventParticipantsCollection = "event_participants";
 const String transactionsCollection = "event_transactions";
 const String milestonesCollection = "event_settlement_milestones";
+
 /// Planned payments of Savings Planner events.
 const String savingsEntriesCollection = "event_savings_entries";
 

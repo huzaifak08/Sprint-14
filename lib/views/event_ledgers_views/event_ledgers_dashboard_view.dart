@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -625,7 +626,7 @@ void _showLogSheet(
   String eventId, {
   EventTransactionModel? existing,
 }) {
-  showModalBottomSheet(
+  showAppSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -639,7 +640,7 @@ void _showLogSheet(
 }
 
 void _showMembersSheet(BuildContext context, String eventId) {
-  showModalBottomSheet(
+  showAppSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -1219,7 +1220,7 @@ class _TransactionTile extends ConsumerWidget {
 
   void _showOptions(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    showModalBottomSheet(
+    showAppSheet(
       context: context,
       showDragHandle: true,
       backgroundColor: sheetColor(theme),

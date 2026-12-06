@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
@@ -83,7 +84,7 @@ class ProductFilterBar extends ConsumerWidget {
 
   Future<void> _openPicker(BuildContext context, WidgetRef ref) async {
     final current = ref.read(dashboardUiProvider).productFilter;
-    final picked = await showModalBottomSheet<Set<String>>(
+    final picked = await showAppSheet<Set<String>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

@@ -2,6 +2,7 @@ import 'package:app_settings/app_settings.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/pending_sync.dart';
@@ -659,7 +660,7 @@ class _StartScreenTile extends ConsumerWidget {
       );
     }
 
-    showModalBottomSheet<void>(
+    showAppSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
