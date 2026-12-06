@@ -171,6 +171,37 @@ class SaleNotifier extends _$SaleNotifier {
     syncPending(businessId);
   }
 
+  /// Deletes every sale in [saleIds] the user may delete (soft delete, one
+  /// upload pass for all). Returns how many were deleted; the rest are
+  /// left untouched.
+  Future<int> deleteSales(Set<String> saleIds, String businessId) async {
+    final access = ref.read(businessAccessProvider(businessId));
+    final current = state.value ?? [];
+    final now = DateTime.now();
+    final deleted = <String>{};
+
+    for (final sale in current) {
+      if (!saleIds.contains(sale.id) || !access.canDeleteSale(sale)) continue;
+      await SaleTable.saveSaleKeepingSyncedStock(
+        sale.copyWith(
+          isDeleted: true,
+          isSynced: false,
+          updatedAt: now,
+          syncedStock: await _storedSyncedStock(sale.id),
+        ),
+      );
+      deleted.add(sale.id);
+    }
+    if (deleted.isEmpty) return 0;
+
+    state = AsyncData([
+      for (final s in current)
+        if (!deleted.contains(s.id)) s,
+    ]);
+    syncPending(businessId);
+    return deleted.length;
+  }
+
   /// Replaces a refused local change with the cloud copy, or drops it if
   /// the sale never reached the cloud.
   Future<void> _restoreFromCloud(SaleService service, SaleModel local) async {

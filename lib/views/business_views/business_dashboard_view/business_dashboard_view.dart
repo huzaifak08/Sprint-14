@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/product_model.dart';
 import 'package:digital_munshi/models/sale_model.dart';
 import 'package:digital_munshi/permissions/permission.dart';
@@ -122,151 +123,165 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     final uiState = ref.watch(dashboardUiProvider);
     final access = ref.watch(businessAccessProvider(widget.businessId));
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      floatingActionButton: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          if (access.can(Permission.expensesView))
-            _buildFab(
-              context,
-              theme,
-              "EXPENSE",
-              () => Navigator.push(
+    // Back leaves selection mode before leaving the screen.
+    return PopScope(
+      canPop: !uiState.isSelectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) ref.read(dashboardUiProvider.notifier).clearSelection();
+      },
+      child: Scaffold(
+        backgroundColor: theme.scaffoldBackgroundColor,
+        floatingActionButton: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (access.can(Permission.expensesView))
+              _buildFab(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => ExpenseView(businessId: widget.businessId),
+                theme,
+                "EXPENSE",
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ExpenseView(businessId: widget.businessId),
+                  ),
                 ),
               ),
-            ),
 
-          const SizedBox(width: 12),
+            const SizedBox(width: 12),
 
-          if (access.can(Permission.salesCreate))
-            _buildFab(
-              context,
-              theme,
-              "SALE",
-              () => Navigator.push(
+            if (access.can(Permission.salesCreate))
+              _buildFab(
                 context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      AddUpdateSaleView(businessId: widget.businessId),
+                theme,
+                "SALE",
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        AddUpdateSaleView(businessId: widget.businessId),
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
-      body: saleState.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, s) => Center(child: Text("Error: $e")),
-        data: (allSales) {
-          final allProducts = productState.value ?? [];
-          final productFilter = uiState.productFilter;
-          bool inPeriod(SaleModel sale) => matchesPeriod(
-            sale.dateTime,
-            uiState.activeFilter,
-            uiState.selectedDate,
-            offsetMinutes: uiState.utcOffsetMinutes,
-          );
+          ],
+        ),
+        body: saleState.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, s) => Center(child: Text("Error: $e")),
+          data: (allSales) {
+            final allProducts = productState.value ?? [];
+            final productFilter = uiState.productFilter;
+            bool inPeriod(SaleModel sale) => matchesPeriod(
+              sale.dateTime,
+              uiState.activeFilter,
+              uiState.selectedDate,
+              offsetMinutes: uiState.utcOffsetMinutes,
+            );
 
-          // Search and the product filter apply to every period; the chart
-          // needs sales outside the selected day too (e.g. the last 7 days).
-          final searchedSales = allSales.where((sale) {
-            if (productFilter.isNotEmpty &&
-                !saleHasProducts(sale, productFilter)) {
-              return false;
+            // Search and the product filter apply to every period; the chart
+            // needs sales outside the selected day too (e.g. the last 7 days).
+            final searchedSales = allSales.where((sale) {
+              if (productFilter.isNotEmpty &&
+                  !saleHasProducts(sale, productFilter)) {
+                return false;
+              }
+              if (uiState.searchQuery.isNotEmpty) {
+                final q = uiState.searchQuery.toLowerCase();
+
+                // 1. Check if any title in the basket matches search
+                final titleMatch = sale.productTitles.any(
+                  (title) => title.toLowerCase().contains(q),
+                );
+
+                // 2. Check if any associated product category/type matches
+                final metaMatch = allProducts
+                    .where((p) => sale.productIds.contains(p.id))
+                    .any(
+                      (p) =>
+                          p.classification.toLowerCase().contains(q) ||
+                          (p.isTheya ? "theya" : "inside").contains(q),
+                    );
+
+                return titleMatch || metaMatch;
+              }
+              return true;
+            }).toList();
+
+            final filteredSales = searchedSales.where(inPeriod).toList();
+
+            // With a product filter, money figures count only those products'
+            // lines, not the rest of a mixed basket.
+            double Function(SaleModel)? matchingRevenue;
+            if (productFilter.isNotEmpty) {
+              matchingRevenue = (sale) => matchingLines(
+                sale,
+                productFilter,
+              ).fold(0.0, (s, l) => s + l.lineTotal);
             }
-            if (uiState.searchQuery.isNotEmpty) {
-              final q = uiState.searchQuery.toLowerCase();
 
-              // 1. Check if any title in the basket matches search
-              final titleMatch = sale.productTitles.any(
-                (title) => title.toLowerCase().contains(q),
-              );
-
-              // 2. Check if any associated product category/type matches
-              final metaMatch = allProducts
-                  .where((p) => sale.productIds.contains(p.id))
-                  .any(
-                    (p) =>
-                        p.classification.toLowerCase().contains(q) ||
-                        (p.isTheya ? "theya" : "inside").contains(q),
-                  );
-
-              return titleMatch || metaMatch;
-            }
-            return true;
-          }).toList();
-
-          final filteredSales = searchedSales.where(inPeriod).toList();
-
-          // With a product filter, money figures count only those products'
-          // lines, not the rest of a mixed basket.
-          double Function(SaleModel)? matchingRevenue;
-          if (productFilter.isNotEmpty) {
-            matchingRevenue = (sale) => matchingLines(
-              sale,
-              productFilter,
-            ).fold(0.0, (s, l) => s + l.lineTotal);
-          }
-
-          return CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              _buildAppBar(context, ref, uiState, widget.businessId, theme),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
-                    ProductFilterBar(
-                      options: _productOptions(allProducts, allSales),
-                    ),
-                    const SizedBox(height: 12),
-                    if (productFilter.isEmpty)
-                      SummaryCard(
+            return CustomScrollView(
+              physics: const BouncingScrollPhysics(),
+              slivers: [
+                _buildAppBar(
+                  context,
+                  ref,
+                  uiState,
+                  widget.businessId,
+                  theme,
+                  allSales,
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
+                      ProductFilterBar(
+                        options: _productOptions(allProducts, allSales),
+                      ),
+                      const SizedBox(height: 12),
+                      if (productFilter.isEmpty)
+                        SummaryCard(
+                          sales: filteredSales,
+                          businessId: widget.businessId,
+                        )
+                      else
+                        ProductSummaryCard(
+                          sales: filteredSales,
+                          // Every sale in the period, for the expense share.
+                          periodRevenue: allSales
+                              .where(inPeriod)
+                              .fold(0.0, (s, sale) => s + sale.soldAtPrice),
+                          businessId: widget.businessId,
+                          products: {for (final p in allProducts) p.id: p},
+                        ),
+                      const SizedBox(height: 24),
+                      WeeklyTrendChart(
+                        sales: searchedSales,
+                        valueOf: matchingRevenue,
+                      ),
+                      const SizedBox(height: 24),
+                      DateFilterControls(
+                        saleDays: saleDaysOf(
+                          allSales,
+                          offsetMinutes: uiState.utcOffsetMinutes,
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+                      HeaderSection(
+                        uiState: uiState,
+                        count: filteredSales.length,
+                      ),
+                      const SizedBox(height: 12),
+                      SalesDataTable(
                         sales: filteredSales,
                         businessId: widget.businessId,
-                      )
-                    else
-                      ProductSummaryCard(
-                        sales: filteredSales,
-                        // Every sale in the period, for the expense share.
-                        periodRevenue: allSales
-                            .where(inPeriod)
-                            .fold(0.0, (s, sale) => s + sale.soldAtPrice),
-                        businessId: widget.businessId,
-                        products: {for (final p in allProducts) p.id: p},
+                        productFilter: productFilter,
                       ),
-                    const SizedBox(height: 24),
-                    WeeklyTrendChart(
-                      sales: searchedSales,
-                      valueOf: matchingRevenue,
-                    ),
-                    const SizedBox(height: 24),
-                    DateFilterControls(
-                      saleDays: saleDaysOf(
-                        allSales,
-                        offsetMinutes: uiState.utcOffsetMinutes,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-                    HeaderSection(
-                      uiState: uiState,
-                      count: filteredSales.length,
-                    ),
-                    const SizedBox(height: 12),
-                    SalesDataTable(
-                      sales: filteredSales,
-                      businessId: widget.businessId,
-                      productFilter: productFilter,
-                    ),
-                  ]),
+                    ]),
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -328,16 +343,96 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     );
   }
 
+  /// Deletes the selected sales the user may delete, after asking.
+  Future<void> _confirmDeleteSelected(
+    BuildContext context,
+    int selected,
+    int deletable,
+  ) async {
+    final skipped = selected - deletable;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text("Delete $deletable sale${deletable == 1 ? '' : 's'}?"),
+        content: Text(
+          "They'll be removed from this device and the database, and their "
+          "stock goes back to the products. This can't be undone."
+          "${skipped > 0 ? "\n\n$skipped of the selected sales can't be "
+                    "deleted by you and will be kept." : ''}",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("CANCEL"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("DELETE", style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    final ids = ref.read(dashboardUiProvider).selectedIds;
+    final count = await ref
+        .read(saleProvider(widget.businessId).notifier)
+        .deleteSales(ids, widget.businessId);
+    if (!mounted) return;
+    ref.read(dashboardUiProvider.notifier).clearSelection();
+    AppToast.success("$count sale${count == 1 ? '' : 's'} deleted");
+  }
+
   Widget _buildAppBar(
     BuildContext context,
     WidgetRef ref,
     DashboardUiState ui,
     String businessId,
     ThemeData theme,
+    List<SaleModel> sales,
   ) {
     final notifier = ref.read(dashboardUiProvider.notifier);
     final businessState = ref.watch(singleBusinessProvider(businessId));
     final access = ref.watch(businessAccessProvider(widget.businessId));
+
+    // Sales picked by long press: count, delete, close.
+    if (ui.isSelectionMode) {
+      final picked = sales.where((s) => ui.selectedIds.contains(s.id));
+      final deletable = picked.where(access.canDeleteSale).length;
+      return SliverAppBar(
+        pinned: true,
+        backgroundColor: theme.colorScheme.primary,
+        surfaceTintColor: Colors.transparent,
+        leading: IconButton(
+          tooltip: 'Cancel selection',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: notifier.clearSelection,
+        ),
+        title: Text(
+          "${ui.selectedIds.length} SELECTED",
+          style: const TextStyle(
+            fontWeight: FontWeight.w900,
+            fontSize: 14,
+            letterSpacing: 2,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: deletable == 0
+                ? "You can't delete these sales"
+                : 'Delete selected',
+            icon: const Icon(Icons.delete_outline_rounded),
+            color: Colors.red,
+            onPressed: deletable == 0
+                ? null
+                : () =>
+                      _confirmDeleteSelected(context, picked.length, deletable),
+          ),
+          const SizedBox(width: 8),
+        ],
+      );
+    }
 
     if (ui.isSearching) {
       return SliverAppBar(
@@ -390,15 +485,6 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
               ),
             ),
           ),
-        IconButton(
-          icon: Icon(
-            ui.isSelectionMode
-                ? Icons.check_circle
-                : Icons.check_circle_outline,
-            color: ui.isSelectionMode ? theme.colorScheme.primary : null,
-          ),
-          onPressed: notifier.toggleSelectionMode,
-        ),
         IconButton(
           icon: const Icon(Icons.search),
           onPressed: notifier.toggleSearch,

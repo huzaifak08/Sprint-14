@@ -130,7 +130,9 @@ List<TrendPoint> revenueTrend(
   final totals = {for (final start in starts) start: 0.0};
   for (final sale in sales) {
     final d = zoned(sale.dateTime);
-    final key = byMonth ? DateTime(d.year, d.month) : DateTime(d.year, d.month, d.day);
+    final key = byMonth
+        ? DateTime(d.year, d.month)
+        : DateTime(d.year, d.month, d.day);
     if (totals.containsKey(key)) {
       totals[key] = totals[key]! + (valueOf?.call(sale) ?? sale.soldAtPrice);
     }
@@ -373,21 +375,22 @@ class DashboardUiNotifier extends StateNotifier<DashboardUiState> {
   void removeProduct(String productId) =>
       setProductFilter({...state.productFilter}..remove(productId));
 
-  void toggleSelectionMode() {
-    state = state.copyWith(
-      isSelectionMode: !state.isSelectionMode,
-      selectedIds: {},
-    );
-  }
+  /// Long press on a sale: start selecting, with that sale picked.
+  void startSelection(String id) =>
+      state = state.copyWith(isSelectionMode: true, selectedIds: {id});
 
+  /// Leaves selection mode.
+  void clearSelection() =>
+      state = state.copyWith(isSelectionMode: false, selectedIds: {});
+
+  /// Picks or unpicks a sale; unpicking the last one leaves selection mode.
   void toggleId(String id) {
     final newIds = Set<String>.from(state.selectedIds);
-    if (newIds.contains(id)) {
-      newIds.remove(id);
-    } else {
-      newIds.add(id);
-    }
-    state = state.copyWith(selectedIds: newIds);
+    if (!newIds.remove(id)) newIds.add(id);
+    state = state.copyWith(
+      selectedIds: newIds,
+      isSelectionMode: newIds.isNotEmpty,
+    );
   }
 
   /// Steps the selected period back (-1) or forward (+1).

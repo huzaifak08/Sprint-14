@@ -87,6 +87,9 @@ class SalesDataTable extends ConsumerWidget {
 
               return DataRow(
                 selected: isSelected,
+                onLongPress: ui.isSelectionMode
+                    ? () => notifier.toggleId(sale.id)
+                    : () => notifier.startSelection(sale.id),
                 onSelectChanged: (selected) {
                   if (ui.isSelectionMode) {
                     notifier.toggleId(sale.id);

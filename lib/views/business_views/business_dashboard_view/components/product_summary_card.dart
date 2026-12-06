@@ -195,11 +195,7 @@ class ProductSummaryCard extends ConsumerWidget {
                 ),
               _stat(theme, "SALES", "${summary.saleCount}"),
               if (single != null && showStock)
-                _stat(
-                  theme,
-                  "STOCK LEFT",
-                  _stockText(single.productId, stock),
-                ),
+                _stat(theme, "STOCK LEFT", _stockText(single.productId, stock)),
             ],
           ),
           if (summary.revenue > 0) ...[

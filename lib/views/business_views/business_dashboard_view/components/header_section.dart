@@ -9,7 +9,9 @@ class HeaderSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      uiState.isSelectionMode ? "$count SELECTED" : "ALL TRANSACTIONS",
+      uiState.isSelectionMode
+          ? "TAP SALES TO SELECT MORE • $count SHOWN"
+          : "ALL TRANSACTIONS",
       style: const TextStyle(
         fontSize: 10,
         fontWeight: FontWeight.w900,
