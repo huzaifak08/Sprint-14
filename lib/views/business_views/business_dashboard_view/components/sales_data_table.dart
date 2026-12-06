@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/components/sync_status_badge.dart';
@@ -33,11 +34,14 @@ class SalesDataTable extends ConsumerWidget {
         .can(Permission.salesViewProfit);
 
     return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: theme.colorScheme.outline.withValues(alpha: 0.05),
+      decoration: glassPanel(
+        Theme.of(context),
+        BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.05),
+          ),
         ),
       ),
       child: ClipRRect(

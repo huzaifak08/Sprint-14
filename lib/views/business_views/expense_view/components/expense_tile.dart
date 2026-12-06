@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/models/expense_model.dart';
@@ -20,11 +21,14 @@ class ExpenseTile extends ConsumerWidget {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+      decoration: glassPanel(
+        Theme.of(context),
+        BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
         ),
       ),
       child: Material(

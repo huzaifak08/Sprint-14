@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/pending_sync.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/models/user_model.dart';
@@ -148,14 +149,24 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                                 label: Text('System'),
                               ),
                             ],
-                            selected: {config.themeMode},
-                            onSelectionChanged: (v) => ref
-                                .read(appSettingsProvider.notifier)
-                                .setThemeMode(v.first),
+                            // Nothing picked here while Glass is on.
+                            emptySelectionAllowed: true,
+                            selected: config.glass ? {} : {config.themeMode},
+                            onSelectionChanged: (v) {
+                              if (v.isEmpty) return;
+                              ref
+                                  .read(appSettingsProvider.notifier)
+                                  .setThemeMode(v.first);
+                            },
                           ),
                         ),
                       ],
                     ),
+                  ),
+                  _GlassThemeTile(
+                    selected: config.glass,
+                    onTap: () =>
+                        ref.read(appSettingsProvider.notifier).setGlassTheme(),
                   ),
                 ],
               ),
@@ -286,22 +297,25 @@ class _Group extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface,
+    return GlassPane(
       borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                indent: 56,
-                color: theme.dividerColor.withValues(alpha: 0.15),
-              ),
-            children[i],
+      child: Material(
+        color: panelColor(Theme.of(context)),
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  indent: 56,
+                  color: theme.dividerColor.withValues(alpha: 0.15),
+                ),
+              children[i],
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -337,6 +351,107 @@ class _TileTitle extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The premium Glass theme, picked instead of light / dark / system.
+class _GlassThemeTile extends StatelessWidget {
+  final bool selected;
+  final VoidCallback onTap;
+  const _GlassThemeTile({required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Row(
+          children: [
+            // A tiny pane of glass over the aurora gradient.
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                width: 52,
+                height: 52,
+                child: GlassBackground(
+                  animate: false,
+                  child: Center(
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'Glass',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF8E7DFA), Color(0xFF22D3EE)],
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'PREMIUM',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Frosted glass over softly drifting light',
+                    style: TextStyle(fontSize: 12, color: theme.hintColor),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              color: selected ? cs.primary : theme.hintColor,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -548,7 +663,7 @@ class _StartScreenTile extends ConsumerWidget {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: sheetColor(theme),
       builder: (_) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(

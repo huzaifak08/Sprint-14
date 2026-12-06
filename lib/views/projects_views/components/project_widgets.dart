@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
@@ -57,14 +58,17 @@ class ProjectCardShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+    return GlassPane(
+      borderRadius: BorderRadius.circular(18),
+      child: Material(
+        color: panelColor(Theme.of(context)),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        ),
+        child: Padding(padding: padding, child: child),
       ),
-      child: Padding(padding: padding, child: child),
     );
   }
 }

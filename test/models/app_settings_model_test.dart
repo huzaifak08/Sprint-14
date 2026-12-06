@@ -24,6 +24,19 @@ void main() {
     expect(back.defaultBusinessId, 'b1');
   });
 
+  test('glass round-trips and picking a mode turns it off', () {
+    const s = AppSettingsModel(glass: true);
+    final back = AppSettingsModel.fromJsonDb(s.toJsonDb());
+    expect(back.glass, isTrue);
+    expect(AppSettingsModel.fromJsonDb({'isDarkMode': 1}).glass, isFalse);
+    final off = back.copyWith(themeMode: ThemeMode.dark, glass: false);
+    expect(
+      AppSettingsModel.fromJsonDb(off.toJsonDb()).themeMode,
+      ThemeMode.dark,
+    );
+    expect(AppSettingsModel.fromJsonDb(off.toJsonDb()).glass, isFalse);
+  });
+
   test('new installs follow the system theme', () {
     expect(const AppSettingsModel().themeMode, ThemeMode.system);
   });

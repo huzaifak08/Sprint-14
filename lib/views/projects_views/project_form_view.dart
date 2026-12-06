@@ -137,7 +137,7 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
     return showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: sheetColor(Theme.of(context)),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

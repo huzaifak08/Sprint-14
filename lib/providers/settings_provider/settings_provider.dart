@@ -17,10 +17,18 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     await SettingsTable.saveSettings(updated);
   }
 
+  /// Picks light, dark or system (and turns Glass off).
   Future<void> setThemeMode(ThemeMode mode) async {
     final current = state.value ?? const AppSettingsModel();
-    if (current.themeMode == mode) return;
-    await _save(current.copyWith(themeMode: mode));
+    if (current.themeMode == mode && !current.glass) return;
+    await _save(current.copyWith(themeMode: mode, glass: false));
+  }
+
+  /// Turns the premium Glass theme on.
+  Future<void> setGlassTheme() async {
+    final current = state.value ?? const AppSettingsModel();
+    if (current.glass) return;
+    await _save(current.copyWith(glass: true));
   }
 
   /// [businessId] null = open the normal Home screen on launch.

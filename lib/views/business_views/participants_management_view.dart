@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
@@ -205,21 +207,24 @@ class _ParticipantsManagementViewState
   ) {
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.1),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(
-              alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
-            ),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
+      decoration: glassPanel(
+        Theme.of(context),
+        BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: theme.colorScheme.primary.withValues(alpha: 0.1),
           ),
-        ],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
+              ),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -386,7 +391,7 @@ class _ParticipantsManagementViewState
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: sheetColor(Theme.of(context)),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -578,13 +583,16 @@ class _StaffRosterTileItem extends ConsumerWidget {
       opacity: joined && participant.isActive ? 1.0 : 0.55,
       child: Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: !participant.isSynced
-                ? theme.colorScheme.primary.withValues(alpha: 0.3)
-                : theme.colorScheme.primary.withValues(alpha: 0.06),
+        decoration: glassPanel(
+          Theme.of(context),
+          BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: !participant.isSynced
+                  ? theme.colorScheme.primary.withValues(alpha: 0.3)
+                  : theme.colorScheme.primary.withValues(alpha: 0.06),
+            ),
           ),
         ),
         child: Row(

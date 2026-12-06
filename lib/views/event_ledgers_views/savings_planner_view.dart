@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -71,7 +72,7 @@ class _SavingsPlannerViewState extends ConsumerState<SavingsPlannerView> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: sheetColor(Theme.of(context)),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -731,117 +732,124 @@ class _EntryTile extends StatelessWidget {
       whenText = days.abs() <= 1 ? label : '$label · ${_shortDate.format(due)}';
     }
 
-    return Material(
-      color: theme.colorScheme.surface,
+    return GlassPane(
       borderRadius: BorderRadius.circular(16),
-      child: InkWell(
+      child: Material(
+        color: panelColor(Theme.of(context)),
         borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(6, 10, 16, 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: (done ? theme.dividerColor : dueColor).withValues(
-                alpha: done ? 0.5 : 0.22,
-              ),
-              width: 1.2,
-            ),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: done ? 'Mark as not done' : 'Mark as done',
-                onPressed: onToggle,
-                icon: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  transitionBuilder: (child, anim) =>
-                      ScaleTransition(scale: anim, child: child),
-                  child: done
-                      ? Icon(
-                          Icons.check_circle_rounded,
-                          key: const ValueKey('done'),
-                          size: 28,
-                          color: positiveMoneyColor(theme),
-                        )
-                      : Icon(
-                          Icons.radio_button_unchecked_rounded,
-                          key: const ValueKey('open'),
-                          size: 28,
-                          color: dueColor.withValues(alpha: 0.8),
-                        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(6, 10, 16, 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: (done ? theme.dividerColor : dueColor).withValues(
+                  alpha: done ? 0.5 : 0.22,
                 ),
+                width: 1.2,
               ),
-              const SizedBox(width: 2),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                        color: done ? theme.hintColor : null,
-                        decoration: done ? TextDecoration.lineThrough : null,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          whenText,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: dueColor,
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: done ? 'Mark as not done' : 'Mark as done',
+                  onPressed: onToggle,
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    transitionBuilder: (child, anim) =>
+                        ScaleTransition(scale: anim, child: child),
+                    child: done
+                        ? Icon(
+                            Icons.check_circle_rounded,
+                            key: const ValueKey('done'),
+                            size: 28,
+                            color: positiveMoneyColor(theme),
+                          )
+                        : Icon(
+                            Icons.radio_button_unchecked_rounded,
+                            key: const ValueKey('open'),
+                            size: 28,
+                            color: dueColor.withValues(alpha: 0.8),
                           ),
-                        ),
-                        if (entry.repeat != SavingsRepeat.none)
-                          _Badge(
-                            icon: Icons.autorenew_rounded,
-                            text: entry.repeat.label,
-                          ),
-                        if (entry.hasReminder && !done)
-                          _Badge(
-                            icon: Icons.notifications_active_outlined,
-                            text: '${_days(entry.reminderDaysBefore!)} before',
-                          ),
-                        if (!entry.isSynced)
-                          Icon(
-                            Icons.cloud_off_rounded,
-                            size: 13,
-                            color: theme.hintColor,
-                          ),
-                      ],
-                    ),
-                    if ((entry.note ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 4),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        entry.note!,
+                        entry.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: theme.hintColor),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: done ? theme.hintColor : null,
+                          decoration: done ? TextDecoration.lineThrough : null,
+                        ),
                       ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            whenText,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: dueColor,
+                            ),
+                          ),
+                          if (entry.repeat != SavingsRepeat.none)
+                            _Badge(
+                              icon: Icons.autorenew_rounded,
+                              text: entry.repeat.label,
+                            ),
+                          if (entry.hasReminder && !done)
+                            _Badge(
+                              icon: Icons.notifications_active_outlined,
+                              text:
+                                  '${_days(entry.reminderDaysBefore!)} before',
+                            ),
+                          if (!entry.isSynced)
+                            Icon(
+                              Icons.cloud_off_rounded,
+                              size: 13,
+                              color: theme.hintColor,
+                            ),
+                        ],
+                      ),
+                      if ((entry.note ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          entry.note!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.hintColor,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                _fmt(entry.amount),
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 16,
-                  color: done ? theme.hintColor : null,
+                const SizedBox(width: 8),
+                Text(
+                  _fmt(entry.amount),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                    color: done ? theme.hintColor : null,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

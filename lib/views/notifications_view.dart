@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/models/notification_model.dart';
@@ -163,14 +164,17 @@ class _NotificationCardItem extends ConsumerWidget {
     final iconColor = kind.color;
 
     return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: !notification.isRead
-              ? theme.colorScheme.primary.withValues(alpha: 0.15)
-              : theme.colorScheme.primary.withValues(alpha: 0.04),
-          width: !notification.isRead ? 1.5 : 1,
+      decoration: glassPanel(
+        Theme.of(context),
+        BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: !notification.isRead
+                ? theme.colorScheme.primary.withValues(alpha: 0.15)
+                : theme.colorScheme.primary.withValues(alpha: 0.04),
+            width: !notification.isRead ? 1.5 : 1,
+          ),
         ),
       ),
       child: Material(

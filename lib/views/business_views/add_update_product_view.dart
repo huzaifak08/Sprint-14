@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
@@ -347,7 +348,7 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
                 child: Container(
                   width: MediaQuery.of(context).size.width - 48,
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
+                    color: sheetColor(theme),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: ListView.builder(

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/category_selector.dart';
 import 'package:digital_munshi/components/sync_status_badge.dart';
@@ -86,18 +88,15 @@ class _ManageProductsViewState extends ConsumerState<ManageProductsView> {
               return SliverPadding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
                 sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final product = filteredProducts[index];
-                      return _ProductCatalogCard(
-                        product: product,
-                        businessId: widget.businessId,
-                        stock: stockLevels[product.id] ?? product.currentStock,
-                        currency: currency,
-                      );
-                    },
-                    childCount: filteredProducts.length,
-                  ),
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final product = filteredProducts[index];
+                    return _ProductCatalogCard(
+                      product: product,
+                      businessId: widget.businessId,
+                      stock: stockLevels[product.id] ?? product.currentStock,
+                      currency: currency,
+                    );
+                  }, childCount: filteredProducts.length),
                 ),
               );
             },
@@ -114,7 +113,7 @@ class _ManageProductsViewState extends ConsumerState<ManageProductsView> {
       pinned: true,
       centerTitle: true,
       elevation: 0,
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: barColor(theme, theme.colorScheme.surface),
       title: Text(
         "PRODUCT CATALOG",
         style: TextStyle(
@@ -203,11 +202,14 @@ class _ProductCatalogCard extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: theme.colorScheme.outline.withValues(alpha: 0.1),
+      decoration: glassPanel(
+        Theme.of(context),
+        BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: theme.colorScheme.outline.withValues(alpha: 0.1),
+          ),
         ),
       ),
       child: InkWell(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 
 /// Chip colors from the app theme: selected chips use the primary color
 /// (blue in light mode, gold in dark mode) instead of Material's default
@@ -32,13 +33,25 @@ ButtonStyle themedSegments(ThemeData theme, {bool compact = false}) {
 }
 
 /// Green used for money coming in / being owed, readable in both themes.
-Color positiveMoneyColor(ThemeData theme) =>
-    theme.brightness == Brightness.light
+Color positiveMoneyColor(ThemeData theme) => isGlass(theme)
+    ? glassPositive
+    : theme.brightness == Brightness.light
     ? const Color(0xFF2E9E5B)
     : const Color(0xFF4ADE80);
 
 /// Red used for money going out / owed, readable in both themes.
-Color negativeMoneyColor(ThemeData theme) =>
-    theme.brightness == Brightness.light
+Color negativeMoneyColor(ThemeData theme) => isGlass(theme)
+    ? glassNegative
+    : theme.brightness == Brightness.light
     ? const Color(0xFFE5484D)
     : const Color(0xFFFF6B6B);
+
+/// Background for bottom sheets and dialogs. In the glass theme the surface
+/// is see-through, so sheets use its frosted sheet colour instead.
+Color sheetColor(ThemeData theme) =>
+    theme.extension<GlassStyle>()?.sheet ?? theme.colorScheme.surface;
+
+/// Background for a pinned app bar that would otherwise use [normal]. In the
+/// glass theme the bar is clear and frosts when content scrolls under it.
+Color barColor(ThemeData theme, Color normal) =>
+    theme.extension<GlassStyle>()?.bar ?? normal;

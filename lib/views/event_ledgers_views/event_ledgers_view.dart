@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
@@ -160,7 +161,7 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: sheetColor(Theme.of(context)),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -195,94 +196,97 @@ class _EventLedgerCard extends StatelessWidget {
     final theme = Theme.of(context);
     final accent = EventKindInfo.of(ledger.kind).accent(theme);
 
-    return Material(
-      color: theme.colorScheme.surface,
+    return GlassPane(
       borderRadius: BorderRadius.circular(16),
-      child: InkWell(
+      child: Material(
+        color: panelColor(Theme.of(context)),
         borderRadius: BorderRadius.circular(16),
-        onTap: onOpen,
-        onLongPress: isOwner ? () => _showOwnerMenu(context) : null,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: accent.withValues(alpha: 0.18),
-              width: 1.5,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(eventLabelIcon(ledger), color: accent),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onOpen,
+          onLongPress: isOwner ? () => _showOwnerMenu(context) : null,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: accent.withValues(alpha: 0.18),
+                width: 1.5,
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ledger.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(eventLabelIcon(ledger), color: accent),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        ledger.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        EventKindPill(kind: ledger.kind),
-                        Flexible(
-                          child: Text(
-                            '  ${_titleCase(ledger.type)} · '
-                            '${DateFormat('d MMM yyyy').format(ledger.createdAt)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: theme.hintColor,
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          EventKindPill(kind: ledger.kind),
+                          Flexible(
+                            child: Text(
+                              '  ${_titleCase(ledger.type)} · '
+                              '${DateFormat('d MMM yyyy').format(ledger.createdAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: theme.hintColor,
+                              ),
                             ),
                           ),
-                        ),
-                        if (!ledger.isSynced) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.cloud_off_rounded,
-                            size: 13,
-                            color: theme.hintColor,
-                          ),
+                          if (!ledger.isSynced) ...[
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.cloud_off_rounded,
+                              size: 13,
+                              color: theme.hintColor,
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (isOwner)
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_vert_rounded, color: theme.hintColor),
-                  onSelected: (action) {
-                    if (action == 'edit') onEdit();
-                    if (action == 'delete') onDelete();
-                  },
-                  itemBuilder: (context) => _menuItems(theme),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Icon(
-                    Icons.chevron_right_rounded,
-                    color: theme.hintColor,
+                      ),
+                    ],
                   ),
                 ),
-            ],
+                if (isOwner)
+                  PopupMenuButton<String>(
+                    icon: Icon(Icons.more_vert_rounded, color: theme.hintColor),
+                    onSelected: (action) {
+                      if (action == 'edit') onEdit();
+                      if (action == 'delete') onDelete();
+                    },
+                    itemBuilder: (context) => _menuItems(theme),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      color: theme.hintColor,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -321,7 +325,7 @@ class _EventLedgerCard extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
-      backgroundColor: theme.colorScheme.surface,
+      backgroundColor: sheetColor(theme),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

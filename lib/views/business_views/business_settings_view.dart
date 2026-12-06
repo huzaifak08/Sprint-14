@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/views/business_views/activity_log_view.dart';
 import 'package:digital_munshi/permissions/permission_grant.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -203,16 +204,19 @@ class _Card extends StatelessWidget {
     final theme = Theme.of(context);
     // A Material (not a decorated Container) so the ListTiles inside can
     // paint their ink splashes on it.
-    return Material(
-      color: theme.colorScheme.surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: theme.colorScheme.primary.withValues(alpha: 0.08),
+    return GlassPane(
+      borderRadius: BorderRadius.circular(20),
+      child: Material(
+        color: panelColor(Theme.of(context)),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+            color: theme.colorScheme.primary.withValues(alpha: 0.08),
+          ),
         ),
+        child: child,
       ),
-      child: child,
     );
   }
 }

@@ -156,7 +156,7 @@ class _ToastCardState extends State<_ToastCard>
                   constraints: const BoxConstraints(maxWidth: 560),
                   padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
                   decoration: BoxDecoration(
-                    color: cs.surface,
+                    color: sheetColor(Theme.of(context)),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: accent.withValues(alpha: 0.35)),
                     boxShadow: [

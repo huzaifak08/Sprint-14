@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/cache_owner.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/theme.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
@@ -71,9 +72,13 @@ class MyApp extends ConsumerWidget {
           debugShowCheckedModeBanner: false,
           navigatorKey: AppData.shared.navigatorKey,
           title: appName,
-          theme: lightTheme,
-          darkTheme: darkTheme,
+          theme: config.glass ? glassTheme : lightTheme,
+          darkTheme: config.glass ? glassTheme : darkTheme,
           themeMode: config.themeMode,
+          // The shared glass backdrop behind every screen.
+          builder: config.glass
+              ? (context, child) => GlassBackground(child: child!)
+              : null,
           initialRoute: RouteName.splashView,
           onGenerateRoute: Routes.generateRoute,
         );
