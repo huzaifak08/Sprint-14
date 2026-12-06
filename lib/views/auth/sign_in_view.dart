@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,7 +144,7 @@ class _SignInViewState extends ConsumerState<SignInView> {
                         child: TextButton(
                           onPressed: _loading
                               ? null
-                              : () => showDialog<void>(
+                              : () => showAppDialog<void>(
                                   context: context,
                                   builder: (_) => _ForgotPasswordDialog(
                                     initialEmail: _emailController.text,

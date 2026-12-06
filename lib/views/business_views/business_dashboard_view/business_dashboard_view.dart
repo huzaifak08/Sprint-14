@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_toast.dart';
@@ -351,7 +353,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     int deletable,
   ) async {
     final skipped = selected - deletable;
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -403,6 +405,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
       final deletable = picked.where(access.canDeleteSale).length;
       return SliverAppBar(
         pinned: true,
+        flexibleSpace: glassBarBlur(theme),
         backgroundColor: theme.colorScheme.primary,
         surfaceTintColor: Colors.transparent,
         leading: IconButton(
@@ -438,6 +441,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     if (ui.isSearching) {
       return SliverAppBar(
         pinned: true,
+        flexibleSpace: glassBarBlur(theme),
         backgroundColor: barColor(theme, theme.colorScheme.surface),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -459,6 +463,7 @@ class _BusinessDashboardViewState extends ConsumerState<BusinessDashboardView>
     }
     return SliverAppBar(
       pinned: true,
+      flexibleSpace: glassBarBlur(theme),
       backgroundColor: barColor(theme, theme.scaffoldBackgroundColor),
       surfaceTintColor: Colors.transparent,
       title: Text(

@@ -945,6 +945,7 @@ class _SavingsEntrySheetState extends ConsumerState<SavingsEntrySheet> {
     final today = dateOnly(DateTime.now());
     final picked = await showDatePicker(
       context: context,
+      builder: glassDialogBuilder,
       initialDate: _due ?? today.add(const Duration(days: 7)),
       firstDate: DateTime(today.year - 1),
       lastDate: DateTime(today.year + 10),
@@ -961,6 +962,7 @@ class _SavingsEntrySheetState extends ConsumerState<SavingsEntrySheet> {
   Future<void> _pickTime() async {
     final picked = await showTimePicker(
       context: context,
+      builder: glassDialogBuilder,
       initialTime: TimeOfDay(
         hour: _reminderMinute ~/ 60,
         minute: _reminderMinute % 60,
@@ -976,7 +978,7 @@ class _SavingsEntrySheetState extends ConsumerState<SavingsEntrySheet> {
     final controller = TextEditingController(
       text: reminderDayChoices.contains(_reminderDays) ? '' : '$_reminderDays',
     );
-    final days = await showDialog<int>(
+    final days = await showAppDialog<int>(
       context: context,
       builder: (ctx) {
         void submit() {
@@ -1080,7 +1082,7 @@ class _SavingsEntrySheetState extends ConsumerState<SavingsEntrySheet> {
   Future<void> _delete() async {
     final entry = widget.entry!;
     final navigator = Navigator.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete payment?'),

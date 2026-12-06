@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -343,50 +345,54 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
             return Align(
               alignment: Alignment.topLeft,
               child: Material(
-                elevation: 4,
+                elevation: isGlass(theme) ? 0 : 4,
+                color: underBlur(theme, theme.canvasColor),
                 borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  width: MediaQuery.of(context).size.width - 48,
-                  decoration: BoxDecoration(
-                    color: sheetColor(theme),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: ListView.builder(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    itemCount: options.length,
-                    itemBuilder: (BuildContext context, int index) {
-                      final String option = options.elementAt(index);
-                      return GestureDetector(
-                        onTap: () => onSelected(option),
-                        child: Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: 4,
-                            left: 8,
-                            top: 4,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.history,
-                                size: 18,
-                                color: Colors.grey,
-                              ),
-
-                              const SizedBox(width: 12),
-
-                              Text(
-                                option,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.redAccent,
+                child: GlassBlur(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    width: MediaQuery.of(context).size.width - 48,
+                    decoration: BoxDecoration(
+                      color: underBlur(theme, sheetColor(theme)),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: ListView.builder(
+                      padding: EdgeInsets.zero,
+                      shrinkWrap: true,
+                      itemCount: options.length,
+                      itemBuilder: (BuildContext context, int index) {
+                        final String option = options.elementAt(index);
+                        return GestureDetector(
+                          onTap: () => onSelected(option),
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: 4,
+                              left: 8,
+                              top: 4,
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.history,
+                                  size: 18,
+                                  color: Colors.grey,
                                 ),
-                              ),
-                            ],
+
+                                const SizedBox(width: 12),
+
+                                Text(
+                                  option,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.redAccent,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -616,7 +622,7 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
   }
 
   void _confirmDelete(BuildContext context) {
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),

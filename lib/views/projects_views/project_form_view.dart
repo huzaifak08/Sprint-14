@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -161,7 +162,7 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
 
   /// True = replace the current codes, false = add to them, null = cancel.
   Future<bool?> _askReplaceOrAdd(int foundCount) {
-    return showDialog<bool>(
+    return showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("Backup codes found"),
@@ -194,6 +195,7 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
         : _startDate;
     final picked = await showDatePicker(
       context: context,
+      builder: glassDialogBuilder,
       initialDate: current,
       firstDate: isStart ? DateTime(2000) : _startDate,
       lastDate: DateTime(2100),

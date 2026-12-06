@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 
@@ -152,57 +153,63 @@ class _ToastCardState extends State<_ToastCard>
               },
               child: Material(
                 color: Colors.transparent,
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
-                  decoration: BoxDecoration(
-                    color: sheetColor(Theme.of(context)),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: accent.withValues(alpha: 0.35)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: theme.brightness == Brightness.dark
-                              ? 0.5
-                              : 0.12,
+                child: GlassBlur(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+                    decoration: BoxDecoration(
+                      color: underBlur(theme, sheetColor(theme)),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: accent.withValues(alpha: 0.35)),
+                      // Under see-through glass a shadow would show inside.
+                      boxShadow: isGlass(theme)
+                          ? null
+                          : [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: theme.brightness == Brightness.dark
+                                      ? 0.5
+                                      : 0.12,
+                                ),
+                                blurRadius: 24,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(icon, color: accent, size: 22),
                         ),
-                        blurRadius: 24,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.14),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(icon, color: accent, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          widget.message,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: cs.onSurface,
-                            height: 1.3,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            widget.message,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurface,
+                              height: 1.3,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: 'Dismiss',
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: 18,
-                          color: theme.hintColor,
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Dismiss',
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: theme.hintColor,
+                          ),
+                          onPressed: dismiss,
                         ),
-                        onPressed: dismiss,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

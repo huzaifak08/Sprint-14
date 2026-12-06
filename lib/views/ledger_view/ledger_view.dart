@@ -522,6 +522,7 @@ Future<DateTimeRange?> _pickRange(
   final now = DateTime.now();
   return showDateRangePicker(
     context: context,
+    builder: glassDialogBuilder,
     firstDate: DateTime(2000),
     lastDate: DateTime(now.year + 5),
     initialDateRange: initial,
@@ -659,7 +660,7 @@ class _ResultsBar extends ConsumerWidget {
   ) async {
     final count = ids.length;
     final noun = count == 1 ? 'transaction' : 'transactions';
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),

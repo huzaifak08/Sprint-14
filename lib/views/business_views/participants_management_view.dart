@@ -488,7 +488,7 @@ class _ParticipantsManagementViewState
     List<BusinessRole> roles,
   ) {
     String roleSelection = participant.role;
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text(

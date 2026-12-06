@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter_svg/svg.dart';
@@ -276,38 +277,40 @@ class AuthEmailField extends StatelessWidget {
           alignment: Alignment.topLeft,
           child: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Material(
-              elevation: 8,
-              color: sheetColor(theme),
+            child: GlassBlur(
               borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: 240,
-                  maxWidth: MediaQuery.of(context).size.width - 48,
-                ),
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  shrinkWrap: true,
-                  children: [
-                    for (final email in options)
-                      ListTile(
-                        dense: true,
-                        leading: CircleAvatar(
-                          radius: 14,
-                          backgroundColor: theme.colorScheme.primary.withValues(
-                            alpha: 0.12,
+              child: Material(
+                elevation: isGlass(theme) ? 0 : 8,
+                color: underBlur(theme, sheetColor(theme)),
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: 240,
+                    maxWidth: MediaQuery.of(context).size.width - 48,
+                  ),
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    shrinkWrap: true,
+                    children: [
+                      for (final email in options)
+                        ListTile(
+                          dense: true,
+                          leading: CircleAvatar(
+                            radius: 14,
+                            backgroundColor: theme.colorScheme.primary
+                                .withValues(alpha: 0.12),
+                            child: Icon(
+                              Icons.history_rounded,
+                              size: 16,
+                              color: theme.colorScheme.primary,
+                            ),
                           ),
-                          child: Icon(
-                            Icons.history_rounded,
-                            size: 16,
-                            color: theme.colorScheme.primary,
-                          ),
+                          title: Text(email),
+                          onTap: () => onSelected(email),
                         ),
-                        title: Text(email),
-                        onTap: () => onSelected(email),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

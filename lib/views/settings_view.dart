@@ -745,7 +745,7 @@ class _LogoutButton extends ConsumerWidget {
   }
 
   void _confirm(BuildContext context) {
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const _LogoutDialog(),

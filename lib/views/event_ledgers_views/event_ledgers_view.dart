@@ -125,7 +125,7 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
     final what = ledger.isSavings
         ? "all of its planned payments and reminders"
         : "all of its members and transactions";
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text("Delete event?"),

@@ -134,7 +134,7 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
   // ---------------------------------------------------------------- account
 
   Future<void> _sendPasswordReset(UserModel user) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Change password?'),

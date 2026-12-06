@@ -38,7 +38,7 @@ String _payerName(
 }
 
 Future<bool> _confirmDelete(BuildContext context, String what) async {
-  final result = await showDialog<bool>(
+  final result = await showAppDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: Text('Delete $what?'),
@@ -1313,7 +1313,7 @@ class _MembersSheetState extends ConsumerState<_MembersSheet> {
 
   Future<void> _rename(EventParticipantModel p) async {
     final controller = TextEditingController(text: p.displayName);
-    final newName = await showDialog<String>(
+    final newName = await showAppDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Rename member'),

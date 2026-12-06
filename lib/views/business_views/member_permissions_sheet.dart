@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -266,6 +267,7 @@ class MemberPermissionsSheet extends ConsumerWidget {
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
+      builder: glassDialogBuilder,
       firstDate: now,
       lastDate: now.add(const Duration(days: 365)),
       initialDate: now.add(const Duration(days: 1)),
@@ -274,6 +276,7 @@ class MemberPermissionsSheet extends ConsumerWidget {
     if (date == null || !context.mounted) return null;
     final time = await showTimePicker(
       context: context,
+      builder: glassDialogBuilder,
       initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))),
       helpText: 'Until what time?',
     );

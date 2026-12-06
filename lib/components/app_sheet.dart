@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 
@@ -66,24 +64,12 @@ class GlassSheetFrame extends StatelessWidget {
     this.handle = false,
   });
 
-  // Saturate 180 %, like CSS `saturate(180%)`.
-  static final _filter = ui.ImageFilter.compose(
-    outer: const ColorFilter.matrix(_saturate),
-    inner: ui.ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-  );
-  static const _saturate = <double>[
-    1.62992, -0.57216, -0.05776, 0, 0, //
-    -0.17008, 1.22784, -0.05776, 0, 0, //
-    -0.17008, -0.57216, 1.74224, 0, 0, //
-    0, 0, 0, 1, 0, //
-  ];
-
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: borderRadius,
       child: BackdropFilter(
-        filter: _filter,
+        filter: glassBlurFilter(),
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: borderRadius,
@@ -123,4 +109,25 @@ class GlassSheetFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+/// `showDialog`, with a full-screen frosted blur behind the dialog in the
+/// glass theme. Same as `showDialog` in the other themes.
+Future<T?> showAppDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) {
+  if (!isGlass(Theme.of(context))) {
+    return showDialog<T>(
+      context: context,
+      builder: builder,
+      barrierDismissible: barrierDismissible,
+    );
+  }
+  return showDialog<T>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    builder: (ctx) => glassDialogBuilder(ctx, builder(ctx)),
+  );
 }

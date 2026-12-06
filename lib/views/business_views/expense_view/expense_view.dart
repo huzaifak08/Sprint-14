@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -56,6 +57,7 @@ class _ExpenseViewState extends ConsumerState<ExpenseView> {
             onPressed: () async {
               final picked = await showDatePicker(
                 context: context,
+                builder: glassDialogBuilder,
                 initialDate: selectedDate,
                 firstDate: DateTime(2020),
                 lastDate: DateTime.now(),

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:flutter/services.dart';
@@ -417,7 +419,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
   /// Shown instead of [_confirmOverStock] when the business setting
   /// "Allow sales beyond stock" is off.
   Future<void> _showStockBlocked(List<String> shortfalls) {
-    return showDialog<void>(
+    return showAppDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -437,7 +439,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
   }
 
   Future<bool> _confirmOverStock(List<String> shortfalls) async {
-    final result = await showDialog<bool>(
+    final result = await showAppDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -612,7 +614,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
   }
 
   void _confirmDelete(BuildContext context) {
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (_) {
         return AlertDialog(
@@ -653,6 +655,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
       onTap: () async {
         final d = await showDatePicker(
           context: context,
+          builder: glassDialogBuilder,
           initialDate: _selectedDate,
           firstDate: DateTime(2020),
           lastDate: DateTime.now(),

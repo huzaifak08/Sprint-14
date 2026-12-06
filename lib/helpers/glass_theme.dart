@@ -33,8 +33,13 @@ const _orange = Color(0xFFFF9F0A);
 
 /// Graphite glass used where there's no blur behind (sheets, dialogs).
 const _sheet = Color(0xF21C1C22);
-const _bar = Color(0xE616161C);
-const _barrier = Color(0xA6000000);
+
+/// Pinned app bars, over a real blur.
+const _bar = Color(0xB316161C);
+
+/// Dialogs and pickers: translucent, over a full-screen blur.
+const _dialog = Color(0xD11C1C22);
+const _barrier = Color(0x73000000);
 
 /// The accent gradient (blue → purple → pink) used for highlights.
 const glassAccentGradient = LinearGradient(
@@ -71,6 +76,93 @@ final WidgetStateColor glassBarColor = WidgetStateColor.resolveWith(
   (states) =>
       states.contains(WidgetState.scrolledUnder) ? _bar : Colors.transparent,
 );
+
+// =========================================================================
+// BLUR
+// =========================================================================
+
+/// Frosted-glass filter: blur, then deepen the colours (CSS
+/// `blur(..) saturate(180%)`).
+ui.ImageFilter glassBlurFilter([double sigma = 30]) => ui.ImageFilter.compose(
+  outer: const ColorFilter.matrix(_saturate180),
+  inner: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+);
+
+const _saturate180 = <double>[
+  1.62992, -0.57216, -0.05776, 0, 0, //
+  -0.17008, 1.22784, -0.05776, 0, 0, //
+  -0.17008, -0.57216, 1.74224, 0, 0, //
+  0, 0, 0, 1, 0, //
+];
+
+/// Real frosted glass behind [child]: what's behind is blurred (clipped to
+/// [borderRadius]) under a translucent graphite [tint] with a hairline rim.
+/// Just [child] outside the glass theme.
+class GlassBlur extends StatelessWidget {
+  final BorderRadius borderRadius;
+  final Color tint;
+  final Widget child;
+
+  const GlassBlur({
+    super.key,
+    required this.borderRadius,
+    required this.child,
+    this.tint = const Color(0xB81C1C22),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isGlass(Theme.of(context))) return child;
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: BackdropFilter(
+        filter: glassBlurFilter(24),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tint,
+            borderRadius: borderRadius,
+            border: Border.all(color: _white(0.14)),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// [normal] outside the glass theme; clear inside it, where a [GlassBlur]
+/// behind paints the glass.
+Color underBlur(ThemeData theme, Color normal) =>
+    isGlass(theme) ? Colors.transparent : normal;
+
+/// `flexibleSpace` for a pinned app bar: blurs the content scrolling under
+/// it in the glass theme; null (nothing) otherwise.
+Widget? glassBarBlur(ThemeData theme) => isGlass(theme)
+    ? ClipRect(
+        child: BackdropFilter(
+          filter: glassBlurFilter(24),
+          child: const SizedBox.expand(),
+        ),
+      )
+    : null;
+
+/// Puts a full-screen blur behind a dialog in the glass theme. Use as the
+/// `builder` of `showDatePicker` / `showTimePicker`, or via `showAppDialog`.
+Widget glassDialogBuilder(BuildContext context, Widget? child) {
+  if (!isGlass(Theme.of(context))) return child!;
+  return Stack(
+    children: [
+      // Unclipped, so it blurs the whole screen; fades in with the dialog.
+      Positioned.fill(
+        child: BackdropFilter(
+          filter: glassBlurFilter(18),
+          child: const SizedBox.expand(),
+        ),
+      ),
+      child!,
+    ],
+  );
+}
 
 // =========================================================================
 // PANES
@@ -685,7 +777,7 @@ final ThemeData glassTheme = () {
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: _sheet,
+      backgroundColor: _dialog,
       surfaceTintColor: Colors.transparent,
       barrierColor: _barrier,
       shape: rounded(28, hairline),
@@ -802,7 +894,7 @@ final ThemeData glassTheme = () {
     ),
 
     datePickerTheme: DatePickerThemeData(
-      backgroundColor: _sheet,
+      backgroundColor: _dialog,
       surfaceTintColor: Colors.transparent,
       headerBackgroundColor: Colors.transparent,
       headerForegroundColor: _text,
@@ -818,7 +910,7 @@ final ThemeData glassTheme = () {
       cancelButtonStyle: TextButton.styleFrom(foregroundColor: _muted),
     ),
     timePickerTheme: TimePickerThemeData(
-      backgroundColor: _sheet,
+      backgroundColor: _dialog,
       shape: rounded(28, hairline),
       dialHandColor: _blue,
       dialTextColor: _text,

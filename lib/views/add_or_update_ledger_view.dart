@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/constants.dart';
@@ -178,6 +180,7 @@ class _AddOrUpdateLedgerViewState extends ConsumerState<AddOrUpdateLedgerView> {
                       final DateTime now = DateTime.now();
                       final DateTime? pickedDate = await showDatePicker(
                         context: context,
+                        builder: glassDialogBuilder,
                         initialDate: _selectedDate,
                         firstDate: DateTime(2020),
                         lastDate: now,
@@ -274,7 +277,7 @@ class _AddOrUpdateLedgerViewState extends ConsumerState<AddOrUpdateLedgerView> {
 
   // The Delete Confirmation Dialog
   void _showDeleteDialog() {
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),

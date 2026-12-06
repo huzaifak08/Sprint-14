@@ -111,6 +111,7 @@ class _ManageProductsViewState extends ConsumerState<ManageProductsView> {
     return SliverAppBar(
       expandedHeight: 80,
       pinned: true,
+      flexibleSpace: glassBarBlur(theme),
       centerTitle: true,
       elevation: 0,
       backgroundColor: barColor(theme, theme.colorScheme.surface),

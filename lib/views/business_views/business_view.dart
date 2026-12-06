@@ -250,7 +250,7 @@ class _BusinessCard extends ConsumerWidget {
 
 extension on _BusinessCard {
   void _confirmDelete(BuildContext context, WidgetRef ref) {
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
