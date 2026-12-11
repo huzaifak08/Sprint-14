@@ -12,9 +12,6 @@ enum PaymentStatus {
 /// A client app project, stored at `users/{uid}/projects/{id}` and cached
 /// locally in SQLite (see ProjectTable).
 class ProjectModel {
-  /// Number of steps in a project's workflow; [currentStep] runs 0..this.
-  static const int totalSteps = 10;
-
   final String id;
   final String appName;
   final String owner;
@@ -27,7 +24,6 @@ class ProjectModel {
 
   final DateTime createdAt;
   final DateTime endDate;
-  final int currentStep;
   final PaymentStatus paymentStatus;
 
   /// Testing day as last reported, and when it was reported.
@@ -53,7 +49,6 @@ class ProjectModel {
     required this.backupCodes,
     required this.createdAt,
     required this.endDate,
-    required this.currentStep,
     required this.paymentStatus,
     this.testingDayAtUpdate,
     this.testingUpdateDate,
@@ -64,11 +59,9 @@ class ProjectModel {
   });
 
   bool get isPaid => paymentStatus == PaymentStatus.paid;
-  bool get isCompleted => currentStep >= totalSteps;
 
   /// Still running: ends today or later.
   bool get isActive => daysLeft >= 0;
-  double get progress => (currentStep / totalSteps).clamp(0.0, 1.0);
 
   /// Whole calendar days until [endDate] (negative once it has passed).
   int get daysLeft {
@@ -89,7 +82,6 @@ class ProjectModel {
     List<String>? backupCodes,
     DateTime? createdAt,
     DateTime? endDate,
-    int? currentStep,
     PaymentStatus? paymentStatus,
     int? testingDayAtUpdate,
     DateTime? testingUpdateDate,
@@ -109,7 +101,6 @@ class ProjectModel {
       backupCodes: backupCodes ?? this.backupCodes,
       createdAt: createdAt ?? this.createdAt,
       endDate: endDate ?? this.endDate,
-      currentStep: currentStep ?? this.currentStep,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       testingDayAtUpdate: clearTesting
           ? null
@@ -136,7 +127,6 @@ class ProjectModel {
       'backupCodes': backupCodes,
       'createdAt': Timestamp.fromDate(createdAt),
       'endDate': Timestamp.fromDate(endDate),
-      'currentStep': currentStep,
       'paymentStatus': paymentStatus.name,
       'testingDayAtUpdate': testingDayAtUpdate,
       'testingUpdateDate': _timestamp(testingUpdateDate),
@@ -160,7 +150,6 @@ class ProjectModel {
       ],
       createdAt: createdAt,
       endDate: _date(map['endDate']) ?? createdAt,
-      currentStep: (map['currentStep'] as num?)?.toInt() ?? 0,
       paymentStatus: PaymentStatus.parse(map['paymentStatus']),
       testingDayAtUpdate: (map['testingDayAtUpdate'] as num?)?.toInt(),
       testingUpdateDate: _date(map['testingUpdateDate']),
@@ -181,7 +170,6 @@ class ProjectModel {
       'backupCodes': jsonEncode(backupCodes),
       'createdAt': createdAt.toIso8601String(),
       'endDate': endDate.toIso8601String(),
-      'currentStep': currentStep,
       'paymentStatus': paymentStatus.name,
       'testingDayAtUpdate': testingDayAtUpdate,
       'testingUpdateDate': testingUpdateDate?.toIso8601String(),
@@ -204,7 +192,6 @@ class ProjectModel {
       backupCodes: _decodeCodes(json['backupCodes']),
       createdAt: createdAt,
       endDate: _date(json['endDate']) ?? createdAt,
-      currentStep: (json['currentStep'] as num?)?.toInt() ?? 0,
       paymentStatus: PaymentStatus.parse(json['paymentStatus']),
       testingDayAtUpdate: (json['testingDayAtUpdate'] as num?)?.toInt(),
       testingUpdateDate: _date(json['testingUpdateDate']),

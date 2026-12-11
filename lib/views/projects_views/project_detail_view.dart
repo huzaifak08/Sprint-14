@@ -213,40 +213,6 @@ class _HeroHeader extends StatelessWidget {
               PaymentChip(status: project.paymentStatus, onPrimary: true),
             ],
           ),
-          const SizedBox(height: 22),
-          Row(
-            children: [
-              Text(
-                project.isCompleted ? "COMPLETED" : "PROGRESS",
-                style: TextStyle(
-                  color: onPrimary.withValues(alpha: 0.7),
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                "STEP ${project.currentStep} OF ${ProjectModel.totalSteps}",
-                style: TextStyle(
-                  color: onPrimary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: project.progress,
-              minHeight: 8,
-              backgroundColor: onPrimary.withValues(alpha: 0.2),
-              color: onPrimary,
-            ),
-          ),
         ],
       ),
     );

@@ -4,7 +4,7 @@ import 'package:digital_munshi/models/project_model.dart';
 import 'package:digital_munshi/services/project_pdf_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-ProjectModel _project({int codes = 10, int step = 7}) => ProjectModel.fromMap({
+ProjectModel _project({int codes = 10}) => ProjectModel.fromMap({
   'id': 'p1',
   'appName': 'Sample App',
   'owner': 'Alex Client',
@@ -16,7 +16,6 @@ ProjectModel _project({int codes = 10, int step = 7}) => ProjectModel.fromMap({
   ],
   'createdAt': Timestamp.fromDate(DateTime(2026, 3, 4)),
   'endDate': Timestamp.fromDate(DateTime.now().add(const Duration(days: 6))),
-  'currentStep': step,
   'paymentStatus': 'unpaid',
   'testingDayAtUpdate': 9,
   'testingUpdateDate': Timestamp.fromDate(DateTime(2026, 3, 18)),
@@ -35,7 +34,7 @@ void main() {
   final cases = {
     'standard': (_project(), true),
     'withheld': (_project(), false),
-    'many_codes': (_project(codes: 60, step: 10), true),
+    'many_codes': (_project(codes: 60), true),
     'empty': (
       ProjectModel.fromMap({'id': 'e', 'createdAt': Timestamp.now()}),
       true,

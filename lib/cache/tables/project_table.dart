@@ -21,7 +21,6 @@ class ProjectTable {
         backupCodes TEXT NOT NULL,
         createdAt TEXT NOT NULL,
         endDate TEXT NOT NULL,
-        currentStep INTEGER NOT NULL,
         paymentStatus TEXT NOT NULL,
         testingDayAtUpdate INTEGER,
         testingUpdateDate TEXT,
@@ -32,6 +31,29 @@ class ProjectTable {
       )
     ''');
     dev.log("Project Table Created", name: "ProjectTable");
+  }
+
+  /// v25: drops the old `currentStep` column (project steps are no longer
+  /// tracked). SQLite can't reliably drop a NOT NULL column on older Android
+  /// versions, so the table is rebuilt and every row (including unsynced
+  /// edits) is copied across.
+  static Future<void> migrateV25(Database db) async {
+    final info = await db.rawQuery('PRAGMA table_info($tableName)');
+    if (info.isEmpty || !info.any((c) => c['name'] == 'currentStep')) return;
+
+    const old = '${tableName}_v24';
+    const columns =
+        'id, appName, owner, email, password, keystorePassword, backupCodes, '
+        'createdAt, endDate, paymentStatus, testingDayAtUpdate, '
+        'testingUpdateDate, updatedAt, isSynced, lastSyncAttempt, isDeleted';
+
+    await db.execute('DROP TABLE IF EXISTS $old');
+    await db.execute('ALTER TABLE $tableName RENAME TO $old');
+    await createTable(db);
+    await db.execute(
+      'INSERT INTO $tableName ($columns) SELECT $columns FROM $old',
+    );
+    await db.execute('DROP TABLE $old');
   }
 
   /// --- VISIBLE PROJECTS (newest first) ---

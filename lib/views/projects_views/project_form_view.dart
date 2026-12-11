@@ -46,10 +46,6 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
   late DateTime _startDate = _initial?.createdAt ?? _today();
   late DateTime _endDate =
       _initial?.endDate ?? _startDate.add(_defaultDuration);
-  late int _step = (_initial?.currentStep ?? 0).clamp(
-    0,
-    ProjectModel.totalSteps,
-  );
   late PaymentStatus _payment = _initial?.paymentStatus ?? PaymentStatus.unpaid;
   bool _showPassword = false;
   bool _showKeystore = false;
@@ -239,7 +235,6 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
           backupCodes: const [],
           createdAt: _startDate,
           endDate: _endDate,
-          currentStep: 0,
           paymentStatus: PaymentStatus.unpaid,
         );
 
@@ -252,7 +247,6 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
       backupCodes: splitBackupCodes(_backupCodes.text),
       createdAt: _startDate,
       endDate: _endDate,
-      currentStep: _step,
       paymentStatus: _payment,
       clearTesting: testingDay == null,
       testingDayAtUpdate: testingDay,
@@ -406,37 +400,6 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(3),
               ],
-            ),
-            const ProjectSectionLabel("Progress"),
-            ProjectCardShell(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      const Text(
-                        "Current step",
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const Spacer(),
-                      Text(
-                        "$_step / ${ProjectModel.totalSteps}",
-                        style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Slider(
-                    value: _step.toDouble(),
-                    max: ProjectModel.totalSteps.toDouble(),
-                    divisions: ProjectModel.totalSteps,
-                    label: "$_step",
-                    onChanged: (v) => setState(() => _step = v.round()),
-                  ),
-                ],
-              ),
             ),
             const ProjectSectionLabel("Payment"),
             SizedBox(

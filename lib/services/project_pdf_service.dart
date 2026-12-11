@@ -20,7 +20,6 @@ class ProjectPdfService {
   static const _primary = PdfColor.fromInt(0xFF4285F4);
   static const _primaryDeep = PdfColor.fromInt(0xFF1F56D6);
   static const _onPrimarySoft = PdfColor.fromInt(0xFFD6E4FF);
-  static const _track = PdfColor.fromInt(0xFF7FA9F7);
   static const _ink = PdfColor.fromInt(0xFF1A2233);
   static const _muted = PdfColor.fromInt(0xFF6B7385);
   static const _line = PdfColor.fromInt(0xFFE3E8F2);
@@ -119,11 +118,6 @@ class ProjectPdfService {
                   p.isPaid ? 'Paid' : 'Unpaid',
                   color: p.isPaid ? _green : _red,
                 ),
-                _field(
-                  'Progress',
-                  'Step ${p.currentStep} of ${ProjectModel.totalSteps} '
-                      '(${(p.progress * 100).round()}%)',
-                ),
               ]),
             ),
             pw.SizedBox(width: 14),
@@ -200,56 +194,7 @@ class ProjectPdfService {
               _pill(p.isPaid ? 'PAID' : 'UNPAID', p.isPaid ? _green : _red),
             ],
           ),
-          pw.SizedBox(height: 18),
-          pw.Row(
-            children: [
-              pw.Text(
-                p.isCompleted ? 'COMPLETED' : 'PROGRESS',
-                style: pw.TextStyle(
-                  color: _onPrimarySoft,
-                  fontSize: 8,
-                  fontWeight: pw.FontWeight.bold,
-                  letterSpacing: 1.5,
-                ),
-              ),
-              pw.Spacer(),
-              pw.Text(
-                'STEP ${p.currentStep} OF ${ProjectModel.totalSteps}',
-                style: pw.TextStyle(
-                  color: PdfColors.white,
-                  fontSize: 9,
-                  fontWeight: pw.FontWeight.bold,
-                  letterSpacing: 1.5,
-                ),
-              ),
-            ],
-          ),
-          pw.SizedBox(height: 6),
-          _progressBar(p.currentStep.clamp(0, ProjectModel.totalSteps)),
         ],
-      ),
-    );
-  }
-
-  pw.Widget _progressBar(int step) {
-    const total = ProjectModel.totalSteps;
-    return pw.ClipRRect(
-      horizontalRadius: 4,
-      verticalRadius: 4,
-      child: pw.Container(
-        height: 8,
-        color: _track,
-        child: pw.Row(
-          children: [
-            if (step > 0)
-              pw.Expanded(
-                flex: step,
-                child: pw.Container(color: PdfColors.white),
-              ),
-            if (step < total)
-              pw.Expanded(flex: total - step, child: pw.SizedBox()),
-          ],
-        ),
       ),
     );
   }

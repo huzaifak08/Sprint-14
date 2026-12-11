@@ -15,7 +15,6 @@ void main() {
         'backupCodes': ['0042', 1234],
         'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
         'endDate': Timestamp.fromDate(DateTime(2026, 1, 31)),
-        'currentStep': 10,
         'paymentStatus': 'paid',
         'testingDayAtUpdate': null,
         'testingUpdateDate': null,
@@ -23,8 +22,6 @@ void main() {
 
       expect(p.backupCodes, ['0042', '1234']);
       expect(p.isPaid, isTrue);
-      expect(p.isCompleted, isTrue);
-      expect(p.progress, 1.0);
       expect(p.testingDayAtUpdate, isNull);
       expect(p.isActive, isFalse);
     });
@@ -32,17 +29,17 @@ void main() {
     test('defaults missing fields safely', () {
       final p = ProjectModel.fromMap({'id': 'x'});
       expect(p.paymentStatus, PaymentStatus.unpaid);
-      expect(p.currentStep, 0);
       expect(p.backupCodes, isEmpty);
       expect(p.endDate, p.createdAt);
     });
 
-    test('round-trips through toMap', () {
+    test('round-trips through toMap; legacy step field is dropped', () {
       final p = ProjectModel.fromMap({
         'id': 'r',
         'appName': 'App',
         'createdAt': Timestamp.fromDate(DateTime(2026, 3, 1)),
         'endDate': Timestamp.fromDate(DateTime(2026, 3, 31)),
+        // Older documents still carry this; it is no longer tracked.
         'currentStep': 4,
         'testingDayAtUpdate': 7,
         'testingUpdateDate': Timestamp.fromDate(DateTime(2026, 3, 10)),
@@ -50,6 +47,8 @@ void main() {
       final again = ProjectModel.fromMap(p.toMap());
       expect(again.toMap(), p.toMap());
       expect(again.paymentStatus, PaymentStatus.unpaid);
+      expect(p.toMap().containsKey('currentStep'), isFalse);
+      expect(p.toJsonDb().containsKey('currentStep'), isFalse);
     });
 
     test('cloud copies are synced; SQLite round-trip keeps every field', () {
@@ -63,7 +62,6 @@ void main() {
         'backupCodes': ['11112222', '33334444'],
         'createdAt': Timestamp.fromDate(DateTime(2026, 1, 10)),
         'endDate': Timestamp.fromDate(DateTime(2026, 2, 8)),
-        'currentStep': 6,
         'paymentStatus': 'paid',
         'testingDayAtUpdate': 4,
         'testingUpdateDate': Timestamp.fromDate(DateTime(2026, 1, 20)),

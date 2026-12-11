@@ -93,33 +93,7 @@ class ProjectCard extends StatelessWidget {
                       PaymentChip(status: project.paymentStatus),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: LinearProgressIndicator(
-                            value: project.progress,
-                            minHeight: 6,
-                            backgroundColor: cs.primary.withValues(alpha: 0.1),
-                            color: cs.primary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        "STEP ${project.currentStep}/${ProjectModel.totalSteps}",
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.8,
-                          color: cs.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Row(
                     children: [
                       Icon(Icons.event_rounded, size: 14, color: cs.outline),
