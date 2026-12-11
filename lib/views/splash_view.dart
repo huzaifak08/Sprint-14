@@ -86,8 +86,15 @@ class _SplashViewState extends ConsumerState<SplashView>
       dev.log('Splash failed: $e', name: 'SplashView', error: e, stackTrace: s);
       await minSplash;
       if (!mounted) return;
-      final signedIn = ref.read(authControllerProvider).value != null;
-      _replaceWith(signedIn ? const HomeView() : const SignInView());
+      // Same gate as above: an unverified session never skips verification.
+      final user = ref.read(authControllerProvider).value;
+      _replaceWith(
+        user == null
+            ? const SignInView()
+            : !user.emailVerified
+            ? const VerifyEmailView()
+            : const HomeView(),
+      );
     }
   }
 

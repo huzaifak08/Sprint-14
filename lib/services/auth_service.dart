@@ -183,7 +183,49 @@ class AuthService {
     await _auth.signOut();
   }
 
-  /// --- 4. ERRORS ---
+  /// --- 4. ACCOUNT DELETION ---
+
+  /// Confirms [password], then deletes the Firebase account. The account's
+  /// cloud data is removed by the `onAccountDeleted` Cloud Function.
+  /// Throws [AuthFailure] (e.g. wrong password); nothing is deleted then.
+  Future<void> deleteAccount(String password) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) {
+      throw const AuthFailure('You are signed out.');
+    }
+    try {
+      // Firebase only deletes accounts that signed in recently: confirming
+      // the password satisfies that, and makes sure it's really the owner.
+      await _reauthenticate(user, email, password);
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      dev.log("Delete account error: ${e.code}", name: "AuthService");
+      throw _toFailure(e);
+    }
+  }
+
+  Future<void> _reauthenticate(User user, String email, String password) async {
+    try {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: password),
+      );
+    } on FirebaseAuthException catch (e) {
+      // Same leniency as sign-in for passwords saved with spaces.
+      final trimmed = password.trim();
+      final badCredential =
+          e.code == 'invalid-credential' || e.code == 'wrong-password';
+      if (badCredential && trimmed != password && trimmed.isNotEmpty) {
+        await user.reauthenticateWithCredential(
+          EmailAuthProvider.credential(email: email, password: trimmed),
+        );
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  /// --- 5. ERRORS ---
 
   AuthFailure _toFailure(FirebaseAuthException e) {
     final message = switch (e.code) {
@@ -203,6 +245,8 @@ class AuthService {
       'operation-not-allowed' =>
         'Email sign-in is not enabled. Contact support.',
       'missing-email' || 'channel-error' => 'Please fill in all fields.',
+      'requires-recent-login' =>
+        'Please sign out, sign in again, then try once more.',
       _ => 'Something went wrong. Please try again.',
     };
     return AuthFailure(message, code: e.code);

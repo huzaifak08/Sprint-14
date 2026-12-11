@@ -17,6 +17,7 @@ import 'package:digital_munshi/providers/current_user_provider/current_user_prov
 import 'package:digital_munshi/providers/event_ledger_provider/event_ledger_provider.dart';
 import 'package:digital_munshi/providers/ledger_provider/ledger_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
+import 'package:digital_munshi/views/auth/sign_in_view.dart';
 
 class ProfileView extends ConsumerStatefulWidget {
   const ProfileView({super.key});
@@ -166,6 +167,20 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
     }
   }
 
+  Future<void> _deleteAccount() async {
+    final deleted = await showAppDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
+    if (deleted != true || !mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const SignInView()),
+      (route) => false,
+    );
+    _snack('Your account was deleted', ToastType.success);
+  }
+
   Future<void> _resendVerification() async {
     try {
       await AuthService().resendVerificationEmail();
@@ -278,6 +293,14 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
                       value: 'Get a reset link by email',
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _sendPasswordReset(user),
+                    ),
+                    _Tile(
+                      icon: Icons.delete_forever_rounded,
+                      label: 'Delete account',
+                      value: 'Remove your account and data',
+                      destructive: true,
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _deleteAccount,
                     ),
                   ],
                 ),
@@ -574,21 +597,26 @@ class _Tile extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
+  /// Shown in the error colour (e.g. Delete account).
+  final bool destructive;
+
   const _Tile({
     required this.icon,
     required this.label,
     required this.value,
     this.trailing,
     this.onTap,
+    this.destructive = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return ListTile(
       onTap: onTap,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: Icon(icon, color: theme.colorScheme.primary),
+      leading: Icon(icon, color: destructive ? cs.error : cs.primary),
       title: Text(
         label,
         style: TextStyle(fontSize: 12, color: theme.hintColor),
@@ -600,10 +628,144 @@ class _Tile extends StatelessWidget {
         style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w700,
-          color: theme.colorScheme.onSurface,
+          color: destructive ? cs.error : cs.onSurface,
         ),
       ),
       trailing: trailing,
+    );
+  }
+}
+
+// =========================================================================
+// DELETE ACCOUNT
+// =========================================================================
+
+/// Explains what deletion removes and asks for the password. Pops `true`
+/// once the account is deleted.
+class _DeleteAccountDialog extends ConsumerStatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  ConsumerState<_DeleteAccountDialog> createState() =>
+      _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
+  final _password = TextEditingController();
+  bool _obscure = true;
+  bool _deleting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _delete() async {
+    if (_deleting) return;
+    if (_password.text.isEmpty) {
+      setState(() => _error = 'Enter your password');
+      return;
+    }
+    setState(() {
+      _deleting = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(authControllerProvider.notifier)
+          .deleteAccount(_password.text);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _deleting = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AlertDialog(
+      icon: Icon(Icons.warning_amber_rounded, color: cs.error),
+      title: const Text('Delete your account?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'This permanently deletes your account and cannot be undone:',
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '• Your profile, personal ledger and projects\n'
+              '• Events you created\n'
+              '• Businesses you own, with their products, sales, expenses '
+              'and team\n'
+              '• Your place in teams you joined',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Sales and expenses you recorded in other people\'s businesses '
+              'stay in their books.',
+              style: TextStyle(fontSize: 12, color: cs.outline),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _password,
+              enabled: !_deleting,
+              obscureText: _obscure,
+              autofillHints: const [AutofillHints.password],
+              onSubmitted: (_) => _delete(),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Password',
+                errorText: _error,
+                errorMaxLines: 3,
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  tooltip: _obscure ? 'Show password' : 'Hide password',
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                  ),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _deleting ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: cs.error,
+            foregroundColor: cs.onError,
+          ),
+          onPressed: _deleting ? null : _delete,
+          child: _deleting
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: cs.onError,
+                  ),
+                )
+              : const Text('Delete account'),
+        ),
+      ],
     );
   }
 }

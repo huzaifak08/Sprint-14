@@ -61,7 +61,8 @@ beforeEach(async () => {
   });
 });
 
-const storageAs = (uid) => env.authenticatedContext(uid).storage();
+const storageAs = (uid) => env.authenticatedContext(uid, { email_verified: true }).storage();
+const storageAsUnverified = (uid) => env.authenticatedContext(uid, { email_verified: false }).storage();
 const image = new Uint8Array([1, 2, 3]);
 const uploadLogo = (uid, bid = BID, contentType = 'image/jpeg', bytes = image) =>
   uploadBytes(ref(storageAs(uid), `businesses/${bid}/logo.jpg`), bytes, { contentType });
@@ -100,8 +101,9 @@ test('only images under 5 MB', async () => {
   await assertFails(uploadLogo('owner', BID, 'image/jpeg', new Uint8Array(5 * 1024 * 1024)));
 });
 
-test('any signed-in user can read logos; signed-out users cannot', async () => {
+test('any verified user can read logos; unverified and signed-out users cannot', async () => {
   await assertSucceeds(getBytes(ref(storageAs('stranger'), `businesses/${BID}/logo.jpg`)));
+  await assertFails(getBytes(ref(storageAsUnverified('stranger'), `businesses/${BID}/logo.jpg`)));
   await assertFails(
     getBytes(ref(env.unauthenticatedContext().storage(), `businesses/${BID}/logo.jpg`)),
   );

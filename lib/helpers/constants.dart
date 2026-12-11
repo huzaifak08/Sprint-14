@@ -8,6 +8,10 @@ const String appOwnerEmail = 'huzaifa.uno@gmail.com';
 
 // Firestore Collections:
 final String usersCollection = "users";
+
+/// Invite lookup: userEmails/{lowercased email} -> { uid }. Written only by
+/// Cloud Functions; the app can read one exact address at a time.
+const String userEmailsCollection = "userEmails";
 final String projectsCollection = "projects";
 final String ledgersCollection = "ledgers";
 final String businessesCollection = "businesses";

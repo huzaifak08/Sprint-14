@@ -9,25 +9,38 @@ import 'package:digital_munshi/permissions/permission_grant.dart';
 class ParticipantService {
   final FirebaseFirestore firestore = FirebaseFirestore.instance;
 
-  /// Finds a registered user by email, for the invite preview. Null when
-  /// no account uses it. New accounts store the email lowercased; older ones
-  /// as typed, so the exact input is tried too.
-  Future<UserModel?> findUserByEmail(String email) async {
-    final typed = email.trim();
-    final normalized = typed.toLowerCase();
-    if (normalized.isEmpty) return null;
-    for (final candidate in {normalized, typed}) {
-      final query = await firestore
-          .collection(usersCollection)
-          .where('email', isEqualTo: candidate)
-          .limit(1)
-          .get();
-      if (query.docs.isNotEmpty) {
-        final doc = query.docs.first;
-        return UserModel.fromMap({...doc.data(), 'uid': doc.id});
-      }
+  /// Key of [email] in the userEmails lookup: trimmed and lowercased. Null
+  /// when it can't be a document id. Must match emailKey in
+  /// functions/src/accounts.js.
+  static String? emailKey(String email) {
+    final key = email.trim().toLowerCase();
+    if (key.isEmpty || key.contains('/') || key == '.' || key == '..') {
+      return null;
     }
-    return null;
+    return key;
+  }
+
+  /// Finds a registered user by email, for the invite preview. Null when
+  /// no account uses it.
+  ///
+  /// Profiles can't be queried (that would let anyone page through every
+  /// user's email), so this reads the server-maintained lookup
+  /// userEmails/{email}, then the profile it points to.
+  Future<UserModel?> findUserByEmail(String email) async {
+    final key = emailKey(email);
+    if (key == null) return null;
+
+    final entry = await firestore
+        .collection(userEmailsCollection)
+        .doc(key)
+        .get();
+    final uid = entry.data()?['uid'];
+    if (uid is! String || uid.isEmpty) return null;
+
+    final profile = await firestore.collection(usersCollection).doc(uid).get();
+    final data = profile.data();
+    if (data == null) return null;
+    return UserModel.fromMap({...data, 'uid': profile.id});
   }
 
   /// --- 1. INVITE ---

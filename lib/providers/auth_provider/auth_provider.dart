@@ -9,6 +9,7 @@ import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/pending_sync.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
+import 'package:digital_munshi/helpers/recent_emails.dart';
 
 part 'auth_provider.g.dart';
 
@@ -91,6 +92,32 @@ class AuthController extends _$AuthController {
     _loggingOut = true;
     try {
       await _logout();
+    } finally {
+      _loggingOut = false;
+    }
+  }
+
+  /// --- Delete Account ---
+  /// Confirms [password] and deletes the account (throws [AuthFailure] and
+  /// changes nothing if that fails). The server then removes the account's
+  /// cloud data, so everything on this device is wiped too, synced or not.
+  Future<void> deleteAccount(String password) async {
+    final email = FirebaseAuth.instance.currentUser?.email;
+    _loggingOut = true;
+    try {
+      await _authService.deleteAccount(password);
+
+      // Signed out now: dependents must not try to sync for this account.
+      state = const AsyncValue.loading();
+      await SavingsReminderService.instance.cancelAll();
+      try {
+        await LocalCacheManager.deleteAllCacheData();
+        await CacheOwner.clear();
+      } catch (e) {
+        dev.log("Cache wipe after delete failed: $e", name: "AuthController");
+      }
+      if (email != null) await RecentEmails.forget(email);
+      state = const AsyncValue.data(null);
     } finally {
       _loggingOut = false;
     }

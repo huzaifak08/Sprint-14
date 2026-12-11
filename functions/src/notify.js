@@ -39,6 +39,9 @@ async function sendNotification(db, {
   };
 
   const written = await db.runTransaction(async (tx) => {
+    // A deleted account gets nothing (and isn't re-created by this write).
+    const user = await tx.get(db.collection('users').doc(userId));
+    if (!user.exists) return false;
     const snap = await tx.get(ref);
     if (snap.exists && (!replace || snap.get('eventId') === eventId)) return false;
     tx.set(ref, doc);

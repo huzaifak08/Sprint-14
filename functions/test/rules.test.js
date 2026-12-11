@@ -24,6 +24,8 @@ const {
   query,
   where,
   getDocs,
+  limit,
+  orderBy,
 } = require('firebase/firestore');
 
 const BID = 'shop';
@@ -67,6 +69,9 @@ beforeEach(async () => {
     await member('gone', 'salesman', { isActive: false });
     await member('pend', 'salesman', { status: 'invited', invitedBy: 'manager' });
     await member('nope', 'salesman', { status: 'declined', invitedBy: 'manager' });
+    await setDoc(doc(db, 'users/sam'), { name: 'Sam', email: 'sam@example.com' });
+    await setDoc(doc(db, 'users/sara'), { name: 'Sara', email: 'sara@example.com' });
+    await setDoc(doc(db, 'userEmails/sam@example.com'), { uid: 'sam' });
     await setDoc(doc(db, 'users/sam/notifications/n1'), { userId: 'sam', title: 'Hi', isRead: false });
     await member('temp', 'salesman', {
       grants: {
@@ -94,7 +99,9 @@ beforeEach(async () => {
   });
 });
 
-const as = (uid) => env.authenticatedContext(uid).firestore();
+// Every app session past the verify screen has a verified email.
+const as = (uid) => env.authenticatedContext(uid, { email_verified: true }).firestore();
+const asUnverified = (uid) => env.authenticatedContext(uid, { email_verified: false }).firestore();
 const sale = (by, extra = {}) => ({
   recordedById: by, recordedAt: serverTimestamp(), soldAtPrice: 50, items: [], ...extra,
 });
@@ -395,4 +402,43 @@ test('members can leave on their own; invitees and others cannot use that', asyn
   await assertFails(deleteDoc(doc(as('pend'), 'participants', `${BID}_pend`)));
   // Leaving is only for yourself.
   await assertFails(deleteDoc(doc(as('sara'), 'participants', `${BID}_temp`)));
+});
+
+// ---------------------------------------------------------------- accounts
+
+test('profiles: read one by id, never listed or queried', async () => {
+  await assertSucceeds(getDoc(doc(as('sara'), 'users/sam')));
+  const users = collection(as('sara'), 'users');
+  await assertFails(getDocs(query(users, where('email', '==', 'sam@example.com'), limit(1))));
+  await assertFails(getDocs(query(users, orderBy('email'), limit(1))));
+  await assertFails(getDocs(users));
+});
+
+test('email lookup: one exact address at a time, server-written only', async () => {
+  const db = as('sara');
+  await assertSucceeds(getDoc(doc(db, 'userEmails/sam@example.com')));
+  await assertSucceeds(getDoc(doc(db, 'userEmails/nobody@example.com')));
+  await assertFails(getDocs(collection(db, 'userEmails')));
+  await assertFails(setDoc(doc(db, 'userEmails/sara@example.com'), { uid: 'sara' }));
+  await assertFails(setDoc(doc(db, 'userEmails/boss@example.com'), { uid: 'sara' }));
+  await assertFails(deleteDoc(doc(db, 'userEmails/sam@example.com')));
+});
+
+test('unverified accounts: only their own profile', async () => {
+  const db = asUnverified('newbie');
+  // Sign-up writes the profile before the email is verified.
+  await assertSucceeds(setDoc(doc(db, 'users/newbie'), { name: 'New', email: 'new@example.com' }));
+  await assertSucceeds(getDoc(doc(db, 'users/newbie')));
+  await assertSucceeds(updateDoc(doc(db, 'users/newbie'), { deviceTokens: [] }));
+
+  await assertFails(getDoc(doc(db, 'users/sam')));
+  await assertFails(getDoc(doc(db, 'userEmails/sam@example.com')));
+  await assertFails(setDoc(doc(db, 'users/newbie/ledgers/l1'), { amount: 1 }));
+  await assertFails(setDoc(doc(db, 'event_ledgers/e1'), { creatorId: 'newbie' }));
+  await assertFails(setDoc(doc(db, 'businesses/b-new'), { ownerId: 'newbie', name: 'X' }));
+});
+
+test('unverified staff lose business access until verified', async () => {
+  await assertFails(getDoc(doc(asUnverified('sam'), `businesses/${BID}/products/p1`)));
+  await assertSucceeds(getDoc(doc(as('sam'), `businesses/${BID}/products/p1`)));
 });

@@ -33,8 +33,18 @@ people you share a ledger or business with.
 ## Your choices
 - Edit or delete your records at any time in the app.
 - Turn notifications off in your phone's settings.
-- Request deletion of your account and all associated data by contacting us
-  at the address below; we complete deletion within 30 days.
+
+## Deleting your account
+- **In the app:** Profile → Security → **Delete account**, then confirm with
+  your password. Your account is removed straight away.
+- **Without the app:** email us from your account's address at the contact
+  below; we complete deletion within 30 days.
+
+Deleting your account removes your profile, personal ledger, projects, the
+events you created, the businesses you own (with their products, sales,
+expenses, team and files) and your membership in other teams. Sales and
+expenses you recorded in someone else's business stay in that business's
+records, as part of their books.
 
 ## Children
 The app is not directed at children under 13.

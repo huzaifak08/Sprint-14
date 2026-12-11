@@ -30,4 +30,16 @@ class RecentEmails {
       await prefs.setStringList(_key, list);
     } catch (_) {}
   }
+
+  /// Drops [email] from the suggestions (its account was deleted).
+  static Future<void> forget(String email) async {
+    final value = email.trim().toLowerCase();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = (prefs.getStringList(_key) ?? const <String>[])
+          .where((e) => e != value)
+          .toList();
+      await prefs.setStringList(_key, list);
+    } catch (_) {}
+  }
 }

@@ -6,6 +6,10 @@ const { reconcileSale } = require('./src/reconcileSale');
 const { teamEvents, notificationText } = require('./src/teamEvents');
 const { sendNotification, setInviteStatus } = require('./src/notify');
 const { logActivity } = require('./src/logActivity');
+const { syncUserEmail, deleteUserData } = require('./src/accounts');
+const { getStorage } = require('firebase-admin/storage');
+const functionsV1 = require('firebase-functions/v1');
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 
 /** before / after data of a write event (null when absent). */
 const sides = (event) => ({
@@ -157,3 +161,30 @@ exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
     logger.info('Team change handled', { linkId, ...plan });
   },
 );
+
+/**
+ * Keeps the invite lookup userEmails/{email} -> { uid } in step with the
+ * account's Firebase Auth email. Runs when a profile is created or deleted
+ * (or its email field changes); device-token updates are skipped.
+ */
+exports.onUserWritten = onDocumentWritten(
+  { document: 'users/{userId}', retry: true },
+  async (event) => {
+    const { before, after } = sides(event);
+    if (before && after && before.email === after.email) return;
+    const key = await syncUserEmail(getFirestore(), event.params.userId);
+    logger.info('Email lookup updated', { userId: event.params.userId, indexed: !!key });
+  },
+);
+
+/**
+ * Account deleted (from the app's Delete account, or the console): remove
+ * the account's data. See deleteUserData for what is kept.
+ */
+exports.onAccountDeleted = functionsV1
+  .region(REGION)
+  .auth.user()
+  .onDelete(async (user) => {
+    const result = await deleteUserData(getFirestore(), getStorage().bucket(), user.uid);
+    logger.info('Account data deleted', { userId: user.uid, ...result });
+  });
