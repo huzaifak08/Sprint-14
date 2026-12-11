@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
+import 'package:digital_munshi/services/password_vault_service.dart';
 import 'package:digital_munshi/services/post_auth_navigation.dart';
 import 'package:digital_munshi/views/auth/verify_email_view.dart';
 
@@ -151,6 +153,10 @@ class _LinkGoogleDialogState extends ConsumerState<_LinkGoogleDialog> {
       final result = await ref
           .read(authControllerProvider.notifier)
           .linkGoogleWithPassword(widget.pending, _password.text);
+      // The password just proved correct: offer to save it.
+      unawaited(
+        PasswordVault.offerToSave(widget.pending.email, _password.text),
+      );
       if (mounted) Navigator.pop(context, result);
     } catch (e) {
       if (!mounted) return;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:flutter/services.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
 import 'package:digital_munshi/views/auth/verify_email_view.dart';
+import 'package:digital_munshi/services/password_vault_service.dart';
 import 'package:digital_munshi/views/auth/widgets/auth_widgets.dart';
 import 'package:digital_munshi/views/auth/widgets/google_auth.dart';
 
@@ -58,7 +60,11 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
             _passController.text,
           );
       if (!mounted) return;
-      TextInput.finishAutofillContext(shouldSave: true);
+      // Credential Manager asks to save (not the keyboard's autofill too).
+      TextInput.finishAutofillContext(shouldSave: false);
+      unawaited(
+        PasswordVault.offerToSave(_emailController.text, _passController.text),
+      );
       RecentEmails.remember(_emailController.text);
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const VerifyEmailView()),
@@ -105,6 +111,7 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
               child: AutofillGroup(
+                onDisposeAction: AutofillContextAction.cancel,
                 child: Form(
                   key: _formKey,
                   child: Column(

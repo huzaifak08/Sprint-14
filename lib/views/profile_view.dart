@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:digital_munshi/components/app_toast.dart';
@@ -18,6 +19,7 @@ import 'package:digital_munshi/providers/current_user_provider/current_user_prov
 import 'package:digital_munshi/providers/event_ledger_provider/event_ledger_provider.dart';
 import 'package:digital_munshi/providers/ledger_provider/ledger_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
+import 'package:digital_munshi/services/password_vault_service.dart';
 import 'package:digital_munshi/views/auth/sign_in_view.dart';
 
 class ProfileView extends ConsumerStatefulWidget {
@@ -1029,6 +1031,12 @@ class _SetPasswordDialogState extends State<_SetPasswordDialog> {
     });
     try {
       await AuthService().setPassword(password);
+      // A new password: offer to save it, even if saving was declined before.
+      final email = FirebaseAuth.instance.currentUser?.email;
+      if (email != null) {
+        await PasswordVault.forgetDeclined(email);
+        unawaited(PasswordVault.offerToSave(email, password));
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/components/app_toast.dart';
@@ -11,6 +12,7 @@ import 'package:digital_munshi/views/auth/widgets/auth_widgets.dart';
 import 'package:digital_munshi/views/auth/widgets/google_auth.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
 import 'package:digital_munshi/services/post_auth_navigation.dart';
+import 'package:digital_munshi/services/password_vault_service.dart';
 
 class SignInView extends ConsumerStatefulWidget {
   const SignInView({super.key});
@@ -42,6 +44,26 @@ class _SignInViewState extends ConsumerState<SignInView> {
         _emailController.text = list.first;
       }
     });
+    // Offer the passwords saved for this app (the system sheet only shows
+    // when there are some).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _useSavedPassword());
+  }
+
+  /// Shows the saved accounts; picking one fills the form and signs in.
+  /// [manual]: tapped "Saved passwords", so say so when there are none.
+  Future<void> _useSavedPassword({bool manual = false}) async {
+    if (_loading || _googleLoading) return;
+    final saved = await PasswordVault.pick();
+    if (!mounted) return;
+    if (saved == null) {
+      if (manual) {
+        AppToast.info('No saved passwords for this app on this phone.');
+      }
+      return;
+    }
+    _emailController.text = saved.username!;
+    _passController.text = saved.password!;
+    await _handleSignIn(fromVault: true);
   }
 
   @override
@@ -53,7 +75,9 @@ class _SignInViewState extends ConsumerState<SignInView> {
     super.dispose();
   }
 
-  Future<void> _handleSignIn() async {
+  /// [fromVault]: the password came from the password manager, so there's
+  /// nothing new to offer to save.
+  Future<void> _handleSignIn({bool fromVault = false}) async {
     if (_loading) return;
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
@@ -63,9 +87,18 @@ class _SignInViewState extends ConsumerState<SignInView> {
       final result = await ref
           .read(authControllerProvider.notifier)
           .signIn(_emailController.text, _passController.text);
+      // Keyboard autofill must not ask as well: Credential Manager does.
+      TextInput.finishAutofillContext(shouldSave: false);
+      if (!fromVault) {
+        // System "save password?" sheet; doesn't hold up opening the app.
+        unawaited(
+          PasswordVault.offerToSave(
+            _emailController.text,
+            _passController.text,
+          ),
+        );
+      }
       if (!mounted) return;
-      // Lets the password manager offer to save these credentials.
-      TextInput.finishAutofillContext(shouldSave: true);
       RecentEmails.remember(_emailController.text);
 
       final navigator = Navigator.of(context);
@@ -110,7 +143,10 @@ class _SignInViewState extends ConsumerState<SignInView> {
             alignment: Alignment.topCenter,
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+              // Leaving the screen must not trigger the keyboard's own save
+              // prompt on top of Credential Manager's.
               child: AutofillGroup(
+                onDisposeAction: AutofillContextAction.cancel,
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -154,22 +190,34 @@ class _SignInViewState extends ConsumerState<SignInView> {
                         validator: (v) =>
                             (v ?? '').isEmpty ? 'Password is required' : null,
                       ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: _loading
-                              ? null
-                              : () => showAppDialog<void>(
-                                  context: context,
-                                  builder: (_) => _ForgotPasswordDialog(
-                                    initialEmail: _emailController.text,
-                                  ),
-                                ),
-                          child: const Text(
-                            'Forgot password?',
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton.icon(
+                            onPressed: _loading || _googleLoading
+                                ? null
+                                : () => _useSavedPassword(manual: true),
+                            icon: const Icon(Icons.key_rounded, size: 18),
+                            label: const Text(
+                              'Saved passwords',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
                           ),
-                        ),
+                          TextButton(
+                            onPressed: _loading
+                                ? null
+                                : () => showAppDialog<void>(
+                                    context: context,
+                                    builder: (_) => _ForgotPasswordDialog(
+                                      initialEmail: _emailController.text,
+                                    ),
+                                  ),
+                            child: const Text(
+                              'Forgot password?',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 20),
                       AuthPrimaryButton(
