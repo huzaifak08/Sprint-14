@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 
 import 'package:flutter/material.dart';
@@ -29,6 +30,7 @@ class ProfileView extends ConsumerStatefulWidget {
 class _ProfileViewState extends ConsumerState<ProfileView> {
   bool _uploadingPhoto = false;
   bool _syncing = false;
+  bool _connectingGoogle = false;
 
   void _snack(String message, [ToastType type = ToastType.info]) =>
       AppToast.show(message, type: type);
@@ -167,18 +169,43 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
     }
   }
 
+  Future<void> _setPassword() async {
+    final done = await showAppDialog<bool>(
+      context: context,
+      builder: (_) => const _SetPasswordDialog(),
+    );
+    if (done != true || !mounted) return;
+    setState(() {}); // shows "Change password" now
+    _snack(
+      'Password set. You can sign in with Google or your email.',
+      ToastType.success,
+    );
+  }
+
+  Future<void> _connectGoogle() async {
+    setState(() => _connectingGoogle = true);
+    try {
+      final connected = await AuthService().connectGoogle();
+      if (connected) {
+        _snack(
+          'Google connected. You can sign in with either.',
+          ToastType.success,
+        );
+      }
+    } catch (e) {
+      _snack(e.toString(), ToastType.error);
+    } finally {
+      if (mounted) setState(() => _connectingGoogle = false);
+    }
+  }
+
   Future<void> _deleteAccount() async {
-    final deleted = await showAppDialog<bool>(
+    // On success the dialog itself replaces every screen with sign-in.
+    await showAppDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const _DeleteAccountDialog(),
     );
-    if (deleted != true || !mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const SignInView()),
-      (route) => false,
-    );
-    _snack('Your account was deleted', ToastType.success);
   }
 
   Future<void> _resendVerification() async {
@@ -210,6 +237,11 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
   @override
   Widget build(BuildContext context) {
     final userState = ref.watch(currentUserProvider);
+    // Sign-in methods of this account (refreshed with setState after a
+    // change below).
+    final auth = AuthService();
+    final hasPassword = auth.hasProvider(AuthService.passwordProvider);
+    final hasGoogle = auth.hasProvider(AuthService.googleProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -287,12 +319,41 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
                 const _SectionHeader('Security'),
                 _Group(
                   children: [
+                    if (hasPassword)
+                      _Tile(
+                        icon: Icons.lock_reset_rounded,
+                        label: 'Change password',
+                        value: 'Get a reset link by email',
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _sendPasswordReset(user),
+                      )
+                    else
+                      _Tile(
+                        icon: Icons.password_rounded,
+                        label: 'Set a password',
+                        value: 'Also sign in with your email',
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: _setPassword,
+                      ),
                     _Tile(
-                      icon: Icons.lock_reset_rounded,
-                      label: 'Change password',
-                      value: 'Get a reset link by email',
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => _sendPasswordReset(user),
+                      icon: Icons.account_circle_outlined,
+                      label: 'Google',
+                      value: hasGoogle ? 'Connected' : 'Connect Google',
+                      trailing: hasGoogle
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: Colors.green,
+                            )
+                          : _connectingGoogle
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.chevron_right_rounded),
+                      onTap: hasGoogle || _connectingGoogle
+                          ? null
+                          : _connectGoogle,
                     ),
                     _Tile(
                       icon: Icons.delete_forever_rounded,
@@ -651,6 +712,10 @@ class _DeleteAccountDialog extends ConsumerStatefulWidget {
 }
 
 class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
+  /// Accounts without a password confirm with Google instead.
+  final bool _usePassword = AuthService().hasProvider(
+    AuthService.passwordProvider,
+  );
   final _password = TextEditingController();
   bool _obscure = true;
   bool _deleting = false;
@@ -664,7 +729,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
 
   Future<void> _delete() async {
     if (_deleting) return;
-    if (_password.text.isEmpty) {
+    if (_usePassword && _password.text.isEmpty) {
       setState(() => _error = 'Enter your password');
       return;
     }
@@ -672,11 +737,23 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
       _deleting = true;
       _error = null;
     });
+    final navigator = Navigator.of(context, rootNavigator: true);
     try {
-      await ref
+      final deleted = await ref
           .read(authControllerProvider.notifier)
-          .deleteAccount(_password.text);
-      if (mounted) Navigator.pop(context, true);
+          .deleteAccount(password: _usePassword ? _password.text : null);
+      if (!mounted) return;
+      if (deleted) {
+        // Replace everything (this dialog included) in one step. Popping
+        // the dialog first could pop an already-replaced stack to empty.
+        navigator.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const SignInView()),
+          (route) => false,
+        );
+        AppToast.success('Your account was deleted');
+      } else {
+        setState(() => _deleting = false); // backed out of Google
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -715,31 +792,39 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
               style: TextStyle(fontSize: 12, color: cs.outline),
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: _password,
-              enabled: !_deleting,
-              obscureText: _obscure,
-              autofillHints: const [AutofillHints.password],
-              onSubmitted: (_) => _delete(),
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              decoration: InputDecoration(
-                labelText: 'Password',
-                errorText: _error,
-                errorMaxLines: 3,
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  tooltip: _obscure ? 'Show password' : 'Hide password',
-                  icon: Icon(
-                    _obscure
-                        ? Icons.visibility_rounded
-                        : Icons.visibility_off_rounded,
+            if (!_usePassword) ...[
+              const Text('Confirm with the Google account you sign in with.'),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_error!, style: TextStyle(color: cs.error)),
+                ),
+            ] else
+              TextField(
+                controller: _password,
+                enabled: !_deleting,
+                obscureText: _obscure,
+                autofillHints: const [AutofillHints.password],
+                onSubmitted: (_) => _delete(),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  errorText: _error,
+                  errorMaxLines: 3,
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    tooltip: _obscure ? 'Show password' : 'Hide password',
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_rounded
+                          : Icons.visibility_off_rounded,
+                    ),
+                    onPressed: () => setState(() => _obscure = !_obscure),
                   ),
-                  onPressed: () => setState(() => _obscure = !_obscure),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -763,7 +848,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
                     color: cs.onError,
                   ),
                 )
-              : const Text('Delete account'),
+              : Text(_usePassword ? 'Delete account' : 'Confirm with Google'),
         ),
       ],
     );
@@ -894,6 +979,136 @@ class _EditNameSheetState extends State<_EditNameSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+// =========================================================================
+// SET PASSWORD (accounts that signed up with Google)
+// =========================================================================
+
+/// Adds an email + password sign-in to a Google account. Pops `true` once
+/// the password is set.
+class _SetPasswordDialog extends StatefulWidget {
+  const _SetPasswordDialog();
+
+  @override
+  State<_SetPasswordDialog> createState() => _SetPasswordDialogState();
+}
+
+class _SetPasswordDialogState extends State<_SetPasswordDialog> {
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _obscure = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    // Same rules as sign-up; passwords are used exactly as typed.
+    final password = _password.text;
+    final problem = password.length < 6
+        ? 'Use at least 6 characters'
+        : password != _confirm.text
+        ? 'Passwords do not match'
+        : null;
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await AuthService().setPassword(password);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = FirebaseAuth.instance.currentUser?.email ?? '';
+    final visibility = IconButton(
+      tooltip: _obscure ? 'Show password' : 'Hide password',
+      icon: Icon(
+        _obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+      ),
+      onPressed: () => setState(() => _obscure = !_obscure),
+    );
+    return AlertDialog(
+      title: const Text('Set a password'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Sign in with $email and this password, or keep using Google.',
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _password,
+              enabled: !_saving,
+              obscureText: _obscure,
+              autofillHints: const [AutofillHints.newPassword],
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'New password',
+                border: const OutlineInputBorder(),
+                suffixIcon: visibility,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _confirm,
+              enabled: !_saving,
+              obscureText: _obscure,
+              onSubmitted: (_) => _save(),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Confirm password',
+                errorText: _error,
+                errorMaxLines: 3,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Set password'),
+        ),
+      ],
     );
   }
 }

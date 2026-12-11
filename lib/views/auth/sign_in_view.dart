@@ -8,6 +8,7 @@ import 'package:digital_munshi/services/auth_service.dart';
 import 'package:digital_munshi/views/auth/sign_up_view.dart';
 import 'package:digital_munshi/views/auth/verify_email_view.dart';
 import 'package:digital_munshi/views/auth/widgets/auth_widgets.dart';
+import 'package:digital_munshi/views/auth/widgets/google_auth.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
 import 'package:digital_munshi/services/post_auth_navigation.dart';
 
@@ -27,6 +28,7 @@ class _SignInViewState extends ConsumerState<SignInView> {
 
   bool _obscurePass = true;
   bool _loading = false;
+  bool _googleLoading = false;
   List<String> _recentEmails = const [];
 
   @override
@@ -80,6 +82,19 @@ class _SignInViewState extends ConsumerState<SignInView> {
       if (mounted) showAuthError(context, e);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _handleGoogle() async {
+    if (_loading || _googleLoading) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _googleLoading = true);
+    try {
+      await continueWithGoogle(context, ref);
+    } catch (e) {
+      if (mounted) showAuthError(context, e);
+    } finally {
+      if (mounted) setState(() => _googleLoading = false);
     }
   }
 
@@ -160,7 +175,12 @@ class _SignInViewState extends ConsumerState<SignInView> {
                       AuthPrimaryButton(
                         label: 'SIGN IN',
                         loading: _loading,
-                        onPressed: _handleSignIn,
+                        onPressed: _googleLoading ? null : _handleSignIn,
+                      ),
+                      const AuthOrDivider(),
+                      GoogleSignInButton(
+                        loading: _googleLoading,
+                        onPressed: _loading ? null : _handleGoogle,
                       ),
                       const SizedBox(height: 24),
                       Center(

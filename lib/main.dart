@@ -52,9 +52,10 @@ class MyApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Session ended outside the app (account disabled/deleted, token
-    // revoked): go back to sign-in. Normal logouts pass through a loading
-    // state and navigate themselves, so they don't trigger this.
+    // revoked): go back to sign-in. Sign-outs and account deletion started
+    // in the app navigate themselves, so they're skipped here.
     ref.listen(authControllerProvider, (previous, next) {
+      if (ref.read(authControllerProvider.notifier).signingOut) return;
       final wasSignedIn = previous?.value != null;
       final nowSignedOut = !next.isLoading && next.value == null;
       if (wasSignedIn && nowSignedOut) {

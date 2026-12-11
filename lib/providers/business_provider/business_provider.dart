@@ -79,6 +79,10 @@ class BusinessNotifier extends _$BusinessNotifier {
         sort: (a, b) => b.createdAt.compareTo(a.createdAt),
       );
 
+      // Signed out (or switched account) while fetching: don't write the
+      // old account's businesses into a cache that was just cleared.
+      if (!_stillSignedInAs(uid)) return;
+
       // 3. Update SQLite and Riverpod state
       await BusinessTable.saveAllFetchedBusinesses(result.toSave);
       await LocalCacheManager.deleteByIds(
@@ -90,12 +94,17 @@ class BusinessNotifier extends _$BusinessNotifier {
       // 4. Fire upstream data sync for pending local changes
       syncPending();
     } catch (e) {
+      // A fetch cut off by signing out fails with permission-denied; expected.
+      if (!_stillSignedInAs(uid)) return;
       dev.log(
         "Cloud Participant Workspace Fetch Error: $e",
         name: "BusinessProvider",
       );
     }
   }
+
+  bool _stillSignedInAs(String uid) =>
+      ref.read(authControllerProvider).value?.uid == uid;
 
   /// --- ADD BUSINESS ---
   Future<void> addBusiness(BusinessModel business) async {

@@ -1,5 +1,6 @@
 import 'package:digital_munshi/services/savings_reminder_service.dart';
 import 'dart:async';
+import 'package:flutter/widgets.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'dart:developer' as dev;
@@ -7,6 +8,7 @@ import 'dart:developer' as dev;
 import 'package:digital_munshi/cache/cache_owner.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/pending_sync.dart';
+import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
@@ -25,6 +27,12 @@ class AuthController extends _$AuthController {
   final AuthService _authService = AuthService();
   StreamSubscription<User?>? _authSub;
   bool _loggingOut = false;
+
+  /// True while the user is signing out or deleting their account on
+  /// purpose. The screen that started it navigates; the app-wide "session
+  /// ended elsewhere" redirect (main.dart) must not also navigate, or the two
+  /// fight and can leave the navigator with no screen at all.
+  bool get signingOut => _loggingOut;
 
   @override
   FutureOr<User?> build() {
@@ -65,6 +73,29 @@ class AuthController extends _$AuthController {
     return result;
   }
 
+  /// Signs in with Google. Returns null when the user backs out. Throws
+  /// [GoogleLinkRequired] when the existing account's password is needed
+  /// (finish with [linkGoogleWithPassword]), or [AuthFailure].
+  Future<AuthResult?> signInWithGoogle() async {
+    final result = await _authService.signInWithGoogle();
+    if (result != null) await _applySignedInUser();
+    return result;
+  }
+
+  /// Signs in to the existing account with its password and links Google.
+  Future<AuthResult> linkGoogleWithPassword(
+    GoogleLinkRequired pending,
+    String password,
+  ) async {
+    final result = await _authService.linkGoogleWithPassword(
+      email: pending.email,
+      password: password,
+      credential: pending.credential,
+    );
+    await _applySignedInUser();
+    return result;
+  }
+
   Future<void> _applySignedInUser() async {
     final user = FirebaseAuth.instance.currentUser;
     // Wipe another account's cache BEFORE dependents rebuild for this user.
@@ -98,17 +129,30 @@ class AuthController extends _$AuthController {
   }
 
   /// --- Delete Account ---
-  /// Confirms [password] and deletes the account (throws [AuthFailure] and
-  /// changes nothing if that fails). The server then removes the account's
-  /// cloud data, so everything on this device is wiped too, synced or not.
-  Future<void> deleteAccount(String password) async {
+  /// Confirms it's the owner ([password], or Google when null) and deletes
+  /// the account. Returns false if they backed out of Google; throws
+  /// [AuthFailure] and changes nothing if confirming fails. The server then
+  /// removes the account's cloud data, so everything on this device is wiped
+  /// too, synced or not.
+  Future<bool> deleteAccount({String? password}) async {
     final email = FirebaseAuth.instance.currentUser?.email;
     _loggingOut = true;
     try {
-      await _authService.deleteAccount(password);
+      if (!await _authService.confirmIdentity(password: password)) {
+        return false;
+      }
 
-      // Signed out now: dependents must not try to sync for this account.
-      state = const AsyncValue.loading();
+      // Stop every screen's cloud listener while still signed in, then
+      // delete (see _endSession).
+      final user = state.value;
+      await _endSession();
+      try {
+        await _authService.deleteCurrentUser();
+      } catch (_) {
+        state = AsyncValue.data(user); // not deleted: back to normal
+        rethrow;
+      }
+
       await SavingsReminderService.instance.cancelAll();
       try {
         await LocalCacheManager.deleteAllCacheData();
@@ -117,7 +161,7 @@ class AuthController extends _$AuthController {
         dev.log("Cache wipe after delete failed: $e", name: "AuthController");
       }
       if (email != null) await RecentEmails.forget(email);
-      state = const AsyncValue.data(null);
+      return true;
     } finally {
       _loggingOut = false;
     }
@@ -127,13 +171,19 @@ class AuthController extends _$AuthController {
     // Stay signed in (no loading state yet) while syncing: dependent
     // providers need the current user to upload and to remove the token.
     try {
-      await syncAllPending(ref.read).timeout(const Duration(seconds: 10));
+      // Through the app's container, not this notifier's `ref`: the
+      // providers it reads all depend on this one, and reading them via
+      // `ref` is a CircularDependencyError in Riverpod 3 (it silently
+      // skipped the upload and the token cleanup).
+      await syncAllPending(
+        AppProviderContainer.instance.read,
+      ).timeout(const Duration(seconds: 10));
     } catch (e) {
       dev.log("Pre-logout sync incomplete: $e", name: "AuthController");
     }
 
     try {
-      await ref
+      await AppProviderContainer.instance
           .read(currentUserProvider.notifier)
           .clearUser()
           .timeout(const Duration(seconds: 5));
@@ -158,8 +208,22 @@ class AuthController extends _$AuthController {
       dev.log("Cache cleanup failed: $e", name: "AuthController");
     }
 
-    state = const AsyncValue.loading();
+    await _endSession();
     await _authService.logout();
+  }
+
+  /// Marks the session as ended for the app BEFORE Firebase signs out.
+  ///
+  /// Providers watching this one rebuild for "no user" and cancel their live
+  /// Firestore listeners (notifications, team, projects, ...). If Firebase
+  /// signed out first, those listeners would fail with permission-denied.
+  /// Goes straight to null, never loading: during loading `.value` still
+  /// holds the old user, so dependents would re-fetch for it.
+  Future<void> _endSession() async {
     state = const AsyncValue.data(null);
+    // Riverpod rebuilds dependents on the next frame; wait for it so their
+    // listeners are cancelled before the session goes away.
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
   }
 }

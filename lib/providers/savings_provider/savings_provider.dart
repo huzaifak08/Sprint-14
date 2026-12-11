@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:developer' as dev;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderListenableSelect;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/tables/savings_entry_table.dart';
@@ -34,6 +36,10 @@ class SavingsEntries extends _$SavingsEntries {
       _cloud?.cancel();
       _retry?.cancel();
     });
+    // Signed out (see AuthController._endSession): rebuilding cancels the
+    // stream above, and nothing listens until someone signs in again.
+    final uid = ref.watch(authControllerProvider.select((s) => s.value?.uid));
+    if (uid == null) return const [];
     final cached = await SavingsEntryTable.getByEvent(eventId);
     _listen(eventId);
     return cached;

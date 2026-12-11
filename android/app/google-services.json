@@ -12,7 +12,28 @@
           "package_name": "com.digitalmunshi.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "911681711269-1einivsc2lpg4h6h78nhptf0dsub4sov.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.digitalmunshi.app",
+            "certificate_hash": "bfde9417ca2c83f4fb0944b9280119be9e242912"
+          }
+        },
+        {
+          "client_id": "911681711269-b2ukl016t8cf5lc2fdb09ufdi2up3cno.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.digitalmunshi.app",
+            "certificate_hash": "b6011995191076c2f44c520da7e44e5561c649ee"
+          }
+        },
+        {
+          "client_id": "911681711269-u45694etgomnk16t1kp5rupa5he84gtd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAIhqDaJetUdALuamLf0dnb9ATxoZNJZkc"
@@ -20,7 +41,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "911681711269-u45694etgomnk16t1kp5rupa5he84gtd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     },

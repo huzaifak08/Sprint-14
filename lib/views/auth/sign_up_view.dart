@@ -6,6 +6,7 @@ import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
 import 'package:digital_munshi/views/auth/verify_email_view.dart';
 import 'package:digital_munshi/views/auth/widgets/auth_widgets.dart';
+import 'package:digital_munshi/views/auth/widgets/google_auth.dart';
 
 class SignUpView extends ConsumerStatefulWidget {
   const SignUpView({super.key});
@@ -27,6 +28,7 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
 
   bool _obscurePass = true;
   bool _loading = false;
+  bool _googleLoading = false;
 
   @override
   void dispose() {
@@ -69,6 +71,19 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
     }
   }
 
+  Future<void> _handleGoogle() async {
+    if (_loading || _googleLoading) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _googleLoading = true);
+    try {
+      await continueWithGoogle(context, ref);
+    } catch (e) {
+      if (mounted) showAuthError(context, e);
+    } finally {
+      if (mounted) setState(() => _googleLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -97,7 +112,8 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
                     children: [
                       const AuthHeader(
                         title: 'Create account',
-                        subtitle: 'Join $appName to keep your accounts in order',
+                        subtitle:
+                            'Join $appName to keep your accounts in order',
                       ),
                       const SizedBox(height: 24),
                       AuthTextField(
@@ -175,7 +191,12 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
                       AuthPrimaryButton(
                         label: 'CREATE ACCOUNT',
                         loading: _loading,
-                        onPressed: _handleSignUp,
+                        onPressed: _googleLoading ? null : _handleSignUp,
+                      ),
+                      const AuthOrDivider(),
+                      GoogleSignInButton(
+                        loading: _googleLoading,
+                        onPressed: _loading ? null : _handleGoogle,
                       ),
                       const SizedBox(height: 16),
                       Center(

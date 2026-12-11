@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderListenableSelect;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/models/event_ledger_model.dart';
 import 'package:digital_munshi/models/event_participant_model.dart';
@@ -363,6 +364,10 @@ class ActiveEventTransactions extends _$ActiveEventTransactions {
   @override
   FutureOr<List<EventTransactionModel>> build(String eventId) async {
     ref.onDispose(() => _cloudSubscription?.cancel());
+    // Signed out (see AuthController._endSession): rebuilding cancels the
+    // stream above, and nothing listens until someone signs in again.
+    final uid = ref.watch(authControllerProvider.select((s) => s.value?.uid));
+    if (uid == null) return const [];
 
     final cachedActiveRows =
         await EventTransactionTable.getActiveEventTransactions(eventId);
@@ -483,6 +488,10 @@ class EventParticipantsRoster extends _$EventParticipantsRoster {
   @override
   FutureOr<List<EventParticipantModel>> build(String eventId) async {
     ref.onDispose(() => _cloudSubscription?.cancel());
+    // Signed out (see AuthController._endSession): rebuilding cancels the
+    // stream above, and nothing listens until someone signs in again.
+    final uid = ref.watch(authControllerProvider.select((s) => s.value?.uid));
+    if (uid == null) return const [];
 
     final localCache = await EventParticipantTable.getParticipantsByEvent(
       eventId,

@@ -68,6 +68,9 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
           cloudUser = cloudUser.copyWith(deviceTokens: updatedTokens);
         }
 
+        // Signed out meanwhile (logout clears this provider first): don't
+        // bring the old profile back.
+        if (ref.read(authControllerProvider).value?.uid != uid) return null;
         await UserTable.saveUser(cloudUser.copyWith(isSynced: true));
         state = AsyncData(cloudUser);
         return cloudUser;

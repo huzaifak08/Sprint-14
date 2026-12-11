@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderListenableSelect;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
@@ -26,6 +27,10 @@ class ParticipantNotifier extends _$ParticipantNotifier {
   FutureOr<List<ParticipantModel>> build(String businessId) async {
     // Automatically tear down live streams when the UI completely stops watching this specific businessId scope
     ref.onDispose(() => _streamSubscription?.cancel());
+    // Signed out (see AuthController._endSession): rebuilding cancels the
+    // stream above, and nothing listens until someone signs in again.
+    final uid = ref.watch(authControllerProvider.select((s) => s.value?.uid));
+    if (uid == null) return const [];
 
     // Initialize Cache-First Data Engine for the passed parameter
     return await _initParticipants(businessId);

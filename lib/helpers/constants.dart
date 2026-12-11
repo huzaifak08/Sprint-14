@@ -72,3 +72,9 @@ final Map<String, Color> categoryColors = {
   "Travel": Colors.lightGreenAccent,
   "Others": Colors.grey,
 };
+
+/// OAuth "web" client of the Firebase project (from google-services.json,
+/// client_type 3). Google Sign-In needs it to issue an ID token Firebase
+/// accepts. Not a secret.
+const String googleServerClientId =
+    "911681711269-u45694etgomnk16t1kp5rupa5he84gtd.apps.googleusercontent.com";
