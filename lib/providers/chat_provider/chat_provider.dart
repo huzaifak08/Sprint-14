@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
@@ -35,7 +36,7 @@ final chatUnreadCountProvider = Provider<int>((ref) {
 typedef ChatPage = ({String chatId, int limit});
 
 final chatMessagesProvider = StreamProvider.autoDispose
-    .family<List<ChatMessage>, ChatPage>((ref, page) {
+    .family<ChatMessages, ChatPage>((ref, page) {
       return ref
           .watch(chatServiceProvider)
           .streamMessages(page.chatId, limit: page.limit);
@@ -44,6 +45,14 @@ final chatMessagesProvider = StreamProvider.autoDispose
 /// The chat on screen right now, so its pushes aren't shown on top of it.
 abstract final class ChatPresence {
   static String? openChatId;
+
+  /// The chat screen on top of the app, even while the app is in the
+  /// background (a tapped notification for it scrolls instead of opening
+  /// another copy).
+  static String? routeChatId;
+
+  /// A message to scroll to in the open chat (a tapped notification).
+  static final focusRequest = ValueNotifier<String?>(null);
 }
 
 /// Someone's online status, live.

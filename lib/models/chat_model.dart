@@ -148,6 +148,16 @@ abstract final class ChatEvent {
   static const cleared = 'cleared';
 }
 
+/// A page of messages, oldest first. [fromCache]: read from this phone
+/// only, so the newest messages may still be on their way.
+class ChatMessages {
+  final List<ChatMessage> items;
+  final bool fromCache;
+  const ChatMessages(this.items, {this.fromCache = false});
+
+  static const empty = ChatMessages([], fromCache: true);
+}
+
 /// A message in chats/{id}/messages.
 class ChatMessage {
   final String id;
@@ -352,4 +362,31 @@ class ReplyRef {
     type: map['type'] ?? ChatMessageType.text,
     text: map['text'] ?? '',
   );
+}
+
+/// The messages from the other person that [me] hasn't read, oldest first,
+/// for the "new messages" divider. [messages] is oldest first.
+///
+/// Read means: sent before [readAt] (when [me] last had the chat open), or
+/// before [me]'s own latest message (replying means you've read what came
+/// before). The server's unread [count] is only used for a chat never
+/// opened, since it can run a moment behind the read time.
+List<ChatMessage> unreadSince(
+  List<ChatMessage> messages, {
+  required String me,
+  required DateTime? readAt,
+  required int count,
+}) {
+  final theirs = messages.where((m) => !m.isMine(me) && !m.isSystem).toList();
+  if (readAt == null) {
+    if (count <= 0) return const [];
+    return theirs.length > count
+        ? theirs.sublist(theirs.length - count)
+        : theirs;
+  }
+  var cutoff = readAt;
+  for (final m in messages) {
+    if (m.isMine(me) && !m.isSystem && m.time.isAfter(cutoff)) cutoff = m.time;
+  }
+  return theirs.where((m) => m.time.isAfter(cutoff)).toList();
 }

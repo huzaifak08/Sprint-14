@@ -41,6 +41,18 @@ test('clearing the chat leaves a note and resets unread counts', () => {
   assert.strictEqual(fx.pushTo, null);
 });
 
+test('a message the reader already read past is not counted or pushed', () => {
+  const sent = new Date('2026-12-14T10:00:00Z');
+  const read = chat({ readAt: { b: new Date('2026-12-14T10:00:01Z') } });
+  const fx = messageEffects(read, 'm1', null, msg({ createdAt: sent }));
+  assert.strictEqual(fx.countFor, null);
+  assert.strictEqual(fx.pushTo, null);
+  assert.ok(fx.preview);
+  // Read before it was sent: counts as usual.
+  const earlier = chat({ readAt: { b: new Date('2026-12-14T09:59:00Z') } });
+  assert.strictEqual(messageEffects(earlier, 'm1', null, msg({ createdAt: sent })).countFor, 'b');
+});
+
 test('a retried trigger does not count twice', () => {
   const fx = messageEffects(chat({ lastMessage: { id: 'm1' } }), 'm1', null, msg());
   assert.strictEqual(fx.countFor, null);

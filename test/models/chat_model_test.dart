@@ -97,4 +97,48 @@ void main() {
     expect(product.price, 1200.0);
     expect(product.toMap().containsKey('cost'), isFalse);
   });
+
+  group('new messages divider', () {
+    final t0 = DateTime(2026, 12, 14, 10);
+    ChatMessage at(String id, String by, int min) => ChatMessage(
+      id: id,
+      senderId: by,
+      type: ChatMessageType.text,
+      text: id,
+      createdAt: t0.add(Duration(minutes: min)),
+      sentAt: t0.add(Duration(minutes: min)),
+    );
+    final msgs = [
+      at('a', 'you', 0),
+      at('b', 'you', 1),
+      at('c', 'you', 2),
+      at('d', 'you', 5),
+      at('e', 'you', 6),
+      at('f', 'you', 7),
+    ];
+
+    test('only messages after my read time, whatever the server count', () {
+      final unread = unreadSince(
+        msgs,
+        me: 'me',
+        readAt: t0.add(const Duration(minutes: 3)),
+        count: 4, // a server count a moment behind
+      );
+      expect(unread.map((m) => m.id), ['d', 'e', 'f']);
+    });
+
+    test('my own reply marks everything before it as read', () {
+      final withReply = [...msgs.take(4), at('r', 'me', 5), ...msgs.skip(4)];
+      final unread = unreadSince(withReply, me: 'me', readAt: t0, count: 5);
+      expect(unread.map((m) => m.id), ['e', 'f']);
+    });
+
+    test('a chat never opened uses the server count', () {
+      expect(
+        unreadSince(msgs, me: 'me', readAt: null, count: 2).map((m) => m.id),
+        ['e', 'f'],
+      );
+      expect(unreadSince(msgs, me: 'me', readAt: null, count: 0), isEmpty);
+    });
+  });
 }

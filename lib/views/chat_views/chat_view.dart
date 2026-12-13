@@ -18,7 +18,15 @@ class ChatView extends ConsumerStatefulWidget {
   final String chatId;
   final String otherId;
 
-  const ChatView({super.key, required this.chatId, required this.otherId});
+  /// Scroll to this message and flash it (opened from a notification).
+  final String? focusMessageId;
+
+  const ChatView({
+    super.key,
+    required this.chatId,
+    required this.otherId,
+    this.focusMessageId,
+  });
 
   @override
   ConsumerState<ChatView> createState() => _ChatViewState();
@@ -30,6 +38,12 @@ sealed class _Row {}
 class _DayRow extends _Row {
   final DateTime day;
   _DayRow(this.day);
+}
+
+/// "12 New Messages", above the first message unread when the chat opened.
+class _UnreadRow extends _Row {
+  final int count;
+  _UnreadRow(this.count);
 }
 
 class _MessageRow extends _Row {
@@ -57,7 +71,31 @@ class _ChatViewState extends ConsumerState<ChatView>
   String? _highlightId;
 
   /// Shown while a bigger page loads (a new page is a new stream).
-  List<ChatMessage> _lastMessages = const [];
+  ChatMessages _lastPage = ChatMessages.empty;
+
+  // ---- "New messages" divider, as in WhatsApp: worked out once when the
+  // chat opens and kept until you send something or leave. New messages
+  // arriving while you're here don't move it.
+  bool _unreadFixed = false;
+  String? _unreadAnchorId;
+  int _unreadCount = 0;
+  DateTime? _openedReadAt;
+  final _unreadKey = GlobalKey();
+  bool _openScrollDone = false;
+
+  /// The first answer may come from this phone's cache, without the newest
+  /// messages; wait for the server, or this long when offline.
+  static const _settleAfter = Duration(seconds: 2);
+  bool _settled = false;
+  Timer? _settleTimer;
+
+  /// A message to scroll to and flash once it has loaded.
+  String? _pendingFocus;
+
+  // ---- Scroll-down button: shown when scrolled up, counting messages
+  // that arrived since.
+  bool _away = false;
+  DateTime? _awaySince;
 
   /// What was last marked read: newest message id and unread count. The
   /// server raises the count a moment after a message lands, so a count
@@ -83,6 +121,13 @@ class _ChatViewState extends ConsumerState<ChatView>
   void initState() {
     super.initState();
     ChatPresence.openChatId = widget.chatId;
+    ChatPresence.routeChatId = widget.chatId;
+    ChatPresence.focusRequest.addListener(_onFocusRequest);
+    _pendingFocus = widget.focusMessageId;
+    _scroll.addListener(_onScroll);
+    _settleTimer = Timer(_settleAfter, () {
+      if (mounted) setState(() => _settled = true);
+    });
     WidgetsBinding.instance.addObserver(this);
     _service = ref.read(chatServiceProvider);
     _uid = ref.read(myUidProvider);
@@ -115,11 +160,33 @@ class _ChatViewState extends ConsumerState<ChatView>
     _service.setTyping(widget.chatId, _uid, false);
   }
 
+  /// A notification for this chat was tapped while it's open.
+  void _onFocusRequest() {
+    final id = ChatPresence.focusRequest.value;
+    if (id == null) return;
+    ChatPresence.focusRequest.value = null;
+    setState(() => _pendingFocus = id);
+  }
+
+  void _onScroll() {
+    final away = _scroll.offset > 320;
+    if (away == _away) return;
+    setState(() {
+      _away = away;
+      _awaySince = away ? (_awaySince ?? DateTime.now()) : null;
+    });
+  }
+
   @override
   void dispose() {
     _stopTyping();
+    _settleTimer?.cancel();
+    ChatPresence.focusRequest.removeListener(_onFocusRequest);
     if (ChatPresence.openChatId == widget.chatId) {
       ChatPresence.openChatId = null;
+    }
+    if (ChatPresence.routeChatId == widget.chatId) {
+      ChatPresence.routeChatId = null;
     }
     WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
@@ -194,6 +261,7 @@ class _ChatViewState extends ConsumerState<ChatView>
           (o.time.difference(m.time).inMinutes).abs() < 5;
       final prev = i > 0 ? messages[i - 1] : null;
       final next = i < messages.length - 1 ? messages[i + 1] : null;
+      if (m.id == _unreadAnchorId) rows.add(_UnreadRow(_unreadCount));
       rows.add(
         _MessageRow(
           m,
@@ -241,6 +309,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     );
     _stopTyping();
     _composer.clear(keepFocus: true);
+    _dropUnreadDivider();
     _scrollToBottom();
   }
 
@@ -253,21 +322,113 @@ class _ChatViewState extends ConsumerState<ChatView>
     );
   }
 
-  Future<void> _jumpTo(String messageId) async {
-    final ctx = _keys[messageId]?.currentContext;
-    if (ctx == null) {
+  /// Like WhatsApp: sending a message removes the "new messages" divider.
+  void _dropUnreadDivider() {
+    if (_unreadAnchorId != null) setState(() => _unreadAnchorId = null);
+  }
+
+  /// Works out the "new messages" divider once, when the chat opens.
+  void _fixUnread(ChatThread chat, ChatMessages page) {
+    if (_unreadFixed) return;
+    final me = _me;
+    final count = chat.unreadFor(me);
+    final readAt = chat.seenBy(me);
+    final visible = page.items
+        .where((m) => !m.isSystem && !m.hiddenFor.contains(me))
+        .toList();
+    final unread = unreadSince(visible, me: me, readAt: readAt, count: count);
+    final theirs = visible.where((m) => !m.isMine(me)).length;
+    final ready =
+        !page.fromCache || _settled || (count > 0 && unread.length >= count);
+    if (!ready) return;
+    // Never read and more unread than this page holds: load enough first.
+    if (readAt == null && count > theirs && page.items.length >= _limit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _limit = count + _pageSize);
+      });
+      return;
+    }
+    _unreadFixed = true;
+    _openedReadAt = readAt;
+    if (unread.isEmpty) return;
+    _unreadAnchorId = unread.first.id;
+    _unreadCount = unread.length;
+  }
+
+  /// After a build: open at the divider, or go to a requested message.
+  void _afterBuild(ChatMessages page, bool hasMore) {
+    if (!mounted) return;
+    final focus = _pendingFocus;
+    if (focus != null) {
+      if (page.fromCache && !_settled) return;
+      if (page.items.any((m) => m.id == focus)) {
+        _pendingFocus = null;
+        _openScrollDone = true;
+        _goToMessage(focus);
+      } else if (hasMore) {
+        setState(() => _limit += _pageSize);
+      } else {
+        _pendingFocus = null;
+        AppToast.info('That message is no longer here.');
+      }
+      return;
+    }
+    if (!_openScrollDone && _unreadFixed) {
+      _openScrollDone = true;
+      if (_unreadAnchorId != null) {
+        _awaySince = _openedReadAt ?? DateTime.now();
+        // Divider near the top, the new messages under it.
+        _reveal(_unreadKey, alignment: 0.92, animate: false);
+      }
+    }
+  }
+
+  /// Scrolls until [key]'s row is built, then brings it into view. Rows off
+  /// screen aren't built, so it steps up from the bottom to find it.
+  Future<bool> _reveal(
+    GlobalKey key, {
+    double alignment = 0.5,
+    bool animate = true,
+  }) async {
+    for (var step = 0; step < 60; step++) {
+      final ctx = key.currentContext;
+      if (ctx != null && ctx.mounted) {
+        await Scrollable.ensureVisible(
+          ctx,
+          alignment: alignment,
+          duration: animate ? const Duration(milliseconds: 320) : Duration.zero,
+          curve: Curves.easeOutCubic,
+        );
+        return true;
+      }
+      if (!_scroll.hasClients) return false;
+      final p = _scroll.position;
+      if (step == 0 && p.pixels > 0) {
+        _scroll.jumpTo(0);
+      } else {
+        if (p.pixels >= p.maxScrollExtent) return false;
+        _scroll.jumpTo(
+          (p.pixels + p.viewportDimension * 0.8).clamp(0, p.maxScrollExtent),
+        );
+      }
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return false;
+    }
+    return false;
+  }
+
+  /// Scrolls to a message and flashes its row.
+  Future<void> _goToMessage(String messageId) async {
+    // Rows not drawn yet get their key when the search draws them.
+    final key = _keys.putIfAbsent(messageId, GlobalKey.new);
+    final found = await _reveal(key);
+    if (!mounted) return;
+    if (!found) {
       AppToast.info('That message is no longer here.');
       return;
     }
-    await Scrollable.ensureVisible(
-      ctx,
-      alignment: 0.4,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-    );
-    if (!mounted) return;
     setState(() => _highlightId = messageId);
-    await Future.delayed(const Duration(milliseconds: 900));
+    await Future.delayed(const Duration(milliseconds: 1600));
     if (mounted && _highlightId == messageId) {
       setState(() => _highlightId = null);
     }
@@ -315,7 +476,8 @@ class _ChatViewState extends ConsumerState<ChatView>
     if (ok != true || !mounted) return;
     try {
       await ref.read(chatServiceProvider).clearChat(chat, _me);
-      _lastMessages = const [];
+      _lastPage = ChatMessages.empty;
+      _unreadAnchorId = null;
       _keys.clear();
       AppToast.success('Chat cleared');
     } catch (_) {
@@ -334,6 +496,7 @@ class _ChatViewState extends ConsumerState<ChatView>
           product: picked,
           onError: (_) => AppToast.error("The product couldn't be shared."),
         );
+    _dropUnreadDivider();
     _scrollToBottom();
   }
 
@@ -471,84 +634,122 @@ class _ChatViewState extends ConsumerState<ChatView>
     final me = _me;
     final page = (chatId: chat.id, limit: _limit);
     final messagesAsync = ref.watch(chatMessagesProvider(page));
-    final messages = messagesAsync.value ?? _lastMessages;
-    _lastMessages = messages;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => mounted ? _markReadIfNeeded(chat, messages) : null,
-    );
-    final rows = _rows(chat, messages).reversed.toList();
+    final loaded = messagesAsync.value ?? _lastPage;
+    _lastPage = loaded;
+    final messages = loaded.items;
     final hasMore = messages.length >= _limit;
+    // Before marking read: the divider needs the read state as it was.
+    _fixUnread(chat, loaded);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_unreadFixed) _markReadIfNeeded(chat, messages);
+      _afterBuild(loaded, hasMore);
+    });
+    final rows = _rows(chat, messages).reversed.toList();
     final nameOf = chatNameLookup(ref, me);
+    final since = _awaySince;
+    final newBelow = !_away || since == null
+        ? 0
+        : messages
+              .where(
+                (m) =>
+                    !m.isMine(me) &&
+                    !m.isSystem &&
+                    !m.hiddenFor.contains(me) &&
+                    m.time.isAfter(since),
+              )
+              .length;
 
     return Column(
       children: [
         Expanded(
-          child: messagesAsync.isLoading && messages.isEmpty
-              ? const Center(child: CircularProgressIndicator())
-              : NotificationListener<ScrollNotification>(
-                  onNotification: (n) {
-                    if (hasMore &&
-                        n.metrics.pixels >= n.metrics.maxScrollExtent - 400) {
-                      setState(() => _limit += _pageSize);
-                    }
-                    return false;
-                  },
-                  child: ListView.builder(
-                    controller: _scroll,
-                    reverse: true,
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                    // Row 0 (bottom) is the typing bubble; the last row
-                    // (top of the screen) explains retention.
-                    itemCount: rows.length + 2,
-                    itemBuilder: (context, i) {
-                      if (i == 0) {
-                        return TypingGate(
-                          stamp: chat.typing[widget.otherId],
-                          builder: (context, typing) => AnimatedSize(
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOut,
-                            alignment: Alignment.bottomLeft,
-                            child: typing
-                                ? _TypingBubble(otherId: widget.otherId)
-                                : const SizedBox(width: double.infinity),
-                          ),
-                        );
-                      }
-                      i -= 1;
-                      if (i == rows.length) {
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 8, bottom: 4),
-                          child: hasMore
-                              ? const Center(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+          child: Stack(
+            children: [
+              messagesAsync.isLoading && messages.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        if (hasMore &&
+                            n.metrics.pixels >=
+                                n.metrics.maxScrollExtent - 400) {
+                          setState(() => _limit += _pageSize);
+                        }
+                        return false;
+                      },
+                      child: ListView.builder(
+                        controller: _scroll,
+                        reverse: true,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        // Row 0 (bottom) is the typing bubble; the last row
+                        // (top of the screen) explains retention.
+                        itemCount: rows.length + 2,
+                        itemBuilder: (context, i) {
+                          if (i == 0) {
+                            return TypingGate(
+                              stamp: chat.typing[widget.otherId],
+                              builder: (context, typing) => AnimatedSize(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOut,
+                                alignment: Alignment.bottomLeft,
+                                child: typing
+                                    ? _TypingBubble(otherId: widget.otherId)
+                                    : const SizedBox(width: double.infinity),
+                              ),
+                            );
+                          }
+                          i -= 1;
+                          if (i == rows.length) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 8, bottom: 4),
+                              child: hasMore
+                                  ? const Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
                                       ),
+                                    )
+                                  : SystemNote(
+                                      icon: Icons.lock_clock_outlined,
+                                      text:
+                                          'Messages disappear ${retentionLabel(chat.retentionDays)} '
+                                          'after they are sent. Either of you can change this.',
                                     ),
-                                  ),
-                                )
-                              : SystemNote(
-                                  icon: Icons.lock_clock_outlined,
-                                  text:
-                                      'Messages disappear ${retentionLabel(chat.retentionDays)} '
-                                      'after they are sent. Either of you can change this.',
-                                ),
-                        );
-                      }
-                      final row = rows[i];
-                      return switch (row) {
-                        _DayRow(:final day) => DayChip(day: day),
-                        _MessageRow() => _buildMessage(chat, row, nameOf),
-                      };
-                    },
-                  ),
+                            );
+                          }
+                          final row = rows[i];
+                          return switch (row) {
+                            _DayRow(:final day) => DayChip(day: day),
+                            _UnreadRow(:final count) => _UnreadDivider(
+                              key: _unreadKey,
+                              count: count,
+                            ),
+                            _MessageRow() => _buildMessage(chat, row, nameOf),
+                          };
+                        },
+                      ),
+                    ),
+              Positioned(
+                right: 14,
+                bottom: 14,
+                child: _ScrollDownButton(
+                  visible: _away,
+                  count: newBelow,
+                  onTap: () {
+                    _dropUnreadDivider();
+                    _scrollToBottom();
+                  },
                 ),
+              ),
+            ],
+          ),
         ),
         ChatComposer(
           controller: _composer,
@@ -582,9 +783,22 @@ class _ChatViewState extends ConsumerState<ChatView>
     }
     final mine = m.isMine(me);
     final key = _keys.putIfAbsent(m.id, () => GlobalKey());
-    return Padding(
+    final theme = Theme.of(context);
+    return AnimatedContainer(
       key: key,
-      padding: EdgeInsets.only(top: row.first ? 8 : 2),
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOut,
+      margin: EdgeInsets.only(top: row.first ? 6 : 0),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: _highlightId == m.id
+            ? (isGlass(theme)
+                      ? const Color(0xFF0A84FF)
+                      : theme.colorScheme.primary)
+                  .withValues(alpha: 0.18)
+            : Colors.transparent,
+      ),
       child: SwipeToReply(
         enabled: !m.isDeleted,
         onReply: () => _reply(m),
@@ -603,7 +817,7 @@ class _ChatViewState extends ConsumerState<ChatView>
               onLongPress: () => _showActions(chat, m),
               onQuoteTap: m.replyTo == null
                   ? null
-                  : () => _jumpTo(m.replyTo!.messageId),
+                  : () => _goToMessage(m.replyTo!.messageId),
               onProductTap: m.product == null
                   ? null
                   : () async {
@@ -738,6 +952,116 @@ class _TypingBubble extends StatelessWidget {
               child: TypingDots(color: colors.onTheirs.withValues(alpha: 0.6)),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "12 New Messages": a band across the chat, as in WhatsApp.
+class _UnreadDivider extends StatelessWidget {
+  final int count;
+  const _UnreadDivider({super.key, required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final glass = isGlass(theme);
+    final accent = glass ? const Color(0xFF64D2FF) : theme.colorScheme.primary;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      decoration: BoxDecoration(
+        color: glass
+            ? Colors.white.withValues(alpha: 0.07)
+            : theme.colorScheme.onSurface.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            count == 1 ? '1 New Message' : '$count New Messages',
+            style: TextStyle(
+              color: accent,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round "↓" button with a count of messages that came in below.
+class _ScrollDownButton extends StatelessWidget {
+  final bool visible;
+  final int count;
+  final VoidCallback onTap;
+
+  const _ScrollDownButton({
+    required this.visible,
+    required this.count,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final glass = isGlass(theme);
+    final accent = glass ? const Color(0xFF0A84FF) : theme.colorScheme.primary;
+    return AnimatedScale(
+      scale: visible ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+      curve: visible ? Curves.easeOutBack : Curves.easeIn,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          GlassBlur(
+            borderRadius: BorderRadius.circular(22),
+            child: Material(
+              color: glass ? Colors.transparent : theme.colorScheme.surface,
+              elevation: glass ? 0 : 3,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onTap,
+                child: const SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Icon(Icons.keyboard_double_arrow_down_rounded),
+                ),
+              ),
+            ),
+          ),
+          if (count > 0)
+            Positioned(
+              top: -6,
+              right: -4,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  count > 99 ? '99+' : '$count',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: glass ? Colors.white : theme.colorScheme.onPrimary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

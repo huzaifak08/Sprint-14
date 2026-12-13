@@ -33,14 +33,16 @@ class ChatService {
 
   /// The latest [limit] messages, oldest first. Includes local, not yet
   /// uploaded messages (isPending).
-  Stream<List<ChatMessage>> streamMessages(String chatId, {int limit = 40}) {
+  Stream<ChatMessages> streamMessages(String chatId, {int limit = 40}) {
     return _messages(chatId)
         .orderBy('createdAt', descending: true)
         .limit(limit)
         .snapshots(includeMetadataChanges: true)
         .map(
-          (snap) =>
-              snap.docs.map(ChatMessage.fromDoc).toList().reversed.toList(),
+          (snap) => ChatMessages(
+            snap.docs.map(ChatMessage.fromDoc).toList().reversed.toList(),
+            fromCache: snap.metadata.isFromCache,
+          ),
         );
   }
 

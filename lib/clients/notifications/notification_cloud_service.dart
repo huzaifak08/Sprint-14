@@ -283,7 +283,10 @@ class NotificationCloudService {
     RemoteMessage message,
   ) async {
     if (message.data['type'] == 'chat.message') {
-      _openChat(message.data['chatId'] as String?);
+      _openChat(
+        message.data['chatId'] as String?,
+        _chatMessageId(message.data),
+      );
       return;
     }
     // if (message.data['view'] == "chat") {
@@ -359,18 +362,33 @@ class NotificationCloudService {
     // }
   }
 
-  /// Opens the chat a push was about (chat ids are "uidA_uidB").
-  void _openChat(String? chatId) {
+  /// The message a chat push is about. Older pushes carry it only in their
+  /// id: "chat_{uidA}_{uidB}_{messageId}" (message ids have no '_').
+  static String? _chatMessageId(Map<String, dynamic> data) {
+    final id = data['messageId'];
+    if (id is String && id.isNotEmpty) return id;
+    final n = data['notificationId'];
+    if (n is String && n.startsWith('chat_')) return n.split('_').last;
+    return null;
+  }
+
+  /// Opens the chat a push was about (chat ids are "uidA_uidB") at the
+  /// message, highlighted.
+  void _openChat(String? chatId, String? messageId) {
     final me = FirebaseAuth.instance.currentUser?.uid;
     final navigator = AppData.shared.navigatorKey.currentState;
     if (chatId == null || me == null || navigator == null) return;
-    if (ChatPresence.openChatId == chatId) return;
+    if (ChatPresence.routeChatId == chatId) {
+      ChatPresence.focusRequest.value = messageId;
+      return;
+    }
     final ids = chatId.split('_');
     if (ids.length != 2 || !ids.contains(me)) return;
     final other = ids.first == me ? ids.last : ids.first;
     navigator.push(
       MaterialPageRoute(
-        builder: (_) => ChatView(chatId: chatId, otherId: other),
+        builder: (_) =>
+            ChatView(chatId: chatId, otherId: other, focusMessageId: messageId),
       ),
     );
   }

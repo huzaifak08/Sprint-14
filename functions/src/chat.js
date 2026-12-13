@@ -34,6 +34,14 @@ function previewOf(m, senderName = '') {
   return text.length > 140 ? `${text.slice(0, 139)}…` : text;
 }
 
+/** Milliseconds of a Firestore Timestamp, Date or number (else null). */
+function millisOf(t) {
+  if (!t) return null;
+  if (typeof t.toMillis === 'function') return t.toMillis();
+  if (t instanceof Date) return t.getTime();
+  return typeof t === 'number' ? t : null;
+}
+
 /** The other person in a two-person chat. */
 function otherMember(members, uid) {
   return (members || []).find((m) => m !== uid) || null;
@@ -110,7 +118,12 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
     // A retried trigger finds its own preview already there: count once.
     const already = chat.lastMessage && chat.lastMessage.id === messageId;
     const to = otherMember(chat.members, after.senderId);
-    const counts = after.type !== 'system' && !already && to;
+    // The reader had the chat open and already marked it read past this
+    // message (this trigger runs a moment after the message lands).
+    const readAt = millisOf(chat.readAt && chat.readAt[to]);
+    const sentAt = millisOf(after.createdAt);
+    const alreadyRead = readAt != null && sentAt != null && readAt >= sentAt;
+    const counts = after.type !== 'system' && !already && !alreadyRead && to;
     const muted = (chat.mutedBy || []).includes(to);
     return {
       preview,
@@ -152,7 +165,7 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push }) 
       kind: 'chat.message',
       title: senderName || 'New message',
       body: fx.preview.text,
-      data: { chatId, senderId: after.senderId },
+      data: { chatId, messageId, senderId: after.senderId },
       tag: `chat_${chatId}`,
     });
   }
