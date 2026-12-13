@@ -29,6 +29,9 @@ class ExpenseService {
       if (data != null) {
         final cloud = ExpenseModel.fromMap({...data, 'id': snap.id});
         if (isNewerEdit(cloud.updatedAt, expense.updatedAt)) return cloud;
+        // Already saved by an earlier upload whose reply was lost: writing
+        // again would be an edit, which staff aren't allowed.
+        if (isSameEdit(cloud.updatedAt, expense.updatedAt)) return null;
         // Who recorded it and when never change after creation.
         map
           ..remove('recordedById')

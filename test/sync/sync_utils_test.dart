@@ -42,4 +42,12 @@ void main() {
     expect(chunks.expand((c) => c).toList(), ids);
     expect(chunked(<String>[]), isEmpty);
   });
+
+  test('isSameEdit matches equal edit times only', () {
+    final t = DateTime.utc(2026, 12, 4, 10, 0, 0, 123);
+    expect(isSameEdit(t, t.toLocal()), isTrue);
+    expect(isSameEdit(t, t.add(const Duration(milliseconds: 1))), isFalse);
+    expect(isSameEdit(null, t), isFalse);
+    expect(isSameEdit(t, null), isFalse);
+  });
 }

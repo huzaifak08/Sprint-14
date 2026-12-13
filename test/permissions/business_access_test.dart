@@ -27,7 +27,7 @@ SaleModel _sale({required String by, DateTime? recordedAt}) => SaleModel(
 );
 
 void main() {
-  final now = DateTime(2026, 12, 4, 15);
+  final now = DateTime.utc(2026, 12, 4, 15);
 
   group('roles', () {
     test('owner can do everything, manager everything but delete business', () {
@@ -205,6 +205,29 @@ void main() {
         isFalse,
       );
       expect(salesman.canDeleteSale(_sale(by: 'me'), now: now), isFalse);
+    });
+
+    test('without a business zone the day is the UTC day, as in the rules', () {
+      final late = DateTime.utc(2026, 12, 4, 23);
+      final sale = _sale(by: 'me', recordedAt: late);
+      expect(salesman.canDeleteSale(sale, now: late), isTrue);
+      expect(
+        salesman.canDeleteSale(sale, now: late.add(const Duration(hours: 2))),
+        isFalse,
+      );
+      // In Pakistan (UTC+5) both moments are 5 Dec.
+      final pk = BusinessAccess(
+        userId: 'me',
+        role: BusinessRoles.salesman,
+        utcOffsetMinutes: 300,
+      );
+      expect(
+        pk.canDeleteSale(
+          _sale(by: 'me', recordedAt: DateTime.utc(2026, 12, 4, 20)),
+          now: late,
+        ),
+        isTrue,
+      );
     });
 
     test('managers delete any sale', () {

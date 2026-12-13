@@ -1,0 +1,426 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/components/app_toast.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/providers/business_provider/business_provider.dart';
+import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/views/chat_views/chat_view.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
+
+/// The Chats tab: every conversation, across all businesses.
+class ChatsView extends ConsumerStatefulWidget {
+  const ChatsView({super.key});
+
+  @override
+  ConsumerState<ChatsView> createState() => _ChatsViewState();
+}
+
+class _ChatsViewState extends ConsumerState<ChatsView> {
+  String _query = '';
+
+  Future<void> _newChat() async {
+    final pick = await showNewChatSheet(context);
+    if (pick == null || !mounted) return;
+    await openChatWith(
+      context,
+      ref,
+      otherId: pick.uid,
+      businessId: pick.businessId,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final me = ref.watch(myUidProvider);
+    final chatsAsync = ref.watch(chatsProvider);
+    final unread = ref.watch(chatUnreadCountProvider);
+    final q = _query.toLowerCase();
+    final chats = (chatsAsync.value ?? const <ChatThread>[])
+        .where(
+          (c) =>
+              q.isEmpty ||
+              chatNameOf(ref, c.otherId(me)).toLowerCase().contains(q),
+        )
+        .toList();
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'chats_new',
+        onPressed: _newChat,
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
+        icon: const Icon(Icons.edit_square),
+        label: const Text(
+          'New chat',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+              child: Row(
+                children: [
+                  const Text(
+                    'Chats',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.8,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  if (unread > 0) _CountPill(count: unread),
+                ],
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: TextField(
+                onChanged: (v) => setState(() => _query = v.trim()),
+                decoration: const InputDecoration(
+                  hintText: 'Search',
+                  prefixIcon: Icon(Icons.search_rounded),
+                  isDense: true,
+                ),
+              ),
+            ),
+          ),
+          if (chatsAsync.isLoading && !chatsAsync.hasValue)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (chats.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _query.isEmpty
+                  ? _EmptyChats(onNewChat: _newChat)
+                  : const Center(child: Text('No chats match your search')),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 110),
+              sliver: SliverList.builder(
+                itemCount: chats.length,
+                itemBuilder: (context, i) => _ChatTile(chat: chats[i], me: me),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatTile extends ConsumerWidget {
+  final ChatThread chat;
+  final String me;
+  const _ChatTile({required this.chat, required this.me});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final other = chat.otherId(me);
+    final name = chatNameOf(ref, other);
+    final unread = chat.unreadFor(me);
+    final muted = chat.isMutedFor(me);
+    final preview = chat.visiblePreview(DateTime.now());
+    final accent = isGlass(theme)
+        ? const Color(0xFF0A84FF)
+        : theme.colorScheme.primary;
+    final faint = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+
+    final businesses = ref.watch(businessProvider).value ?? const [];
+    final via = businesses.where((b) => b.id == chat.businessId).firstOrNull;
+
+    String previewText;
+    IconData? previewIcon;
+    if (preview == null) {
+      previewText = via == null ? 'Say hello' : 'Say hello • ${via.name}';
+    } else {
+      final mine = preview.senderId == me && preview.type != 'system';
+      previewText = '${mine ? 'You: ' : ''}${preview.text}';
+      if (preview.deleted) previewIcon = Icons.block_rounded;
+      if (preview.type == ChatMessageType.product && !preview.deleted) {
+        previewIcon = Icons.inventory_2_outlined;
+      }
+      if (preview.type == ChatMessageType.system) {
+        previewIcon = Icons.timer_outlined;
+      }
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatView(chatId: chat.id, otherId: other),
+        ),
+      ),
+      onLongPress: () => _showTileMenu(context, ref),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            ChatAvatar(
+              uid: other,
+              size: 52,
+              ring: unread > 0,
+              showPresence: true,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          name.isEmpty ? '…' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: unread > 0
+                                ? FontWeight.w900
+                                : FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (chat.lastMessageAt != null)
+                        Text(
+                          chatListTime(chat.lastMessageAt!),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: unread > 0
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                            color: unread > 0 ? accent : faint,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      if (previewIcon != null) ...[
+                        Icon(previewIcon, size: 15, color: faint),
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: TypingGate(
+                          stamp: chat.typing[other],
+                          builder: (context, typing) => typing
+                              ? Row(
+                                  children: [
+                                    Text(
+                                      'typing',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: accent,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: TypingDots(
+                                        color: accent,
+                                        size: 4.5,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Text(
+                                  previewText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontStyle: preview?.deleted == true
+                                        ? FontStyle.italic
+                                        : FontStyle.normal,
+                                    fontWeight: unread > 0
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: unread > 0
+                                        ? theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.9)
+                                        : faint,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      if (muted) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.notifications_off_outlined,
+                          size: 16,
+                          color: faint,
+                        ),
+                      ],
+                      if (unread > 0) ...[
+                        const SizedBox(width: 8),
+                        _CountPill(count: unread, muted: muted),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showTileMenu(BuildContext context, WidgetRef ref) async {
+    final service = ref.read(chatServiceProvider);
+    final muted = chat.isMutedFor(me);
+    final choice = await showAppSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(
+                muted
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
+              ),
+              title: Text(
+                muted ? 'Unmute notifications' : 'Mute notifications',
+              ),
+              onTap: () => Navigator.pop(ctx, 'mute'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.timer_outlined),
+              title: const Text('Disappearing messages'),
+              subtitle: Text(retentionLabel(chat.retentionDays)),
+              onTap: () => Navigator.pop(ctx, 'retention'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (choice == 'mute') {
+      service
+          .setMuted(chat.id, me, !muted)
+          .catchError((_) => AppToast.error("Couldn't change that."));
+    } else if (choice == 'retention') {
+      final days = await showRetentionSheet(context, chat.retentionDays);
+      if (days == null || days == chat.retentionDays) return;
+      service
+          .setRetention(chat, me, days)
+          .catchError((_) => AppToast.error("Couldn't change that."));
+    }
+  }
+}
+
+class _CountPill extends StatelessWidget {
+  final int count;
+  final bool muted;
+  const _CountPill({required this.count, this.muted = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final glass = isGlass(theme);
+    final bg = muted
+        ? theme.colorScheme.onSurface.withValues(alpha: 0.25)
+        : (glass ? const Color(0xFF0A84FF) : theme.colorScheme.primary);
+    return Container(
+      constraints: const BoxConstraints(minWidth: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: glass || muted ? Colors.white : theme.colorScheme.onPrimary,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyChats extends StatelessWidget {
+  final VoidCallback onNewChat;
+  const _EmptyChats({required this.onNewChat});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final glass = isGlass(theme);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(40, 0, 40, 80),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: glass
+                    ? glassAccentGradient
+                    : LinearGradient(
+                        colors: [
+                          theme.colorScheme.primary,
+                          theme.colorScheme.primary.withValues(alpha: 0.6),
+                        ],
+                      ),
+              ),
+              child: const Icon(
+                Icons.forum_rounded,
+                size: 44,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 22),
+            const Text(
+              'No conversations yet',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Message anyone from your businesses: open Team and tap the '
+              'chat button on their card, or start one here.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                height: 1.4,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+              ),
+            ),
+            const SizedBox(height: 22),
+            OutlinedButton.icon(
+              onPressed: onNewChat,
+              icon: const Icon(Icons.edit_square, size: 18),
+              label: const Text('Start a chat'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

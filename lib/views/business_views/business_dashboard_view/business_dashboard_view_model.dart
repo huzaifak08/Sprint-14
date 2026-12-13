@@ -20,6 +20,55 @@ DateTime inBusinessZone(DateTime moment, int? offsetMinutes) {
   );
 }
 
+/// The moment a business-zone wall-clock time ([wallClock], as returned by
+/// [inBusinessZone] or picked on a calendar) stands for. Reverses
+/// [inBusinessZone]. Null [offsetMinutes] reads it in this device's zone.
+DateTime fromBusinessZone(DateTime wallClock, int? offsetMinutes) {
+  if (offsetMinutes == null) {
+    return DateTime(
+      wallClock.year,
+      wallClock.month,
+      wallClock.day,
+      wallClock.hour,
+      wallClock.minute,
+      wallClock.second,
+      wallClock.millisecond,
+    );
+  }
+  return DateTime.utc(
+    wallClock.year,
+    wallClock.month,
+    wallClock.day,
+    wallClock.hour,
+    wallClock.minute,
+    wallClock.second,
+    wallClock.millisecond,
+  ).subtract(Duration(minutes: offsetMinutes)).toLocal();
+}
+
+/// A backdated entry's moment: [day] (business-zone date) at the
+/// [timeOfDay] wall clock, never later than [now].
+DateTime entryMoment(
+  DateTime day,
+  DateTime timeOfDay,
+  int? offsetMinutes, {
+  DateTime? now,
+}) {
+  final moment = fromBusinessZone(
+    DateTime(
+      day.year,
+      day.month,
+      day.day,
+      timeOfDay.hour,
+      timeOfDay.minute,
+      timeOfDay.second,
+    ),
+    offsetMinutes,
+  );
+  final limit = now ?? DateTime.now();
+  return moment.isAfter(limit) ? limit : moment;
+}
+
 /// Whether [moment] falls in the period the dashboard is showing.
 /// [selected] is a business-zone date (see [inBusinessZone]).
 bool matchesPeriod(

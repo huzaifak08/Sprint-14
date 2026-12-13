@@ -297,7 +297,8 @@ class _OverviewCard extends ConsumerWidget {
     final products = ref.watch(productProvider(business.id)).value;
     final sales = ref.watch(saleProvider(business.id)).value;
     final team = ref.watch(participantProvider(business.id)).value;
-    final activeStaff = team?.where((p) => p.isActive).length;
+    // Only people who accepted and aren't suspended (invites are excluded).
+    final activeStaff = team?.where((p) => p.hasJoined && p.isActive).length;
 
     return _Card(
       child: Column(

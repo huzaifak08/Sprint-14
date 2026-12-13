@@ -4,7 +4,9 @@ const { setGlobalOptions, logger } = require('firebase-functions/v2');
 const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
 const { reconcileSale } = require('./src/reconcileSale');
 const { teamEvents, notificationText } = require('./src/teamEvents');
-const { sendNotification, setInviteStatus } = require('./src/notify');
+const { sendNotification, setInviteStatus, push } = require('./src/notify');
+const { onMessageWritten, cleanUpChatsAfterLeaving } = require('./src/chat');
+const { appUserId } = require('./src/actor');
 const { logActivity } = require('./src/logActivity');
 const { syncUserEmail, deleteUserData } = require('./src/accounts');
 const { getStorage } = require('firebase-admin/storage');
@@ -56,9 +58,17 @@ exports.onProductWritten = onDocumentWrittenWithAuthContext(
   { document: 'businesses/{businessId}/products/{productId}', retry: true },
   async (event) => {
     const { businessId, productId } = event.params;
-    await logActivity(getFirestore(), event, 'product', {
-      businessId, docId: productId, ...sides(event),
+    const db = getFirestore();
+    const { before, after } = sides(event);
+    await logActivity(db, event, 'product', {
+      businessId, docId: productId, before, after,
     });
+    // A product deleted by someone who can't see costs leaves its cost
+    // record behind; clear it here.
+    if (before && !after) {
+      await db.doc(`businesses/${businessId}/productCosts/${productId}`)
+        .delete();
+    }
   },
 );
 
@@ -72,6 +82,38 @@ exports.onBusinessWritten = onDocumentWrittenWithAuthContext(
     });
   },
 );
+
+/**
+ * Every direct message written: keeps the chat's preview and the other
+ * person's unread count, and pushes new messages to them.
+ */
+exports.onChatMessageWritten = onDocumentWritten(
+  { document: 'chats/{chatId}/messages/{messageId}', retry: true },
+  async (event) => {
+    const { chatId, messageId } = event.params;
+    const db = getFirestore();
+    const { before, after } = sides(event);
+    await onMessageWritten(db, {
+      chatId,
+      messageId,
+      before,
+      after,
+      push: (userId, message) => push(db, userId, message),
+    });
+  },
+);
+
+/** User ids of a business's joined, unsuspended managers. */
+async function activeManagers(db, businessId) {
+  const snap = await db.collection('participants')
+    .where('businessId', '==', businessId)
+    .where('role', 'in', ['manager', 'admin'])
+    .get();
+  return snap.docs
+    .map((d) => d.data())
+    .filter((p) => (p.status ?? 'active') === 'active' && p.isActive !== false)
+    .map((p) => p.userId);
+}
 
 /** Id of a member's invite notification: one per business + user. */
 const inviteNotificationId = (linkId) => `invite_${linkId}`;
@@ -96,7 +138,7 @@ exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
       businessId, docId: linkId, before, after, memberId: userId,
     });
 
-    const actorId = event.authType === 'app_user' ? event.authId : null;
+    const actorId = appUserId(event);
     const plan = teamEvents(before, after, Date.now(), actorId);
     if (!plan.notify.length && !plan.inviteStatus && !plan.roster) return;
 
@@ -110,6 +152,12 @@ exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
         await businessRef.update({ participantIds: change });
       } catch (e) {
         if (e.code !== 5) throw e; // business already deleted
+      }
+      // Gone from the business: drop chats with people they no longer share
+      // a business with.
+      if (plan.roster === 'remove') {
+        const removed = await cleanUpChatsAfterLeaving(db, businessId, userId);
+        if (removed) logger.info('Chats removed after leaving', { businessId, userId, removed });
       }
     }
 
@@ -131,34 +179,41 @@ exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
       role: link.role,
     };
 
+    // The member is told only about changes meant for them.
+    const recipientsFor = async (to) => {
+      if (to === 'member') return [userId];
+      const ids = to === 'owner' ? [business.get('ownerId')]
+        : to === 'managers' ? [business.get('ownerId'), ...await activeManagers(db, businessId)]
+        : [inviterId];
+      return [...new Set(ids)].filter((id) => id && id !== userId);
+    };
+
     for (const { kind, to, permission, expiresAt } of plan.notify) {
-      const recipient = to === 'member' ? userId
-        : to === 'owner' ? business.get('ownerId')
-        : inviterId;
-      if (!recipient) continue;
-      const isInvite = kind === 'team.invite';
-      const { title, body } = notificationText(kind, { ...context, permission, expiresAt });
-      const suffix = permission ? `_${permission}` : '';
-      await sendNotification(db, {
-        id: isInvite ? inviteNotificationId(linkId) : `${event.id}_${kind}${suffix}`,
-        replace: isInvite,
-        eventId: event.id,
-        userId: recipient,
-        kind,
-        title,
-        body,
-        businessId,
-        data: {
-          linkId,
-          role: link.role,
-          businessName: context.businessName,
-          memberId: userId,
-          ...(permission ? { permission, expiresAt: expiresAt ?? null } : {}),
-          ...(isInvite ? { status: 'pending', inviterName: context.inviterName } : {}),
-        },
-      });
+      for (const recipient of await recipientsFor(to)) {
+        const isInvite = kind === 'team.invite';
+        const { title, body } = notificationText(kind, { ...context, permission, expiresAt });
+        const suffix = permission ? `_${permission}` : '';
+        await sendNotification(db, {
+          id: isInvite ? inviteNotificationId(linkId) : `${event.id}_${kind}${suffix}`,
+          replace: isInvite,
+          eventId: event.id,
+          userId: recipient,
+          kind,
+          title,
+          body,
+          businessId,
+          data: {
+            linkId,
+            role: link.role,
+            businessName: context.businessName,
+            memberId: userId,
+            ...(permission ? { permission, expiresAt: expiresAt ?? null } : {}),
+            ...(isInvite ? { status: 'pending', inviterName: context.inviterName } : {}),
+          },
+        });
+      }
     }
-    logger.info('Team change handled', { linkId, ...plan });
+    logger.info('Team change handled', { linkId, actorId, authType: event.authType, ...plan });
   },
 );
 

@@ -53,8 +53,12 @@ async function sendNotification(db, {
   return true;
 }
 
-/** Sends a push to every device of [userId]; prunes tokens that are dead. */
-async function push(db, userId, { id, kind, title, body, businessId }) {
+/**
+ * Sends a push to every device of [userId]; prunes tokens that are dead.
+ * [data] adds string fields to the payload; pushes with the same [tag]
+ * replace each other on Android and group together on iOS.
+ */
+async function push(db, userId, { id, kind, title, body, businessId, data = {}, tag }) {
   const userRef = db.collection('users').doc(userId);
   const tokens = ((await userRef.get()).get('deviceTokens') || []).filter(Boolean);
   if (tokens.length === 0) return;
@@ -62,14 +66,23 @@ async function push(db, userId, { id, kind, title, body, businessId }) {
   const res = await getMessaging().sendEachForMulticast({
     tokens,
     notification: { title, body },
-    data: { notificationId: id, type: kind, businessId: businessId || '' },
+    data: {
+      ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v ?? '')])),
+      notificationId: id,
+      type: kind,
+      businessId: businessId || '',
+    },
     android: {
       priority: 'high',
-      notification: { channelId: 'digital_munshi_general', sound: 'default' },
+      notification: {
+        channelId: 'digital_munshi_general',
+        sound: 'default',
+        ...(tag ? { tag } : {}),
+      },
     },
     apns: {
       headers: { 'apns-priority': '10' },
-      payload: { aps: { sound: 'default', badge: 1 } },
+      payload: { aps: { sound: 'default', badge: 1, ...(tag ? { 'thread-id': tag } : {}) } },
     },
   });
 
@@ -92,4 +105,4 @@ async function setInviteStatus(db, userId, notificationId, status) {
   }
 }
 
-module.exports = { sendNotification, setInviteStatus };
+module.exports = { sendNotification, setInviteStatus, push };

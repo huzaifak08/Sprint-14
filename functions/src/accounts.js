@@ -1,5 +1,6 @@
 const { FieldValue } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
+const { deleteChatsOf } = require('./chat');
 
 /**
  * Document id in userEmails/ for [email]: trimmed and lowercased. Null when
@@ -56,6 +57,7 @@ async function syncUserEmail(db, uid) {
  *  - event ledgers it created, with their people, entries and milestones
  *  - its own profile, ledgers, projects, notifications and files
  *  - its email lookup entry
+ *  - its direct-message chats (both sides)
  * Records it made inside other people's businesses (sales, expenses,
  * activity) stay: they are that business's books. In other people's events
  * it is only unlinked (the person's name and balances stay).
@@ -92,6 +94,8 @@ async function deleteUserData(db, bucket, uid) {
     await link.ref.update({ userId: FieldValue.delete() });
   }
 
+  await deleteChatsOf(db, uid);
+  await db.collection('presence').doc(uid).delete();
   await db.recursiveDelete(db.collection('users').doc(uid));
   await deleteAll(db, db.collection('userEmails').where('uid', '==', uid));
   if (bucket) await bucket.deleteFiles({ prefix: `users/${uid}/` });

@@ -29,9 +29,18 @@ async function reconcileSale(db, businessId, saleId) {
   const finRef = business.collection('saleFinancials').doc(saleId);
 
   return db.runTransaction(async (tx) => {
-    const [saleSnap, finSnap] = await Promise.all([tx.get(saleRef), tx.get(finRef)]);
+    const [businessSnap, saleSnap, finSnap] = await Promise.all([
+      tx.get(business), tx.get(saleRef), tx.get(finRef),
+    ]);
     const sale = saleSnap.exists ? saleSnap.data() : null;
     const fin = finSnap.exists ? finSnap.data() : null;
+
+    // Business gone or being deleted: write nothing (a record written now
+    // would outlive the deletion), just clear what this sale left.
+    if (!businessSnap.exists || businessSnap.get('deletedAt')) {
+      if (fin) tx.delete(finRef);
+      return { skipped: 'business deleted', delta: {} };
+    }
 
     const desired = stockEffects(sale);
     const delta = stockDelta(appliedStock(sale, fin), desired);

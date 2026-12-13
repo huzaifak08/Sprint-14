@@ -71,6 +71,19 @@ class SaleService {
       }
 
       final after = sale.stockEffects; // empty when deleted
+
+      // This very edit is already in the cloud: an earlier upload went
+      // through but its reply was lost. Writing it again would count as an
+      // edit (needing sales.edit) and be refused for staff.
+      if (!sale.isDeleted && isSameEdit(cloudSale?.updatedAt, sale.updatedAt)) {
+        return SaleSyncResult(
+          applied: true,
+          // What the server moved for it, from what this phone last knew.
+          stockDelta: stockDelta(sale.syncedStock, after),
+          syncedStock: after,
+        );
+      }
+
       final delta = stockDelta(
         cloudSale?.stockEffects ?? const <String, double>{},
         after,

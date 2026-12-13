@@ -1,10 +1,12 @@
 import 'dart:async';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderListenableSelect;
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderListenableSelect;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/participant_table.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/participant_model.dart';
 import 'package:digital_munshi/permissions/business_role.dart';
 import 'package:digital_munshi/permissions/permission.dart';
@@ -265,8 +267,18 @@ class ParticipantNotifier extends _$ParticipantNotifier {
     final i = list.indexWhere((p) => p.id == local.id);
     if (i != -1) {
       cloud == null ? list.removeAt(i) : list[i] = cloud;
-      state = AsyncData(list);
+    } else if (cloud != null && cloud.businessId == businessId) {
+      // A refused removal: the member was already taken off the screen.
+      list.add(cloud);
     }
+    state = AsyncData(list);
+  }
+
+  /// The server refused a team change made on this device: show the cloud
+  /// copy again and say so, instead of retrying it forever.
+  Future<void> _undoRefused(ParticipantModel local) async {
+    await _restoreFromCloud(local);
+    AppToast.error("That team change wasn't allowed and was undone.");
   }
 
   /// --- MUTATION: TOGGLE ACCESS STATUS (LOCK / SUSPEND) ---
@@ -301,9 +313,15 @@ class ParticipantNotifier extends _$ParticipantNotifier {
         isActive: isActive,
       );
 
-      final cleanParticipant = modifiedParticipant.copyWith(isSynced: true);
-      await ParticipantTable.saveParticipant(cleanParticipant);
+      await LocalCacheManager.markSyncedIfUnchanged(
+        ParticipantTable.tableName,
+        modifiedParticipant.toJsonDb(),
+      );
     } catch (e) {
+      if (isPermissionDenied(e)) {
+        await _undoRefused(modifiedParticipant);
+        return;
+      }
       dev.log("Failed updating status online, cached offline: $e");
     }
   }
@@ -347,9 +365,15 @@ class ParticipantNotifier extends _$ParticipantNotifier {
         newRole: newRole,
       );
 
-      final cleanParticipant = modifiedParticipant.copyWith(isSynced: true);
-      await ParticipantTable.saveParticipant(cleanParticipant);
+      await LocalCacheManager.markSyncedIfUnchanged(
+        ParticipantTable.tableName,
+        modifiedParticipant.toJsonDb(),
+      );
     } catch (e) {
+      if (isPermissionDenied(e)) {
+        await _undoRefused(modifiedParticipant);
+        return;
+      }
       dev.log("Failed updating role online, cached offline: $e");
     }
   }
@@ -387,6 +411,10 @@ class ParticipantNotifier extends _$ParticipantNotifier {
       // 3. Purge data completely from device on success
       await ParticipantTable.hardDeleteParticipant(targetParticipant.id);
     } catch (e) {
+      if (isPermissionDenied(e)) {
+        await _undoRefused(deletedRecord);
+        return;
+      }
       dev.log("Offboarding failed network pass. Flagged for async retry: $e");
     }
   }
@@ -439,7 +467,7 @@ class ParticipantNotifier extends _$ParticipantNotifier {
       } catch (e) {
         if (isPermissionDenied(e)) {
           // Not allowed (any more): drop the local change.
-          await _restoreFromCloud(participant);
+          await _undoRefused(participant);
           continue;
         }
         dev.log(

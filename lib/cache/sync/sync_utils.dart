@@ -64,3 +64,11 @@ bool isNewerEdit(DateTime? cloud, DateTime? local) {
   if (local == null) return true;
   return cloud.isAfter(local);
 }
+
+/// True when [cloud] and [local] are the same edit (same edit time): the
+/// local change is already in the cloud. Compared to the millisecond, as
+/// stored timestamps may not keep microseconds.
+bool isSameEdit(DateTime? cloud, DateTime? local) {
+  if (cloud == null || local == null) return false;
+  return cloud.millisecondsSinceEpoch == local.millisecondsSinceEpoch;
+}

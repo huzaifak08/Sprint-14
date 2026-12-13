@@ -1,3 +1,4 @@
+import 'package:digital_munshi/services/presence_service.dart';
 import 'package:digital_munshi/services/savings_reminder_service.dart';
 import 'dart:async';
 import 'package:flutter/widgets.dart';
@@ -193,6 +194,9 @@ class AuthController extends _$AuthController {
 
     // Planner reminders belong to this account: don't remind the next one.
     await SavingsReminderService.instance.cancelAll();
+
+    // Show this account as offline before signing out.
+    PresenceService.instance.goOffline();
 
     try {
       if (!await LocalCacheManager.hasUnsyncedData()) {

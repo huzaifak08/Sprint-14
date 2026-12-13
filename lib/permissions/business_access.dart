@@ -23,7 +23,8 @@ class BusinessAccess {
   final Map<Permission, PermissionGrant> grants;
 
   /// The business's time zone (minutes from UTC) for same-day rules, as the
-  /// server rules use it. Null falls back to this device's time zone.
+  /// server rules use it. Null (older businesses) means UTC, exactly like
+  /// the rules, so the app never offers a delete the server would refuse.
   final int? utcOffsetMinutes;
 
   const BusinessAccess({
@@ -141,11 +142,11 @@ class BusinessAccess {
         now: now,
       );
 
-  /// Same calendar day in the business's time zone (or this device's).
+  /// Same calendar day in the business's time zone (UTC when not set,
+  /// matching `localDay` in firestore.rules).
   static bool _sameDay(DateTime a, DateTime b, int? offsetMinutes) {
-    DateTime shift(DateTime d) => offsetMinutes == null
-        ? d.toLocal()
-        : d.toUtc().add(Duration(minutes: offsetMinutes));
+    DateTime shift(DateTime d) =>
+        d.toUtc().add(Duration(minutes: offsetMinutes ?? 0));
     final x = shift(a), y = shift(b);
     return x.year == y.year && x.month == y.month && x.day == y.day;
   }

@@ -11,6 +11,7 @@ rules_version = '2';
 //                                 permissions, or an unexpired extra permission
 //  - participants/{bid}_{uid}  -> the member reads own; higher ranks manage lower
 //  - event_* collections       -> only the ledger creator (other members are name-only)
+//  - chats/{uidA_uidB}/**      -> only the two people in the chat
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -164,6 +165,38 @@ service cloud.firestore {
     function keepsAuthorship() {
       return !request.resource.data.diff(resource.data).affectedKeys()
         .hasAny(['recordedById', 'recordedAt']);
+    }
+
+    // ---------- direct messages ----------
+    // A joined member (or the owner) of a business, as anyone sees it.
+    // Suspended members still count: a suspension locks the books, not
+    // the conversation.
+    function memberOf(bid, user) {
+      let link = /databases/$(database)/documents/participants/$(bid + '_' + user);
+      return businessDoc(bid).data.ownerId == user
+        || (exists(link) && get(link).data.get('status', 'active') == 'active');
+    }
+
+    function chatOf(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+
+    function inChat(chatId) {
+      return signedIn() && uid() in chatOf(chatId).members;
+    }
+
+    // Changes the user makes to a per-person map (readAt, unread) touch only
+    // their own key.
+    function ownKeyOnly(field) {
+      return request.resource.data.get(field, {})
+        .diff(resource.data.get(field, {})).affectedKeys().hasOnly([uid()]);
+    }
+
+    // A list (mutedBy, hiddenFor) where only the user adds or removes themselves.
+    function ownEntryOnly(field) {
+      let after = request.resource.data.get(field, []).toSet();
+      let before = resource.data.get(field, []).toSet();
+      return after.difference(before).union(before.difference(after)).hasOnly([uid()]);
     }
 
     function isEventCreator(eventId) {
@@ -392,6 +425,122 @@ service cloud.firestore {
               || (can(bid, 'team.grant')
                   && request.resource.data.get('grants', {}).keys().hasOnly(grantable())));
       }
+    }
+
+    // ---------- direct messages ----------
+    // chats/{uidA_uidB}: one chat per pair of people (ids sorted), opened
+    // through a business both belong to. Unread counts and the last-message
+    // preview are kept by the onChatMessageWritten function; each person
+    // only marks their own side read. The server deletes a chat when the
+    // two no longer share a business.
+    match /chats/{chatId} {
+      allow get: if signedIn()
+        && (resource == null || uid() in resource.data.members);
+      allow list: if signedIn() && uid() in resource.data.members;
+
+      allow create: if signedIn() && isNewChat(chatId);
+
+      allow update: if signedIn()
+        && uid() in resource.data.members
+        && chatUpdateAllowed(request.resource.data.diff(resource.data).affectedKeys());
+
+      allow delete: if false;
+
+      function isNewChat(chatId) {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['members', 'businessId', 'createdBy', 'createdAt', 'retentionDays'])
+          && d.members.size() == 2
+          && d.members[0] < d.members[1]
+          && chatId == d.members[0] + '_' + d.members[1]
+          && uid() in d.members
+          && d.createdBy == uid()
+          && d.createdAt == request.time
+          && d.retentionDays == 30
+          && memberOf(d.businessId, d.members[0])
+          && memberOf(d.businessId, d.members[1]);
+      }
+
+      function chatUpdateAllowed(changed) {
+        let d = request.resource.data;
+        return changed.hasOnly(['readAt', 'unread', 'retentionDays', 'mutedBy', 'typing'])
+          // "Typing" is a fresh stamp of my own, or removed.
+          && (!changed.hasAny(['typing'])
+              || (ownKeyOnly('typing')
+                  && (!(uid() in d.get('typing', {}))
+                      || d.typing[uid()] == request.time)))
+          && (!changed.hasAny(['readAt'])
+              || (ownKeyOnly('readAt') && d.readAt[uid()] == request.time))
+          && (!changed.hasAny(['unread'])
+              || (ownKeyOnly('unread') && d.unread[uid()] == 0))
+          && (!changed.hasAny(['retentionDays']) || d.retentionDays in [1, 7, 30])
+          && (!changed.hasAny(['mutedBy']) || ownEntryOnly('mutedBy'));
+      }
+
+      // Messages expire on their own (TTL on expireAt). "Delete for
+      // everyone" blanks one message, "delete for me" adds the user to
+      // hiddenFor, and "clear chat" deletes them all, for both people.
+      match /messages/{messageId} {
+        allow read: if inChat(chatId);
+
+        allow create: if inChat(chatId) && isNewMessage(messageId);
+
+        allow update: if inChat(chatId)
+          && messageUpdateAllowed(request.resource.data.diff(resource.data).affectedKeys());
+
+        allow delete: if inChat(chatId);
+
+        function isNewMessage(messageId) {
+          let d = request.resource.data;
+          return d.keys().hasOnly([
+              'id', 'senderId', 'type', 'text', 'product', 'replyTo',
+              'createdAt', 'sentAt', 'expireAt', 'event', 'days'])
+            && d.id == messageId
+            && d.senderId == uid()
+            && d.createdAt == request.time
+            && d.expireAt is timestamp
+            && d.expireAt <= request.time + duration.value(31, 'd')
+            && d.get('text', '') is string
+            && d.get('text', '').size() <= 4000
+            && (d.get('replyTo', null) == null || d.replyTo is map)
+            && ((d.type == 'text' && d.text.size() > 0)
+                || (d.type == 'product' && d.product is map)
+                || (d.type == 'system' && d.event == 'retention' && d.days in [1, 7, 30])
+                || (d.type == 'system' && d.event == 'cleared' && !d.keys().hasAny(['days'])));
+        }
+
+        function messageUpdateAllowed(changed) {
+          let before = resource.data;
+          let d = request.resource.data;
+          let mine = before.senderId == uid() && before.get('deletedAt', null) == null;
+          return
+            // Edit: own text message, within an hour of sending.
+            (mine && before.type == 'text'
+              && changed.hasOnly(['text', 'editedAt'])
+              && d.editedAt == request.time
+              && request.time < before.createdAt + duration.value(1, 'h')
+              && d.text is string && d.text.size() > 0 && d.text.size() <= 4000)
+            // Delete for everyone: own message, any time; content is blanked.
+            || (mine
+              && changed.hasOnly(['deletedAt', 'text', 'product', 'replyTo', 'editedAt'])
+              && d.deletedAt == request.time
+              && d.get('text', '') == ''
+              && d.get('product', null) == null
+              && d.get('replyTo', null) == null)
+            // Delete for me.
+            || (changed.hasOnly(['hiddenFor']) && ownEntryOnly('hiddenFor'));
+        }
+      }
+    }
+
+    // ---------- presence ----------
+    // presence/{uid}: { online, lastActiveAt }, for the green dot and
+    // "last seen" in chats. Written only by that user; read one at a time.
+    match /presence/{userId} {
+      allow get: if signedIn();
+      allow write: if signedIn() && uid() == userId
+        && request.resource.data.keys().hasOnly(['online', 'lastActiveAt'])
+        && request.resource.data.online is bool
+        && request.resource.data.lastActiveAt == request.time;
     }
 
     // ---------- event ledgers ----------

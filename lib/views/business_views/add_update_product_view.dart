@@ -38,6 +38,10 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
   late TextEditingController _msrpController;
   late TextEditingController _stockController;
 
+  /// Kept for the screen's lifetime: a new node on every rebuild would
+  /// leak and drop the keyboard focus.
+  final _titleFocus = FocusNode();
+
   bool _isTheya = false;
   String _classification = "Fixed";
   String _unitType = "Piece";
@@ -157,6 +161,7 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
     _retailController.dispose();
     _msrpController.dispose();
     _stockController.dispose();
+    _titleFocus.dispose();
     super.dispose();
   }
 
@@ -316,7 +321,7 @@ class _AddUpdateProductViewState extends ConsumerState<AddUpdateProductView> {
         const SizedBox(height: 8),
         RawAutocomplete<String>(
           textEditingController: _titleController,
-          focusNode: FocusNode(),
+          focusNode: _titleFocus,
           optionsBuilder: (TextEditingValue textEditingValue) {
             if (textEditingValue.text.isEmpty) {
               return const Iterable<String>.empty();

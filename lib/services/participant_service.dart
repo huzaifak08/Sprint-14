@@ -1,5 +1,6 @@
 import 'dart:developer' as dev;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/helpers/constants.dart'; // Contains our central firestore refs
 import 'package:digital_munshi/models/participant_model.dart';
 import 'package:digital_munshi/models/user_model.dart';
@@ -125,6 +126,8 @@ class ParticipantService {
       );
     } catch (e) {
       dev.log("Error changing participant role: $e", error: e);
+      // Keep refusals as they are so callers can undo instead of retrying.
+      if (isPermissionDenied(e)) rethrow;
       throw Exception("Failed to change user access privileges: $e");
     }
   }
@@ -183,6 +186,7 @@ class ParticipantService {
       );
     } catch (e) {
       dev.log("Error toggling status: $e", error: e);
+      if (isPermissionDenied(e)) rethrow;
       throw Exception("Failed to modify active workplace lock state.");
     }
   }
@@ -201,6 +205,7 @@ class ParticipantService {
           .delete();
     } catch (e) {
       dev.log("Error offboarding participant: $e", error: e);
+      if (isPermissionDenied(e)) rethrow;
       throw Exception("Failed to remove this team member.");
     }
   }

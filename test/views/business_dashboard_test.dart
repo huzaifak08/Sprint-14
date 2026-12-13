@@ -25,12 +25,30 @@ void main() {
       final sameYear = DateTime(2026, 12, 31);
       final other = DateTime(2025, 3, 15);
 
-      expect(matchesPeriod(sameDay, DashboardFilterType.daily, selected), isTrue);
-      expect(matchesPeriod(sameMonth, DashboardFilterType.daily, selected), isFalse);
-      expect(matchesPeriod(sameMonth, DashboardFilterType.monthly, selected), isTrue);
-      expect(matchesPeriod(sameYear, DashboardFilterType.monthly, selected), isFalse);
-      expect(matchesPeriod(sameYear, DashboardFilterType.yearly, selected), isTrue);
-      expect(matchesPeriod(other, DashboardFilterType.yearly, selected), isFalse);
+      expect(
+        matchesPeriod(sameDay, DashboardFilterType.daily, selected),
+        isTrue,
+      );
+      expect(
+        matchesPeriod(sameMonth, DashboardFilterType.daily, selected),
+        isFalse,
+      );
+      expect(
+        matchesPeriod(sameMonth, DashboardFilterType.monthly, selected),
+        isTrue,
+      );
+      expect(
+        matchesPeriod(sameYear, DashboardFilterType.monthly, selected),
+        isFalse,
+      );
+      expect(
+        matchesPeriod(sameYear, DashboardFilterType.yearly, selected),
+        isTrue,
+      );
+      expect(
+        matchesPeriod(other, DashboardFilterType.yearly, selected),
+        isFalse,
+      );
       expect(matchesPeriod(other, DashboardFilterType.all, selected), isTrue);
     });
   });
@@ -108,28 +126,40 @@ void main() {
         steppedDate(f, from, offset, saleDays, now: now);
 
     test('daily back skips days without sales', () {
-      expect(step(DashboardFilterType.daily, DateTime(2026, 3, 20), -1),
-          DateTime(2026, 3, 12));
-      expect(step(DashboardFilterType.daily, DateTime(2026, 3, 12), -1),
-          DateTime(2026, 3, 2));
+      expect(
+        step(DashboardFilterType.daily, DateTime(2026, 3, 20), -1),
+        DateTime(2026, 3, 12),
+      );
+      expect(
+        step(DashboardFilterType.daily, DateTime(2026, 3, 12), -1),
+        DateTime(2026, 3, 2),
+      );
       expect(step(DashboardFilterType.daily, DateTime(2026, 3, 2), -1), isNull);
     });
 
     test('daily forward goes to the next sale day, then today, never past', () {
-      expect(step(DashboardFilterType.daily, DateTime(2026, 3, 2), 1),
-          DateTime(2026, 3, 12));
-      expect(step(DashboardFilterType.daily, DateTime(2026, 3, 12), 1),
-          DateTime(2026, 3, 20));
+      expect(
+        step(DashboardFilterType.daily, DateTime(2026, 3, 2), 1),
+        DateTime(2026, 3, 12),
+      );
+      expect(
+        step(DashboardFilterType.daily, DateTime(2026, 3, 12), 1),
+        DateTime(2026, 3, 20),
+      );
       expect(step(DashboardFilterType.daily, DateTime(2026, 3, 20), 1), isNull);
     });
 
     test('monthly and yearly stop at the current period', () {
-      expect(step(DashboardFilterType.monthly, DateTime(2026, 2), 1),
-          DateTime(2026, 3));
+      expect(
+        step(DashboardFilterType.monthly, DateTime(2026, 2), 1),
+        DateTime(2026, 3),
+      );
       expect(step(DashboardFilterType.monthly, DateTime(2026, 3), 1), isNull);
       expect(step(DashboardFilterType.yearly, DateTime(2026), 1), isNull);
-      expect(step(DashboardFilterType.yearly, DateTime(2026), -1),
-          DateTime(2025));
+      expect(
+        step(DashboardFilterType.yearly, DateTime(2026), -1),
+        DateTime(2025),
+      );
     });
 
     test('all spans first to last sale month', () {
@@ -190,6 +220,34 @@ void main() {
       );
       expect(points.last.start, DateTime(2026, 12, 5));
       expect(points.last.revenue, 10);
+    });
+
+    test('fromBusinessZone reverses inBusinessZone', () {
+      final wall = inBusinessZone(lateEvening, pkt);
+      expect(fromBusinessZone(wall, pkt).toUtc(), lateEvening);
+    });
+
+    test('entryMoment keeps the time of day on the picked business day', () {
+      final now = DateTime.utc(2026, 12, 10);
+      // 3 Dec at 09:30 in Pakistan is 04:30 UTC.
+      final m = entryMoment(
+        DateTime(2026, 12, 3),
+        DateTime(2000, 1, 1, 9, 30),
+        pkt,
+        now: now,
+      );
+      expect(m.toUtc(), DateTime.utc(2026, 12, 3, 4, 30));
+    });
+
+    test('entryMoment never lands in the future', () {
+      final now = DateTime.utc(2026, 12, 4, 6);
+      final m = entryMoment(
+        DateTime(2026, 12, 4),
+        DateTime(2000, 1, 1, 23),
+        pkt,
+        now: now,
+      );
+      expect(m, now);
     });
   });
 }

@@ -172,7 +172,14 @@ class BusinessNotifier extends _$BusinessNotifier {
       throw Exception("You're offline. Connect to leave the business.");
     }
 
-    await ParticipantService().removeParticipant(businessId: id, userId: uid);
+    try {
+      await ParticipantService().removeParticipant(businessId: id, userId: uid);
+    } catch (e) {
+      if (isPermissionDenied(e)) {
+        throw Exception("You can't leave this business right now.");
+      }
+      rethrow;
+    }
 
     state = AsyncData([
       for (final b in state.value ?? <BusinessModel>[])

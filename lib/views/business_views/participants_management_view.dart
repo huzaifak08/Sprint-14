@@ -19,6 +19,8 @@ import 'package:digital_munshi/providers/business_provider/business_provider.dar
 import 'package:digital_munshi/providers/participant_provider/participant_provider.dart';
 import 'package:digital_munshi/providers/user_provider/user_provider.dart';
 import 'package:digital_munshi/views/business_views/member_permissions_sheet.dart';
+import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 
 class ParticipantsManagementView extends ConsumerStatefulWidget {
   final String businessId;
@@ -40,6 +42,7 @@ class _ParticipantsManagementViewState
         access.can(Permission.teamInvite) && access.assignableRoles.isNotEmpty;
 
     final businessAsync = ref.watch(singleBusinessProvider(widget.businessId));
+    final me = ref.watch(myUidProvider);
 
     // 3. 🔥 Read the ID out of the business data state to fetch the profile cleanly
     final AsyncValue<UserModel?> ownerAsync = businessAsync.when(
@@ -97,7 +100,13 @@ class _ParticipantsManagementViewState
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 24),
                       child: ownerUser != null
-                          ? _buildOwnerTile(theme, ownerUser)
+                          ? _buildOwnerTile(
+                              theme,
+                              ownerUser,
+                              onMessage: ownerUser.uid == me
+                                  ? null
+                                  : () => _message(ownerUser.uid),
+                            )
                           : SizedBox.shrink(),
                     );
                   },
@@ -169,6 +178,10 @@ class _ParticipantsManagementViewState
                           access.canRevokeFrom(member.businessRole),
                       onAction: (action) =>
                           _handleMenuAction(action, member, access),
+                      // Anyone who joined can be messaged (not yourself).
+                      onMessage: member.hasJoined && member.userId != me
+                          ? () => _message(member.userId)
+                          : null,
                     );
                   },
                 ),
@@ -280,7 +293,18 @@ class _ParticipantsManagementViewState
     );
   }
 
-  Widget _buildOwnerTile(ThemeData theme, UserModel owner) {
+  void _message(String userId) => openChatWith(
+    context,
+    ref,
+    otherId: userId,
+    businessId: widget.businessId,
+  );
+
+  Widget _buildOwnerTile(
+    ThemeData theme,
+    UserModel owner, {
+    VoidCallback? onMessage,
+  }) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -351,6 +375,11 @@ class _ParticipantsManagementViewState
               ],
             ),
           ),
+
+          if (onMessage != null) ...[
+            MessageMemberButton(onPressed: onMessage),
+            const SizedBox(width: 8),
+          ],
 
           // Distinct Premium Badge
           Card(
@@ -530,25 +559,30 @@ class _ParticipantsManagementViewState
 
   Widget _buildEmptyState(ThemeData theme) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.supervised_user_circle_outlined,
-            size: 80,
-            color: theme.colorScheme.primary.withValues(alpha: 0.3),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            "Your Workspace is Lonely",
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            "Add your team members to manage your store collaboratively.",
-            style: TextStyle(color: Colors.grey),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.supervised_user_circle_outlined,
+              size: 80,
+              color: theme.colorScheme.primary.withValues(alpha: 0.3),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              "Your Workspace is Lonely",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              "Add your team members to manage your store collaboratively.",
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -564,12 +598,16 @@ class _StaffRosterTileItem extends ConsumerWidget {
   final bool canGrant;
   final ValueChanged<String> onAction;
 
+  /// Opens a chat with this member; null hides the button.
+  final VoidCallback? onMessage;
+
   const _StaffRosterTileItem({
     required this.participant,
     required this.canManage,
     required this.canChangeRole,
     required this.canGrant,
     required this.onAction,
+    this.onMessage,
   });
 
   @override
@@ -695,6 +733,10 @@ class _StaffRosterTileItem extends ConsumerWidget {
                 ],
               ),
             ),
+            if (onMessage != null) ...[
+              const SizedBox(width: 8),
+              MessageMemberButton(onPressed: onMessage!),
+            ],
             if (canManage || canGrant)
               PopupMenuButton<String>(
                 shape: RoundedRectangleBorder(

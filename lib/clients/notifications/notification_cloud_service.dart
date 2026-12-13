@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
+import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/views/chat_views/chat_view.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as ts;
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -155,6 +158,12 @@ class NotificationCloudService {
         iosForegroundMessage();
       }
 
+      // A message for the chat already on screen: it shows there.
+      if (message.data['type'] == 'chat.message' &&
+          message.data['chatId'] == ChatPresence.openChatId) {
+        return;
+      }
+
       // android:
       if (Platform.isAndroid) {
         await firebaseNotificationsInit(
@@ -273,6 +282,10 @@ class NotificationCloudService {
     BuildContext? context, // Optional - we won't use it for navigation
     RemoteMessage message,
   ) async {
+    if (message.data['type'] == 'chat.message') {
+      _openChat(message.data['chatId'] as String?);
+      return;
+    }
     // if (message.data['view'] == "chat") {
     // Extract data with null checks
     //   final userDataString = message.data['user'] as String?;
@@ -344,6 +357,22 @@ class NotificationCloudService {
     //     }
     //   }
     // }
+  }
+
+  /// Opens the chat a push was about (chat ids are "uidA_uidB").
+  void _openChat(String? chatId) {
+    final me = FirebaseAuth.instance.currentUser?.uid;
+    final navigator = AppData.shared.navigatorKey.currentState;
+    if (chatId == null || me == null || navigator == null) return;
+    if (ChatPresence.openChatId == chatId) return;
+    final ids = chatId.split('_');
+    if (ids.length != 2 || !ids.contains(me)) return;
+    final other = ids.first == me ? ids.last : ids.first;
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => ChatView(chatId: chatId, otherId: other),
+      ),
+    );
   }
 
   //* Handle Notifications Actions:

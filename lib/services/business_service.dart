@@ -110,30 +110,6 @@ class BusinessService {
     }
   }
 
-  /// DEPRECATED: Replaced by getBusinessesByIds to accommodate multi-user permissions
-  /// Kept fallback reference if needed for explicit troubleshooting
-  Future<List<BusinessModel>> getAllBusinesses() async {
-    try {
-      dev.log(
-        "Fetching business profiles owned by user: $uid",
-        name: "BusinessService",
-      );
-
-      final snapshot = await _businessRef
-          .where('ownerId', isEqualTo: uid)
-          .orderBy('createdAt', descending: true)
-          .get();
-
-      return snapshot.docs.map((doc) {
-        return BusinessModel.fromMap({...doc.data(), 'id': doc.id});
-      }).toList();
-    } on FirebaseException catch (exception) {
-      throw Exception(exception.message);
-    } catch (err) {
-      throw Exception(err.toString());
-    }
-  }
-
   /// 🔥 NEW METHOD: Fetches all active business IDs where this user is registered as a participant
   Future<List<String>> getParticipantBusinessIds() async {
     try {
@@ -246,16 +222,5 @@ class BusinessService {
 
       if (snapshot.docs.length < pageSize) return;
     }
-  }
-
-  /// Stream for real-time updates (Optional but helpful for Dashboards)
-  Stream<List<BusinessModel>> streamBusinesses() {
-    return _businessRef.orderBy('createdAt', descending: true).snapshots().map((
-      snapshot,
-    ) {
-      return snapshot.docs.map((doc) {
-        return BusinessModel.fromMap({...doc.data(), 'id': doc.id});
-      }).toList();
-    });
   }
 }

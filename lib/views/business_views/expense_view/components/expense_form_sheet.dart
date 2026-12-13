@@ -10,12 +10,18 @@ import 'package:digital_munshi/providers/business_provider/business_provider.dar
 import 'package:digital_munshi/models/expense_model.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
+import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
+import 'package:digital_munshi/views/business_views/expense_view/components/expense_categories.dart';
 
+/// Adds an expense, or edits [existingExpense].
+///
+/// Days are the business's days (its saved time zone), the same as on the
+/// dashboard and the expense log on every phone.
 class ExpenseFormSheet extends ConsumerStatefulWidget {
   final String businessId;
   final ExpenseModel? existingExpense;
 
-  /// Day a new expense is recorded on (defaults to today).
+  /// Business-zone day a new expense is recorded on (defaults to today).
   final DateTime? initialDate;
 
   const ExpenseFormSheet({
@@ -33,24 +39,26 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
   late TextEditingController amountController;
   late TextEditingController noteController;
   late String selectedCategory;
+
+  /// The day shown, as a business-zone wall-clock date and time.
   late DateTime selectedDate;
 
-  final List<Map<String, dynamic>> categories = [
-    {"name": "Tea", "icon": Icons.coffee_rounded},
-    {"name": "Guests", "icon": Icons.emoji_food_beverage_rounded},
-    {"name": "Electricity", "icon": Icons.bolt_rounded},
-    {"name": "Govt Fee", "icon": Icons.gavel_rounded},
-    {"name": "Rent", "icon": Icons.home_work_rounded},
-    {"name": "Fine", "icon": Icons.report_problem_rounded},
-    {"name": "Medical", "icon": Icons.medical_services_rounded},
-    {"name": "Tips", "icon": Icons.volunteer_activism_rounded},
-    {"name": "Other", "icon": Icons.more_horiz_rounded},
-  ];
+  /// True once the user picked another day.
+  bool _dateChanged = false;
+
+  bool get _isEdit => widget.existingExpense != null;
+
+  int? get _offset => ref
+      .read(singleBusinessProvider(widget.businessId))
+      .value
+      ?.settings
+      .utcOffsetMinutes;
 
   @override
   void initState() {
     super.initState();
-    final amount = widget.existingExpense?.amount;
+    final existing = widget.existingExpense;
+    final amount = existing?.amount;
     amountController = TextEditingController(
       text: amount == null
           ? ""
@@ -58,28 +66,47 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
                 ? amount.toStringAsFixed(0)
                 : amount.toStringAsFixed(2)),
     );
-    selectedDate =
-        widget.existingExpense?.dateTime ??
-        widget.initialDate ??
-        DateTime.now();
-    noteController = TextEditingController(
-      text: widget.existingExpense?.note ?? "",
-    );
-    selectedCategory = widget.existingExpense?.category ?? "Tea";
+    noteController = TextEditingController(text: existing?.note ?? "");
+    selectedCategory = existing?.category ?? "Tea";
+
+    if (existing != null) {
+      selectedDate = inBusinessZone(existing.dateTime, _offset);
+    } else {
+      final now = inBusinessZone(DateTime.now(), _offset);
+      final day = widget.initialDate ?? now;
+      selectedDate = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        now.hour,
+        now.minute,
+        now.second,
+      );
+      // A day other than today counts as backdated.
+      _dateChanged = !DateUtils.isSameDay(day, now);
+    }
+  }
+
+  @override
+  void dispose() {
+    amountController.dispose();
+    noteController.dispose();
+    super.dispose();
   }
 
   String get _currency =>
       ref.watch(singleBusinessProvider(widget.businessId)).value?.currency ??
       'PKR';
 
-  /// Changes the day, keeping the original time of day.
+  /// Changes the day, keeping the time of day.
   Future<void> _pickDate() async {
+    final today = inBusinessZone(DateTime.now(), _offset);
     final picked = await showDatePicker(
       context: context,
       builder: glassDialogBuilder,
       initialDate: selectedDate,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(today.year, today.month, today.day, 23, 59),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -91,13 +118,64 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
         selectedDate.minute,
         selectedDate.second,
       );
+      _dateChanged = true;
     });
+  }
+
+  /// When the expense happened: unchanged dates keep their exact moment
+  /// (now for a new expense); a picked day keeps the time of day.
+  DateTime _moment() {
+    if (!_dateChanged) {
+      return widget.existingExpense?.dateTime ?? DateTime.now();
+    }
+    return entryMoment(selectedDate, selectedDate, _offset);
+  }
+
+  void _save() {
+    final user = ref.read(currentUserProvider).value;
+    if (user == null) return;
+    final amount = parseAmount(amountController.text);
+    if (amount == null || amount <= 0) {
+      AppToast.error("Enter an amount above 0.");
+      return;
+    }
+    final note = noteController.text.trim();
+    final keepNote = selectedCategory == "Other" && note.isNotEmpty;
+    final dateTime = _moment();
+
+    final notifier = ref.read(expenseProvider(widget.businessId).notifier);
+    final existing = widget.existingExpense;
+    if (existing == null) {
+      notifier.addExpense(
+        ExpenseModel(
+          id: AppData.shared.uuid.v4(),
+          businessId: widget.businessId,
+          category: selectedCategory,
+          note: keepNote ? note : null,
+          amount: amount,
+          dateTime: dateTime,
+          recordedById: user.uid,
+          isSynced: false,
+          isDeleted: false,
+        ),
+      );
+    } else {
+      notifier.updateExpense(
+        existing.copyWith(
+          category: selectedCategory,
+          note: keepNote ? note : null,
+          clearNote: !keepNote,
+          amount: amount,
+          dateTime: dateTime,
+        ),
+      );
+    }
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final user = ref.read(currentUserProvider).value;
 
     return Container(
       decoration: BoxDecoration(
@@ -110,42 +188,52 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
         right: 24,
         top: 32,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            widget.existingExpense == null ? "RECORD OUTFLOW" : "EDIT EXPENSE",
-            style: const TextStyle(
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.5,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _isEdit ? "EDIT EXPENSE" : "RECORD OUTFLOW",
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.5,
+                color: theme.colorScheme.onSurface,
+              ),
             ),
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            height: 180,
-            child: GridView.builder(
+            const SizedBox(height: 24),
+            GridView.builder(
               shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 4,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
               ),
-              itemCount: categories.length,
+              itemCount: expenseCategories.length,
               itemBuilder: (context, index) {
-                final cat = categories[index];
-                bool isSelected = selectedCategory == cat['name'];
+                final cat = expenseCategories[index];
+                final isSelected = selectedCategory == cat.name;
                 return GestureDetector(
-                  onTap: () => setState(() => selectedCategory = cat['name']),
+                  onTap: () {
+                    setState(() => selectedCategory = cat.name);
+                    Feedback.forTap(context);
+                  },
                   child: Column(
                     children: [
-                      CircleAvatar(
-                        radius: 25,
-                        backgroundColor: isSelected
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.primary.withValues(alpha: 0.1),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isSelected
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.primary.withValues(
+                                  alpha: 0.1,
+                                ),
+                        ),
                         child: Icon(
-                          cat['icon'],
-                          size: 18,
+                          cat.icon,
+                          size: 20,
                           color: isSelected
                               ? theme.colorScheme.onPrimary
                               : theme.colorScheme.primary,
@@ -153,12 +241,17 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        cat['name'],
+                        cat.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: isSelected
                               ? FontWeight.bold
                               : FontWeight.normal,
+                          color: isSelected
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurface,
                         ),
                       ),
                     ],
@@ -166,13 +259,44 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
                 );
               },
             ),
-          ),
-          const SizedBox(height: 20),
-          if (selectedCategory == "Other") ...[
+            const SizedBox(height: 12),
+            if (selectedCategory == "Other") ...[
+              TextField(
+                controller: noteController,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: "Description",
+                  hintText: "e.g., Shop repairs, cleaning...",
+                  prefixIcon: const Icon(Icons.edit_note_rounded),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  filled: true,
+                  fillColor: theme.colorScheme.primary.withValues(alpha: 0.05),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.calendar_today_rounded),
+              title: Text(
+                DateFormat('EEEE, d MMM yyyy').format(selectedDate),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              trailing: const Icon(Icons.edit_calendar_rounded),
+              onTap: _pickDate,
+            ),
+            const SizedBox(height: 12),
             TextField(
-              controller: noteController,
+              controller: amountController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               decoration: InputDecoration(
-                labelText: "What is this for?",
+                labelText: "Amount ($_currency)",
+                prefixIcon: const Icon(Icons.payments_outlined),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(15),
                 ),
@@ -180,86 +304,30 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
                 fillColor: theme.colorScheme.primary.withValues(alpha: 0.05),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 58,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: theme.colorScheme.primary,
+                  foregroundColor: theme.colorScheme.onPrimary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+                onPressed: _save,
+                child: Text(
+                  _isEdit ? "UPDATE ENTRY" : "FINALIZE ENTRY",
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            ),
           ],
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.calendar_today_rounded),
-            title: Text(
-              DateFormat('EEEE, d MMM yyyy').format(selectedDate),
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            trailing: const Icon(Icons.edit_calendar_rounded),
-            onTap: _pickDate,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: amountController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            decoration: InputDecoration(
-              labelText: "Amount ($_currency)",
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(15),
-              ),
-              filled: true,
-              fillColor: theme.colorScheme.primary.withValues(alpha: 0.05),
-            ),
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 55,
-            child: ElevatedButton(
-              onPressed: () {
-                if (user == null) return;
-                final amount = parseAmount(amountController.text);
-                if (amount == null || amount <= 0) {
-                  AppToast.error("Enter an amount above 0.");
-                  return;
-                }
-                final note = noteController.text.trim();
-                final keepNote = selectedCategory == "Other" && note.isNotEmpty;
-
-                final expense =
-                    widget.existingExpense?.copyWith(
-                      category: selectedCategory,
-                      note: keepNote ? note : null,
-                      clearNote: !keepNote,
-                      amount: amount,
-                      dateTime: selectedDate,
-                    ) ??
-                    ExpenseModel(
-                      id: AppData.shared.uuid.v4(),
-                      businessId: widget.businessId,
-                      category: selectedCategory,
-                      note: keepNote ? note : null,
-                      amount: amount,
-                      dateTime: selectedDate,
-                      recordedById: user.uid,
-                      isSynced: false,
-                      isDeleted: false,
-                    );
-
-                if (widget.existingExpense == null) {
-                  ref
-                      .read(expenseProvider(widget.businessId).notifier)
-                      .addExpense(expense);
-                } else {
-                  ref
-                      .read(expenseProvider(widget.businessId).notifier)
-                      .updateExpense(expense);
-                }
-                Navigator.pop(context);
-              },
-              child: Text(
-                widget.existingExpense == null
-                    ? "FINALIZE ENTRY"
-                    : "UPDATE ENTRY",
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

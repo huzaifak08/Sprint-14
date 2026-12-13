@@ -137,10 +137,10 @@ function teamEvents(before, after, now = Date.now(), actorId = null) {
   }
 
   if (was === 'active' && status === null) {
-    // The member left on their own: tell the owner instead.
+    // The member left on their own: tell the owner and managers instead.
     const left = actorId != null && actorId === before.userId;
     out.notify.push(left
-      ? { kind: 'team.memberLeft', to: 'owner' }
+      ? { kind: 'team.memberLeft', to: 'managers' }
       : { kind: 'team.removed', to: 'member' });
     out.roster = 'remove';
     return out;

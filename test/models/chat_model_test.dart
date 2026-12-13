@@ -1,0 +1,100 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:digital_munshi/models/chat_model.dart';
+
+ChatMessage _msg({
+  String by = 'me',
+  String type = ChatMessageType.text,
+  DateTime? at,
+  DateTime? deletedAt,
+  String text = 'hi',
+}) => ChatMessage(
+  id: 'm1',
+  senderId: by,
+  type: type,
+  text: text,
+  createdAt: at,
+  sentAt: at ?? DateTime(2026, 12, 13, 10),
+  deletedAt: deletedAt,
+);
+
+void main() {
+  test('one chat per pair, whoever opens it', () {
+    expect(ChatThread.idFor('b', 'a'), 'a_b');
+    expect(ChatThread.idFor('a', 'b'), 'a_b');
+  });
+
+  test('only the sender edits text, within an hour', () {
+    final sent = DateTime(2026, 12, 13, 10);
+    final m = _msg(at: sent);
+    expect(m.canEdit('me', sent.add(const Duration(minutes: 59))), isTrue);
+    expect(m.canEdit('me', sent.add(const Duration(minutes: 61))), isFalse);
+    expect(m.canEdit('you', sent), isFalse);
+    expect(
+      _msg(at: sent, type: ChatMessageType.product).canEdit('me', sent),
+      isFalse,
+    );
+    expect(_msg(at: sent, deletedAt: sent).canEdit('me', sent), isFalse);
+  });
+
+  test('deleted messages read as deleted, never as edited', () {
+    final m = _msg(deletedAt: DateTime(2026, 12, 13));
+    expect(m.snippet, 'Message deleted');
+    expect(m.isEdited, isFalse);
+    expect(m.canDeleteForEveryone('me'), isFalse);
+  });
+
+  test('new messages expire after the chat\'s retention', () {
+    final now = DateTime(2026, 12, 13, 10);
+    final doc = ChatMessage.newDoc(
+      id: 'x',
+      senderId: 'me',
+      type: ChatMessageType.text,
+      text: 'hi',
+      retentionDays: 7,
+      now: now,
+    );
+    expect(
+      (doc['expireAt'] as Timestamp).toDate(),
+      now.add(const Duration(days: 7)),
+    );
+    expect(doc.containsKey('product'), isFalse);
+    expect(doc.containsKey('replyTo'), isFalse);
+    expect(doc['createdAt'], isA<FieldValue>());
+  });
+
+  test('the chat list hides a preview whose message has disappeared', () {
+    final at = DateTime(2026, 12, 1);
+    final chat = ChatThread(
+      id: 'a_b',
+      members: const ['a', 'b'],
+      businessId: 'shop',
+      retentionDays: 7,
+      lastMessage: const ChatPreview(
+        id: 'm',
+        type: 'text',
+        text: 'hi',
+        senderId: 'a',
+      ),
+      lastMessageAt: at,
+      unread: const {'b': 3},
+    );
+    expect(chat.visiblePreview(at.add(const Duration(days: 6))), isNotNull);
+    expect(chat.visiblePreview(at.add(const Duration(days: 8))), isNull);
+    expect(chat.otherId('a'), 'b');
+    expect(chat.unreadFor('b'), 3);
+    expect(chat.unreadFor('a'), 0);
+  });
+
+  test('reply quotes keep their own short copy of the text', () {
+    final long = _msg(text: 'x' * 500);
+    expect(ReplyRef.of(long).text.length, 200);
+    final product = SharedProduct.fromMap(const {
+      'productId': 'p',
+      'title': 'Shirt',
+      'price': 1200,
+    });
+    expect(product.price, 1200.0);
+    expect(product.toMap().containsKey('cost'), isFalse);
+  });
+}

@@ -20,6 +20,7 @@ import 'package:digital_munshi/providers/current_user_provider/current_user_prov
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
 import 'package:digital_munshi/providers/stock_provider/stock_provider.dart';
+import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
 
 class AddUpdateSaleView extends ConsumerStatefulWidget {
   final String businessId;
@@ -38,7 +39,12 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
   final TextEditingController _billingController = TextEditingController();
 
-  DateTime _selectedDate = DateTime.now();
+  /// The sale's date and time as wall-clock time in the business's time
+  /// zone (see [inBusinessZone]), so the picked day is the business's day.
+  late DateTime _selectedDate;
+
+  /// True once the user picked another day.
+  bool _dateChanged = false;
 
   bool _saveAndAddAnother = false;
 
@@ -71,9 +77,10 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
     _isEditMode = widget.sale != null;
 
-    if (_isEditMode) {
-      _selectedDate = widget.sale!.dateTime;
-    }
+    _selectedDate = inBusinessZone(
+      _isEditMode ? widget.sale!.dateTime : DateTime.now(),
+      _offset,
+    );
 
     // Start on the business's default category (Theya / Inside).
     _isTheyaFilter = _settings?.defaultTheya ?? false;
@@ -92,6 +99,21 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
 
   BusinessSettings? get _settings =>
       ref.read(singleBusinessProvider(widget.businessId)).value?.settings;
+
+  int? get _offset => _settings?.utcOffsetMinutes;
+
+  /// When the sale happened. Unchanged dates keep their exact moment (now
+  /// for a new sale); a picked day keeps the original time of day (the
+  /// current one for a new sale) instead of falling back to midnight.
+  DateTime _saleMoment() {
+    if (!_dateChanged) {
+      return _isEditMode ? widget.sale!.dateTime : DateTime.now();
+    }
+    final time = _isEditMode
+        ? _selectedDate
+        : inBusinessZone(DateTime.now(), _offset);
+    return entryMoment(_selectedDate, time, _offset);
+  }
 
   @override
   void dispose() {
@@ -387,7 +409,7 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
       // Totals kept for older app versions that don't read `items`.
       quantity: items.fold<double>(0, (s, i) => s + i.quantity),
       measurement: firstLinear?.measurement ?? 1.0,
-      dateTime: _selectedDate,
+      dateTime: _saleMoment(),
       items: items,
       recordedById: (_isEditMode && widget.sale!.recordedById.isNotEmpty)
           ? widget.sale!.recordedById
@@ -653,17 +675,27 @@ class _AddUpdateSaleViewState extends ConsumerState<AddUpdateSaleView> {
   Widget _buildDatePicker(ThemeData theme) {
     return InkWell(
       onTap: () async {
+        // Today in the business's zone (may be ahead of this phone's).
+        final today = inBusinessZone(DateTime.now(), _offset);
         final d = await showDatePicker(
           context: context,
           builder: glassDialogBuilder,
           initialDate: _selectedDate,
           firstDate: DateTime(2020),
-          lastDate: DateTime.now(),
+          lastDate: DateTime(today.year, today.month, today.day, 23, 59),
         );
 
         if (d != null) {
           setState(() {
-            _selectedDate = d;
+            _selectedDate = DateTime(
+              d.year,
+              d.month,
+              d.day,
+              _selectedDate.hour,
+              _selectedDate.minute,
+              _selectedDate.second,
+            );
+            _dateChanged = true;
           });
         }
       },

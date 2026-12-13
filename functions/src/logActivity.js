@@ -1,6 +1,7 @@
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { logger } = require('firebase-functions/v2');
 const { activityEntries } = require('./activity');
+const { appUserId } = require('./actor');
 
 /** How long entries are kept (Firestore TTL policy on `expireAt`). */
 const KEEP_DAYS = 365;
@@ -20,7 +21,8 @@ const KEEP_DAYS = 365;
  */
 async function logActivity(db, event, kind, { businessId, docId, before, after, memberId }) {
   try {
-    if (event.authType !== 'app_user' || !event.authId) return;
+    const actorId = appUserId(event);
+    if (!actorId) return;
     const businessRef = db.collection('businesses').doc(businessId);
     const business = await businessRef.get();
     // Being deleted (or gone): don't leave entries behind.
@@ -30,11 +32,11 @@ async function logActivity(db, event, kind, { businessId, docId, before, after, 
     const entries = activityEntries(kind, before, after, docId, {
       currency: business.get('currency') || '',
       memberName,
-      actorId: event.authId,
+      actorId,
     });
     if (!entries.length) return;
 
-    const actorName = await nameOf(db, event.authId);
+    const actorName = await nameOf(db, actorId);
     const expireAt = Timestamp.fromMillis(Date.now() + KEEP_DAYS * 86400e3);
     const batch = db.batch();
     entries.forEach((e, i) => {
@@ -42,7 +44,7 @@ async function logActivity(db, event, kind, { businessId, docId, before, after, 
       batch.set(businessRef.collection('activity').doc(id), {
         id,
         ...e,
-        actorId: event.authId,
+        actorId,
         actorName,
         createdAt: FieldValue.serverTimestamp(),
         expireAt,

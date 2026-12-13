@@ -156,9 +156,12 @@ class SalesDataTable extends ConsumerWidget {
                               ],
                             ),
                             Text(
-                              DateFormat(
-                                'hh:mm a • dd MMM',
-                              ).format(sale.dateTime),
+                              DateFormat('hh:mm a • dd MMM').format(
+                                inBusinessZone(
+                                  sale.dateTime,
+                                  ui.utcOffsetMinutes,
+                                ),
+                              ),
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,

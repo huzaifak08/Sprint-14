@@ -6,6 +6,9 @@ import 'package:intl/intl.dart';
 import 'package:digital_munshi/models/expense_model.dart';
 import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/providers/business_access_provider/business_access_provider.dart';
+import 'package:digital_munshi/providers/business_provider/business_provider.dart';
+import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
+import 'package:digital_munshi/views/business_views/expense_view/components/expense_categories.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/views/business_views/expense_view/components/expense_form_sheet.dart';
 
@@ -19,6 +22,12 @@ class ExpenseTile extends ConsumerWidget {
     final access = ref.watch(businessAccessProvider(expense.businessId));
     final canEdit = access.can(Permission.expensesEdit);
     final canDelete = access.canDeleteExpense(expense);
+    // Time in the business's zone, matching the day it's listed under.
+    final offset = ref
+        .watch(singleBusinessProvider(expense.businessId))
+        .value
+        ?.settings
+        .utcOffsetMinutes;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -52,7 +61,7 @@ class ExpenseTile extends ConsumerWidget {
                     alpha: 0.08,
                   ),
                   child: Icon(
-                    _getIcon(expense.category),
+                    expenseCategoryIcon(expense.category),
                     size: 16,
                     color: theme.colorScheme.primary,
                   ),
@@ -63,9 +72,10 @@ class ExpenseTile extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        expense.category == "Other" && expense.note != null
-                            ? expense.note!.toUpperCase()
-                            : expense.category.toUpperCase(),
+                        expenseTitle(
+                          expense.category,
+                          expense.note,
+                        ).toUpperCase(),
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 13,
@@ -74,7 +84,9 @@ class ExpenseTile extends ConsumerWidget {
                       Row(
                         children: [
                           Text(
-                            DateFormat('hh:mm a').format(expense.dateTime),
+                            DateFormat(
+                              'hh:mm a',
+                            ).format(inBusinessZone(expense.dateTime, offset)),
                             style: TextStyle(
                               color: theme.colorScheme.outline,
                               fontSize: 10,
@@ -150,24 +162,5 @@ class ExpenseTile extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  IconData _getIcon(String category) {
-    switch (category) {
-      case 'Tea':
-        return Icons.coffee_rounded;
-      case 'Guests':
-        return Icons.group_rounded;
-      case 'Govt Fee':
-        return Icons.gavel_rounded;
-      case 'Fine':
-        return Icons.report_problem_rounded;
-      case 'Medical':
-        return Icons.medical_services_rounded;
-      case 'Tips':
-        return Icons.volunteer_activism_rounded;
-      default:
-        return Icons.category_rounded;
-    }
   }
 }

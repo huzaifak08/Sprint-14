@@ -9,7 +9,7 @@ import 'package:digital_munshi/providers/business_access_provider/business_acces
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart';
-import 'package:digital_munshi/views/business_views/expense_view/components/add_expense_sheet.dart';
+import 'package:digital_munshi/views/business_views/expense_view/components/expense_form_sheet.dart';
 import 'package:digital_munshi/views/business_views/expense_view/components/expense_tile.dart';
 
 class ExpenseView extends ConsumerStatefulWidget {
@@ -55,12 +55,14 @@ class _ExpenseViewState extends ConsumerState<ExpenseView> {
           IconButton(
             icon: const Icon(Icons.calendar_month_rounded),
             onPressed: () async {
+              // Today in the business's zone (may be ahead of this phone).
+              final today = inBusinessZone(DateTime.now(), _offset);
               final picked = await showDatePicker(
                 context: context,
                 builder: glassDialogBuilder,
                 initialDate: selectedDate,
                 firstDate: DateTime(2020),
-                lastDate: DateTime.now(),
+                lastDate: DateTime(today.year, today.month, today.day, 23, 59),
               );
               // 🔥 FIX: Ensure the widget is still attached to the tree
               if (picked != null && mounted) {
@@ -192,7 +194,7 @@ class _ExpenseViewState extends ConsumerState<ExpenseView> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => AddExpenseSheet(
+      builder: (context) => ExpenseFormSheet(
         businessId: widget.businessId,
         initialDate: selectedDate,
       ),

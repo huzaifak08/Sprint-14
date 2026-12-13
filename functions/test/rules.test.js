@@ -442,3 +442,106 @@ test('unverified staff lose business access until verified', async () => {
   await assertFails(getDoc(doc(asUnverified('sam'), `businesses/${BID}/products/p1`)));
   await assertSucceeds(getDoc(doc(as('sam'), `businesses/${BID}/products/p1`)));
 });
+
+// ---------------------------------------------------------------- chats
+const CHAT = 'owner_sam'; // ids sorted
+const inDays = (d) => Timestamp.fromMillis(Date.now() + d * 86400e3);
+const newChat = (by, extra = {}) => ({
+  members: ['owner', 'sam'], businessId: BID, createdBy: by,
+  createdAt: serverTimestamp(), retentionDays: 30, ...extra,
+});
+const textMsg = (id, by, extra = {}) => ({
+  id, senderId: by, type: 'text', text: 'hi', createdAt: serverTimestamp(),
+  sentAt: Timestamp.now(), expireAt: inDays(30), ...extra,
+});
+async function seedChat() {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'chats', CHAT), {
+      members: ['owner', 'sam'], businessId: BID, createdBy: 'owner',
+      createdAt: Timestamp.now(), retentionDays: 30,
+    });
+    await setDoc(doc(db, `chats/${CHAT}/messages/old`), textMsg('old', 'sam', { createdAt: hoursAgo(2) }));
+    await setDoc(doc(db, `chats/${CHAT}/messages/new`), textMsg('new', 'sam', { createdAt: hoursAgo(0) }));
+  });
+}
+
+test('chats: only two members of the same business can open one', async () => {
+  await assertSucceeds(setDoc(doc(as('sam'), 'chats', CHAT), newChat('sam')));
+  // Not sorted, not me, someone outside the business, a pending invitee.
+  await assertFails(setDoc(doc(as('sam'), 'chats', 'sam_owner'), newChat('sam', { members: ['sam', 'owner'] })));
+  await assertFails(setDoc(doc(as('sara'), 'chats', CHAT), newChat('sara')));
+  await assertFails(setDoc(doc(as('sam'), 'chats', 'outsider_sam'), newChat('sam', { members: ['outsider', 'sam'] })));
+  await assertFails(setDoc(doc(as('pend'), 'chats', 'owner_pend'), newChat('pend', { members: ['owner', 'pend'] })));
+  // Server-kept fields can't be planted.
+  await assertFails(setDoc(doc(as('sam'), 'chats', CHAT), newChat('sam', { unread: { owner: 0 } })));
+});
+
+test('chats: only the two people read; each marks only their own side', async () => {
+  await seedChat();
+  await assertSucceeds(getDoc(doc(as('sam'), 'chats', CHAT)));
+  await assertFails(getDoc(doc(as('sara'), 'chats', CHAT)));
+  await assertSucceeds(getDocs(query(collection(as('sam'), 'chats'), where('members', 'array-contains', 'sam'))));
+  await assertFails(getDocs(query(collection(as('sara'), 'chats'), where('members', 'array-contains', 'sam'))));
+  await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { 'readAt.sam': serverTimestamp(), 'unread.sam': 0 }));
+  await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { 'unread.owner': 0 }));
+  await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { 'unread.sam': 5 }));
+  await assertSucceeds(updateDoc(doc(as('owner'), 'chats', CHAT), { retentionDays: 7 }));
+  await assertFails(updateDoc(doc(as('owner'), 'chats', CHAT), { retentionDays: 365 }));
+  await assertFails(updateDoc(doc(as('owner'), 'chats', CHAT), { lastMessage: { text: 'x' } }));
+  await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { mutedBy: ['sam'] }));
+  await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { mutedBy: ['sam', 'owner'] }));
+  await assertFails(deleteDoc(doc(as('owner'), 'chats', CHAT)));
+});
+
+test('messages: members send as themselves, with a bounded expiry', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'm1'), textMsg('m1', 'owner')));
+  await assertFails(setDoc(doc(as('owner'), col, 'm2'), textMsg('m2', 'sam')));
+  await assertFails(setDoc(doc(as('sara'), col, 'm3'), textMsg('m3', 'sara')));
+  await assertFails(setDoc(doc(as('owner'), col, 'm4'), textMsg('m4', 'owner', { expireAt: inDays(90) })));
+  await assertFails(setDoc(doc(as('owner'), col, 'm5'), textMsg('m5', 'owner', { text: '' })));
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'm6'), {
+    ...textMsg('m6', 'owner'), type: 'system', text: '', event: 'retention', days: 7,
+  }));
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'm7'), {
+    ...textMsg('m7', 'owner'), type: 'product', text: '',
+    product: { productId: 'p1', businessId: BID, title: 'Shirt', price: 10 },
+  }));
+  await assertFails(getDoc(doc(as('sara'), col, 'new')));
+  await assertSucceeds(getDoc(doc(as('owner'), col, 'new')));
+});
+
+test('messages: edit own within an hour, delete own any time, hide for me', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  await assertSucceeds(updateDoc(doc(as('sam'), col, 'new'), { text: 'fixed', editedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('sam'), col, 'old'), { text: 'late', editedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('owner'), col, 'new'), { text: 'not mine', editedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('owner'), col, 'old'), { deletedAt: serverTimestamp(), text: '' }));
+  await assertSucceeds(updateDoc(doc(as('sam'), col, 'old'), { deletedAt: serverTimestamp(), text: '' }));
+  await assertFails(updateDoc(doc(as('sam'), col, 'old'), { text: 'back', editedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'new'), { hiddenFor: ['owner'] }));
+  await assertFails(updateDoc(doc(as('owner'), col, 'new'), { hiddenFor: ['owner', 'sam'] }));
+  // Clearing the chat deletes messages, for the two people only.
+  await assertFails(deleteDoc(doc(as('sara'), col, 'new')));
+  await assertSucceeds(deleteDoc(doc(as('owner'), col, 'new')));
+});
+
+test('typing stamps: my own, fresh, or removed', async () => {
+  await seedChat();
+  await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { 'typing.sam': serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { 'typing.sam': deleteField() }));
+  await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { 'typing.owner': serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { 'typing.sam': Timestamp.now() }));
+});
+
+test('presence: write only my own, read one at a time', async () => {
+  const mine = { online: true, lastActiveAt: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(as('sam'), 'presence/sam'), mine));
+  await assertFails(setDoc(doc(as('sam'), 'presence/sara'), mine));
+  await assertFails(setDoc(doc(as('sam'), 'presence/sam'), { ...mine, name: 'x' }));
+  await assertSucceeds(getDoc(doc(as('sara'), 'presence/sam')));
+  await assertFails(getDocs(collection(as('sara'), 'presence')));
+});

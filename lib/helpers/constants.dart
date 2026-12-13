@@ -35,6 +35,10 @@ const String milestonesCollection = "event_settlement_milestones";
 /// Planned payments of Savings Planner events.
 const String savingsEntriesCollection = "event_savings_entries";
 
+/// Direct messages: chats/{uidA_uidB}/messages/{id}.
+const String chatsCollection = "chats";
+const String messagesCollection = "messages";
+
 // Method Channel:
 const String methodChannel = "flutter_channel";
 

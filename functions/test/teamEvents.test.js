@@ -44,10 +44,10 @@ test('removing an active member notifies them and leaves the roster', () => {
   assert.strictEqual(p.roster, 'remove');
 });
 
-test('a member leaving on their own tells the owner, not themselves', () => {
+test('a member leaving on their own tells the owner and managers, not themselves', () => {
   const member = { ...active, userId: 'u' };
   const p = teamEvents(member, null, Date.now(), 'u');
-  assert.deepStrictEqual(kinds(p), ['owner:team.memberLeft']);
+  assert.deepStrictEqual(kinds(p), ['managers:team.memberLeft']);
   assert.strictEqual(p.roster, 'remove');
   // Removed by someone else: as before.
   assert.deepStrictEqual(kinds(teamEvents(member, null, Date.now(), 'o')), ['member:team.removed']);

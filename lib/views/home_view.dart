@@ -1,6 +1,7 @@
 import 'package:digital_munshi/services/savings_reminder_service.dart';
 import 'dart:async';
 import 'package:digital_munshi/helpers/constants.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,9 @@ import 'package:digital_munshi/providers/project_provider/project_provider.dart'
 import 'package:digital_munshi/services/biometric_service.dart';
 import 'package:digital_munshi/views/add_or_update_ledger_view.dart';
 import 'package:digital_munshi/views/business_views/business_view.dart';
+import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/views/chat_views/chats_view.dart';
+import 'package:digital_munshi/services/presence_service.dart';
 import 'package:digital_munshi/views/event_ledgers_views/event_ledgers_view.dart';
 import 'package:digital_munshi/views/ledger_view/ledger_view.dart';
 import 'package:digital_munshi/views/notifications_view.dart';
@@ -31,12 +35,12 @@ class HomeView extends ConsumerStatefulWidget {
 class _HomeViewState extends ConsumerState<HomeView>
     with WidgetsBindingObserver {
   // A ValueNotifier instead of setState: changing tabs only rebuilds the
-  // toggle and the FAB, not the whole screen (app bar + all pages).
+  // nav bar and the FAB, not the whole screen (app bar + all pages).
   final ValueNotifier<int> _selectedView = ValueNotifier<int>(0);
   late PageController _pageController;
 
-  // True while a tap on the toggle animates the PageView, so the pages it
-  // passes through (Ledger -> Events -> Business) don't flash in the toggle.
+  // True while a tap on the nav bar animates the PageView, so the pages it
+  // passes through (Ledger -> Events -> Business) don't flash in the bar.
   bool _isAnimatingToPage = false;
   final NotificationCloudService _notificationService =
       NotificationCloudService();
@@ -63,6 +67,9 @@ class _HomeViewState extends ConsumerState<HomeView>
     // Planner reminders live on the phone: rebuild them from saved entries
     // (covers reinstalls, updates and reboots).
     SavingsReminderService.instance.rescheduleAll();
+
+    // Online dot in chats: on while the app is open.
+    PresenceService.instance.goOnline();
 
     // Upload everything that was changed offline once we're back online.
     _connectivitySub = Connectivity().onConnectivityChanged.listen((result) {
@@ -93,7 +100,9 @@ class _HomeViewState extends ConsumerState<HomeView>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       _backgroundedAt = DateTime.now();
+      PresenceService.instance.goOffline();
     } else if (state == AppLifecycleState.resumed) {
+      PresenceService.instance.goOnline();
       final since = _backgroundedAt;
       _backgroundedAt = null;
       if (since != null && DateTime.now().difference(since) >= _relockAfter) {
@@ -255,7 +264,6 @@ class _HomeViewState extends ConsumerState<HomeView>
             ),
           ),
         ],
-        bottom: _buildSegmentedToggle(appTheme),
       ),
       body: PageView(
         controller: _pageController,
@@ -268,8 +276,10 @@ class _HomeViewState extends ConsumerState<HomeView>
           _KeepAlivePage(child: LedgerView()),
           _KeepAlivePage(child: EventLedgersView()),
           _KeepAlivePage(child: BusinessView()),
+          _KeepAlivePage(child: ChatsView()),
         ],
       ),
+      bottomNavigationBar: _buildNavBar(appTheme),
       floatingActionButton: ValueListenableBuilder<int>(
         valueListenable: _selectedView,
         builder: (context, selected, _) {
@@ -290,42 +300,49 @@ class _HomeViewState extends ConsumerState<HomeView>
     );
   }
 
-  PreferredSizeWidget _buildSegmentedToggle(ThemeData appTheme) {
-    return PreferredSize(
-      preferredSize: const Size.fromHeight(64),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: ValueListenableBuilder<int>(
-          valueListenable: _selectedView,
-          builder: (context, selected, _) => SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(
-                value: 0,
-                label: Text("Ledger"),
-                icon: Icon(Icons.account_balance_wallet_rounded),
-              ),
-              ButtonSegment(
-                value: 1,
-                label: Text("Events"),
-                icon: Icon(Icons.event),
-              ),
-              ButtonSegment(
-                value: 2,
-                label: Text("Business"),
-                icon: Icon(Icons.business),
-              ),
-            ],
-            selected: {selected},
-            onSelectionChanged: (value) => _goToPage(value.first),
-            style: SegmentedButton.styleFrom(
-              selectedBackgroundColor: appTheme.colorScheme.primary,
-              selectedForegroundColor: appTheme.colorScheme.onPrimary,
-              side: BorderSide(color: appTheme.colorScheme.primary),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+  Widget _buildNavBar(ThemeData appTheme) {
+    final unreadChats = ref.watch(chatUnreadCountProvider);
+    return ValueListenableBuilder<int>(
+      valueListenable: _selectedView,
+      builder: (context, selected, _) => GlassBlur(
+        borderRadius: BorderRadius.zero,
+        tint: const Color(0xC716161C),
+        child: NavigationBar(
+          selectedIndex: selected,
+          onDestinationSelected: _goToPage,
+          backgroundColor: isGlass(appTheme) ? Colors.transparent : null,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          height: 68,
+          destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+              label: "Ledger",
             ),
-          ),
+            const NavigationDestination(
+              icon: Icon(Icons.event_outlined),
+              selectedIcon: Icon(Icons.event_rounded),
+              label: "Events",
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.storefront_outlined),
+              selectedIcon: Icon(Icons.storefront_rounded),
+              label: "Business",
+            ),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: unreadChats > 0,
+                label: Text(unreadChats > 99 ? '99+' : '$unreadChats'),
+                child: const Icon(Icons.chat_bubble_outline_rounded),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: unreadChats > 0,
+                label: Text(unreadChats > 99 ? '99+' : '$unreadChats'),
+                child: const Icon(Icons.chat_bubble_rounded),
+              ),
+              label: "Chats",
+            ),
+          ],
         ),
       ),
     );
