@@ -508,10 +508,15 @@ class _NewChatSheetState extends ConsumerState<_NewChatSheet> {
                           horizontal: 20,
                           vertical: 2,
                         ),
+                        // Presence is shared only once you have a chat.
                         leading: ChatAvatar(
                           uid: p.uid,
                           size: 46,
-                          showPresence: true,
+                          showPresence:
+                              ref.watch(
+                                chatThreadProvider(ChatThread.idFor(me, p.uid)),
+                              ) !=
+                              null,
                         ),
                         title: Text(
                           p.name.isEmpty ? '…' : p.name,

@@ -132,7 +132,8 @@ class _ChatTile extends ConsumerWidget {
     final name = chatNameOf(ref, other);
     final unread = chat.unreadFor(me);
     final muted = chat.isMutedFor(me);
-    final preview = chat.visiblePreview(DateTime.now());
+    final preview = chat.visiblePreview(me, DateTime.now());
+    final previewAt = chat.previewTimeFor(me);
     final accent = isGlass(theme)
         ? const Color(0xFF0A84FF)
         : theme.colorScheme.primary;
@@ -145,15 +146,27 @@ class _ChatTile extends ConsumerWidget {
     IconData? previewIcon;
     if (preview == null) {
       previewText = via == null ? 'Say hello' : 'Say hello • ${via.name}';
+    } else if (preview.type == ChatMessageType.system) {
+      // Worded here, so my own notes read "You ...".
+      final who = preview.senderId == me ? 'You' : name;
+      if (preview.event == ChatEvent.cleared) {
+        previewText = '$who cleared the chat';
+        previewIcon = Icons.delete_sweep_outlined;
+      } else if (preview.event == ChatEvent.retention && preview.days != null) {
+        previewText =
+            '$who set messages to disappear after '
+            '${retentionLabel(preview.days!)}';
+        previewIcon = Icons.timer_outlined;
+      } else {
+        previewText = preview.text;
+        previewIcon = Icons.timer_outlined;
+      }
     } else {
-      final mine = preview.senderId == me && preview.type != 'system';
+      final mine = preview.senderId == me;
       previewText = '${mine ? 'You: ' : ''}${preview.text}';
       if (preview.deleted) previewIcon = Icons.block_rounded;
       if (preview.type == ChatMessageType.product && !preview.deleted) {
         previewIcon = Icons.inventory_2_outlined;
-      }
-      if (preview.type == ChatMessageType.system) {
-        previewIcon = Icons.timer_outlined;
       }
     }
 
@@ -196,9 +209,9 @@ class _ChatTile extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (chat.lastMessageAt != null)
+                      if (previewAt != null)
                         Text(
-                          chatListTime(chat.lastMessageAt!),
+                          chatListTime(previewAt),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: unread > 0

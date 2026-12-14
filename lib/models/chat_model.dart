@@ -23,6 +23,10 @@ class ChatThread {
   final String businessId;
   final int retentionDays;
   final ChatPreview? lastMessage;
+
+  /// Someone's own preview, after they hid the latest message ("delete for
+  /// me"): the latest message they can still see, or null for none.
+  final Map<String, ChatPreview?> previewFor;
   final DateTime? lastMessageAt;
   final DateTime? createdAt;
   final Map<String, DateTime> readAt;
@@ -38,6 +42,7 @@ class ChatThread {
     required this.businessId,
     this.retentionDays = defaultChatRetentionDays,
     this.lastMessage,
+    this.previewFor = const {},
     this.lastMessageAt,
     this.createdAt,
     this.readAt = const {},
@@ -66,13 +71,25 @@ class ChatThread {
   DateTime get activityAt =>
       lastMessageAt ?? createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// The preview, unless that message has already disappeared.
-  ChatPreview? visiblePreview(DateTime now) {
-    final at = lastMessageAt;
-    if (lastMessage == null || at == null) return null;
-    if (now.difference(at) > Duration(days: retentionDays)) return null;
-    return lastMessage;
+  /// [me]'s preview: their own one if they hid the latest message.
+  ChatPreview? previewOf(String me) =>
+      previewFor.containsKey(me) ? previewFor[me] : lastMessage;
+
+  /// [me]'s preview, unless that message has already disappeared. Uses the
+  /// message's own expiry (set when it was sent), so changing how long
+  /// messages are kept doesn't hide or bring back older ones.
+  ChatPreview? visiblePreview(String me, DateTime now) {
+    final p = previewOf(me);
+    if (p == null) return null;
+    final at = p.at ?? lastMessageAt;
+    final expires =
+        p.expireAt ?? at?.add(Duration(days: defaultChatRetentionDays));
+    if (expires == null || !now.isBefore(expires)) return null;
+    return p;
   }
+
+  /// When [me]'s preview was sent (for the time in the chat list).
+  DateTime? previewTimeFor(String me) => previewOf(me)?.at ?? lastMessageAt;
 
   factory ChatThread.fromMap(String id, Map<String, dynamic> map) {
     Map<String, DateTime> times(Object? raw) {
@@ -90,6 +107,14 @@ class ChatThread {
       if (v is num) unread['$k'] = v.toInt();
     });
     final last = map['lastMessage'];
+    final own = <String, ChatPreview?>{};
+    (map['previewFor'] as Map?)?.forEach((k, v) {
+      if (v is! Map) return;
+      // {} means they can't see any message.
+      own['$k'] = v.isEmpty
+          ? null
+          : ChatPreview.fromMap(Map<String, dynamic>.from(v));
+    });
     return ChatThread(
       id: id,
       members: List<String>.from(map['members'] ?? const []),
@@ -99,6 +124,7 @@ class ChatThread {
       lastMessage: last is Map
           ? ChatPreview.fromMap(Map<String, dynamic>.from(last))
           : null,
+      previewFor: own,
       lastMessageAt: _time(map['lastMessageAt']),
       createdAt: _time(map['createdAt']),
       readAt: read,
@@ -117,12 +143,24 @@ class ChatPreview {
   final String senderId;
   final bool deleted;
 
+  /// System notes: [ChatEvent] and, for retention, the days.
+  final String? event;
+  final int? days;
+
+  /// When the message was sent, and when it disappears.
+  final DateTime? at;
+  final DateTime? expireAt;
+
   const ChatPreview({
     required this.id,
     required this.type,
     required this.text,
     required this.senderId,
     this.deleted = false,
+    this.event,
+    this.days,
+    this.at,
+    this.expireAt,
   });
 
   factory ChatPreview.fromMap(Map<String, dynamic> map) => ChatPreview(
@@ -131,6 +169,10 @@ class ChatPreview {
     text: map['text'] ?? '',
     senderId: map['senderId'] ?? '',
     deleted: map['deleted'] == true,
+    event: map['event'],
+    days: (map['days'] as num?)?.toInt(),
+    at: _time(map['at']),
+    expireAt: _time(map['expireAt']),
   );
 }
 
@@ -148,12 +190,20 @@ abstract final class ChatEvent {
   static const cleared = 'cleared';
 }
 
-/// A page of messages, oldest first. [fromCache]: read from this phone
-/// only, so the newest messages may still be on their way.
+/// The loaded messages, oldest first. [fromCache]: read from this phone
+/// only, so the newest messages may still be on their way. [hasMore]:
+/// older messages can be loaded; [loadingMore]: they're on their way.
 class ChatMessages {
   final List<ChatMessage> items;
   final bool fromCache;
-  const ChatMessages(this.items, {this.fromCache = false});
+  final bool hasMore;
+  final bool loadingMore;
+  const ChatMessages(
+    this.items, {
+    this.fromCache = false,
+    this.hasMore = false,
+    this.loadingMore = false,
+  });
 
   static const empty = ChatMessages([], fromCache: true);
 }
@@ -206,6 +256,11 @@ class ChatMessage {
   bool get isDeleted => deletedAt != null;
   bool get isEdited => editedAt != null && !isDeleted;
   bool get isSystem => type == ChatMessageType.system;
+
+  /// Past its disappearing time. The server deletes it, but that can run up
+  /// to a day late, so the app hides it from this moment.
+  bool isExpiredAt(DateTime now) =>
+      expireAt != null && !now.isBefore(expireAt!);
 
   bool isMine(String me) => senderId == me;
 

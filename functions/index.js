@@ -5,13 +5,14 @@ const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/fire
 const { reconcileSale } = require('./src/reconcileSale');
 const { teamEvents, notificationText } = require('./src/teamEvents');
 const { sendNotification, setInviteStatus, push } = require('./src/notify');
-const { onMessageWritten, cleanUpChatsAfterLeaving } = require('./src/chat');
+const { onMessageWritten, cleanUpChatsAfterLeaving, clearChat } = require('./src/chat');
 const { appUserId } = require('./src/actor');
 const { logActivity } = require('./src/logActivity');
 const { syncUserEmail, deleteUserData } = require('./src/accounts');
 const { getStorage } = require('firebase-admin/storage');
 const functionsV1 = require('firebase-functions/v1');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
 
 /** before / after data of a write event (null when absent). */
 const sides = (event) => ({
@@ -102,6 +103,24 @@ exports.onChatMessageWritten = onDocumentWritten(
     });
   },
 );
+
+/**
+ * "Clear chat": deletes every message for both people, leaving a note.
+ * Only on the server, so people can't delete each other's messages.
+ */
+exports.clearChat = onCall(async (request) => {
+  const auth = request.auth;
+  if (!auth || auth.token.email_verified !== true) {
+    throw new HttpsError('unauthenticated', 'Sign in with a verified email first.');
+  }
+  const chatId = request.data && request.data.chatId;
+  if (typeof chatId !== 'string' || !chatId || chatId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'chatId is required.');
+  }
+  const ok = await clearChat(getFirestore(), chatId, auth.uid);
+  if (!ok) throw new HttpsError('permission-denied', 'This is not your chat.');
+  return { ok: true };
+});
 
 /** User ids of a business's joined, unsuspended managers. */
 async function activeManagers(db, businessId) {

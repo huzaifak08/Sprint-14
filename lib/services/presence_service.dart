@@ -66,7 +66,38 @@ class PresenceService {
     _beat(false);
   }
 
-  Stream<Presence> watch(String uid) => _doc(
-    uid,
-  ).snapshots().map((s) => Presence.fromMap(s.data())).handleError((_) {});
+  /// [uid]'s presence, live. Also sends an offline copy when their last
+  /// heartbeat goes stale: a phone that dies never writes "offline", and
+  /// without a new value the green dot would stay on.
+  Stream<Presence> watch(String uid) {
+    StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? sub;
+    Timer? stale;
+    late final StreamController<Presence> out;
+
+    void emit(Presence p) {
+      stale?.cancel();
+      out.add(p);
+      final at = p.lastActiveAt;
+      if (!p.online || at == null) return;
+      final left = at.add(Presence.freshFor).difference(DateTime.now());
+      if (left.isNegative) return; // already shown as offline
+      stale = Timer(left + const Duration(seconds: 1), () {
+        out.add(Presence(online: false, lastActiveAt: at));
+      });
+    }
+
+    out = StreamController<Presence>(
+      onListen: () {
+        sub = _doc(uid).snapshots().listen(
+          (s) => emit(Presence.fromMap(s.data())),
+          onError: (_) {}, // e.g. no chat with them: no presence shown
+        );
+      },
+      onCancel: () async {
+        stale?.cancel();
+        await sub?.cancel();
+      },
+    );
+    return out.stream;
+  }
 }

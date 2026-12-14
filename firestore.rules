@@ -478,7 +478,8 @@ service cloud.firestore {
 
       // Messages expire on their own (TTL on expireAt). "Delete for
       // everyone" blanks one message, "delete for me" adds the user to
-      // hiddenFor, and "clear chat" deletes them all, for both people.
+      // hiddenFor. "Clear chat" runs on the server (clearChat), so nobody
+      // can delete the other person's messages.
       match /messages/{messageId} {
         allow read: if inChat(chatId);
 
@@ -487,7 +488,7 @@ service cloud.firestore {
         allow update: if inChat(chatId)
           && messageUpdateAllowed(request.resource.data.diff(resource.data).affectedKeys());
 
-        allow delete: if inChat(chatId);
+        allow delete: if false;
 
         function isNewMessage(messageId) {
           let d = request.resource.data;
@@ -504,8 +505,7 @@ service cloud.firestore {
             && (d.get('replyTo', null) == null || d.replyTo is map)
             && ((d.type == 'text' && d.text.size() > 0)
                 || (d.type == 'product' && d.product is map)
-                || (d.type == 'system' && d.event == 'retention' && d.days in [1, 7, 30])
-                || (d.type == 'system' && d.event == 'cleared' && !d.keys().hasAny(['days'])));
+                || (d.type == 'system' && d.event == 'retention' && d.days in [1, 7, 30]));
         }
 
         function messageUpdateAllowed(changed) {
@@ -534,9 +534,13 @@ service cloud.firestore {
 
     // ---------- presence ----------
     // presence/{uid}: { online, lastActiveAt }, for the green dot and
-    // "last seen" in chats. Written only by that user; read one at a time.
+    // "last seen" in chats. Written only by that user; read one at a time,
+    // by them or by someone they have a chat with.
     match /presence/{userId} {
-      allow get: if signedIn();
+      allow get: if signedIn()
+        && (uid() == userId
+            || exists(/databases/$(database)/documents/chats/$(
+                 uid() < userId ? uid() + '_' + userId : userId + '_' + uid())));
       allow write: if signedIn() && uid() == userId
         && request.resource.data.keys().hasOnly(['online', 'lastActiveAt'])
         && request.resource.data.online is bool

@@ -505,6 +505,10 @@ test('messages: members send as themselves, with a bounded expiry', async () => 
   await assertSucceeds(setDoc(doc(as('owner'), col, 'm6'), {
     ...textMsg('m6', 'owner'), type: 'system', text: '', event: 'retention', days: 7,
   }));
+  // "Cleared" notes are written by the server only.
+  await assertFails(setDoc(doc(as('owner'), col, 'm8'), {
+    ...textMsg('m8', 'owner'), type: 'system', text: '', event: 'cleared',
+  }));
   await assertSucceeds(setDoc(doc(as('owner'), col, 'm7'), {
     ...textMsg('m7', 'owner'), type: 'product', text: '',
     product: { productId: 'p1', businessId: BID, title: 'Shirt', price: 10 },
@@ -524,9 +528,10 @@ test('messages: edit own within an hour, delete own any time, hide for me', asyn
   await assertFails(updateDoc(doc(as('sam'), col, 'old'), { text: 'back', editedAt: serverTimestamp() }));
   await assertSucceeds(updateDoc(doc(as('owner'), col, 'new'), { hiddenFor: ['owner'] }));
   await assertFails(updateDoc(doc(as('owner'), col, 'new'), { hiddenFor: ['owner', 'sam'] }));
-  // Clearing the chat deletes messages, for the two people only.
+  // Nobody deletes messages directly ("clear chat" runs on the server).
   await assertFails(deleteDoc(doc(as('sara'), col, 'new')));
-  await assertSucceeds(deleteDoc(doc(as('owner'), col, 'new')));
+  await assertFails(deleteDoc(doc(as('owner'), col, 'new')));
+  await assertFails(deleteDoc(doc(as('sam'), col, 'new')));
 });
 
 test('typing stamps: my own, fresh, or removed', async () => {
@@ -537,11 +542,14 @@ test('typing stamps: my own, fresh, or removed', async () => {
   await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { 'typing.sam': Timestamp.now() }));
 });
 
-test('presence: write only my own, read one at a time', async () => {
+test('presence: write only my own; read by people I chat with', async () => {
+  await seedChat();
   const mine = { online: true, lastActiveAt: serverTimestamp() };
   await assertSucceeds(setDoc(doc(as('sam'), 'presence/sam'), mine));
   await assertFails(setDoc(doc(as('sam'), 'presence/sara'), mine));
   await assertFails(setDoc(doc(as('sam'), 'presence/sam'), { ...mine, name: 'x' }));
-  await assertSucceeds(getDoc(doc(as('sara'), 'presence/sam')));
+  await assertSucceeds(getDoc(doc(as('sam'), 'presence/sam')));
+  await assertSucceeds(getDoc(doc(as('owner'), 'presence/sam'))); // chat owner_sam
+  await assertFails(getDoc(doc(as('sara'), 'presence/sam'))); // no chat
   await assertFails(getDocs(collection(as('sara'), 'presence')));
 });

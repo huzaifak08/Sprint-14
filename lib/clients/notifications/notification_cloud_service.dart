@@ -379,7 +379,12 @@ class NotificationCloudService {
     final navigator = AppData.shared.navigatorKey.currentState;
     if (chatId == null || me == null || navigator == null) return;
     if (ChatPresence.routeChatId == chatId) {
-      ChatPresence.focusRequest.value = messageId;
+      if (messageId != null) {
+        ChatPresence.focusRequest.value = (
+          chatId: chatId,
+          messageId: messageId,
+        );
+      }
       return;
     }
     final ids = chatId.split('_');

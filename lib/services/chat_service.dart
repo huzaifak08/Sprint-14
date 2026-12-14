@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:developer' as dev;
+import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:uuid/uuid.dart';
@@ -9,7 +12,10 @@ import 'package:uuid/uuid.dart';
 /// therefore not awaited for the server, only for local errors.
 class ChatService {
   final FirebaseFirestore _db;
-  ChatService([FirebaseFirestore? db]) : _db = db ?? FirebaseFirestore.instance;
+  final FirebaseFunctions? _functions;
+  ChatService([FirebaseFirestore? db, FirebaseFunctions? functions])
+    : _db = db ?? FirebaseFirestore.instance,
+      _functions = functions;
 
   static const _uuid = Uuid();
 
@@ -19,32 +25,28 @@ class ChatService {
   CollectionReference<Map<String, dynamic>> _messages(String chatId) =>
       _chats.doc(chatId).collection(messagesCollection);
 
-  /// Every chat [uid] is in, newest activity first.
+  /// Every chat [uid] is in, newest activity first. A chat that didn't
+  /// change keeps the same object, so screens watching one chat aren't
+  /// rebuilt by activity in another.
   Stream<List<ChatThread>> streamChats(String uid) {
-    return _chats
-        .where('members', arrayContains: uid)
-        .snapshots()
-        .map(
-          (snap) =>
-              snap.docs.map((d) => ChatThread.fromMap(d.id, d.data())).toList()
-                ..sort((a, b) => b.activityAt.compareTo(a.activityAt)),
-        );
+    var known = <String, ChatThread>{};
+    return _chats.where('members', arrayContains: uid).snapshots().map((snap) {
+      final changed = {for (final c in snap.docChanges) c.doc.id};
+      final next = <String, ChatThread>{
+        for (final d in snap.docs)
+          d.id: !changed.contains(d.id) && known.containsKey(d.id)
+              ? known[d.id]!
+              : ChatThread.fromMap(d.id, d.data()),
+      };
+      known = next;
+      return next.values.toList()
+        ..sort((a, b) => b.activityAt.compareTo(a.activityAt));
+    });
   }
 
-  /// The latest [limit] messages, oldest first. Includes local, not yet
-  /// uploaded messages (isPending).
-  Stream<ChatMessages> streamMessages(String chatId, {int limit = 40}) {
-    return _messages(chatId)
-        .orderBy('createdAt', descending: true)
-        .limit(limit)
-        .snapshots(includeMetadataChanges: true)
-        .map(
-          (snap) => ChatMessages(
-            snap.docs.map(ChatMessage.fromDoc).toList().reversed.toList(),
-            fromCache: snap.metadata.isFromCache,
-          ),
-        );
-  }
+  /// A chat's messages, loaded a page at a time. Dispose it when done.
+  ChatMessagePager pager(String chatId, {int pageSize = 40}) =>
+      ChatMessagePager(_messages(chatId), pageSize: pageSize);
 
   /// The chat between [me] and [other], created through [businessId] (a
   /// business both belong to) if it doesn't exist yet. Needs a connection
@@ -197,34 +199,13 @@ class ChatService {
   }
 
   /// Deletes every message for both people, leaving a "cleared the chat"
-  /// note. Needs a connection (it must see every message on the server).
-  Future<void> clearChat(ChatThread chat, String me) async {
-    final all = await _messages(
-      chat.id,
-    ).get(const GetOptions(source: Source.server));
-    // A batch takes at most 500 writes; the note goes in the last one.
-    const size = 450;
-    for (var i = 0; i < all.docs.length; i += size) {
-      final batch = _db.batch();
-      for (final d in all.docs.skip(i).take(size)) {
-        batch.delete(d.reference);
-      }
-      await batch.commit();
-    }
-    final id = _uuid.v4();
-    await _messages(chat.id)
-        .doc(id)
-        .set(
-          ChatMessage.newDoc(
-            id: id,
-            senderId: me,
-            type: ChatMessageType.system,
-            event: ChatEvent.cleared,
-            retentionDays: chat.retentionDays,
-            now: DateTime.now(),
-          ),
-        );
-  }
+  /// note. Done by the server (people can't delete messages themselves);
+  /// needs a connection. Safe to try again if it fails.
+  Future<void> clearChat(String chatId) => _write(() async {
+    await (_functions ?? FirebaseFunctions.instance)
+        .httpsCallable('clearChat')
+        .call<Object?>({'chatId': chatId});
+  }, 'clear');
 
   /// Tells the other person [me] is typing (or has stopped).
   void setTyping(String chatId, String me, bool typing) {
@@ -246,4 +227,133 @@ class ChatService {
     }),
     'mute',
   );
+}
+
+/// A chat's messages, a page at a time, every page kept live.
+///
+/// Each message is read once however far back you scroll: a bigger page is
+/// not a new query over everything loaded so far. The newest page is the
+/// latest [pageSize] messages until older ones are first asked for; then it
+/// becomes "everything from its oldest message on", so new messages never
+/// push older ones out, and each older page is a fixed range below the one
+/// before it.
+class ChatMessagePager {
+  ChatMessagePager(this._col, {this.pageSize = 40}) {
+    _listenHead(_base.limit(pageSize));
+  }
+
+  final CollectionReference<Map<String, dynamic>> _col;
+  final int pageSize;
+
+  final _out = StreamController<ChatMessages>.broadcast();
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _headSub;
+  QuerySnapshot<Map<String, dynamic>>? _head;
+  bool _anchored = false;
+  final List<_Page> _older = [];
+  bool _closed = false;
+
+  /// Every change to what's loaded.
+  Stream<ChatMessages> get stream => _out.stream;
+
+  /// What's loaded now; null until the first answer.
+  ChatMessages? current;
+
+  Query<Map<String, dynamic>> get _base =>
+      _col.orderBy('createdAt', descending: true);
+
+  bool get hasMore {
+    if (!_anchored) return (_head?.docs.length ?? 0) >= pageSize;
+    final last = _older.last.snap;
+    return last == null || last.docs.length >= _older.last.limit;
+  }
+
+  bool get loadingMore => _older.isNotEmpty && _older.last.snap == null;
+
+  void _listenHead(Query<Map<String, dynamic>> query) {
+    _headSub?.cancel();
+    _headSub = query.snapshots(includeMetadataChanges: true).listen((snap) {
+      _head = snap;
+      _emit();
+    }, onError: _onError);
+  }
+
+  /// Loads [count] (default [pageSize]) older messages.
+  void loadMore({int? count}) {
+    if (_closed || loadingMore || !hasMore) return;
+    final cursor = _older.isEmpty
+        ? _head?.docs.lastOrNull
+        : _older.last.snap?.docs.lastOrNull;
+    if (cursor == null) return;
+    if (!_anchored) {
+      _anchored = true;
+      _listenHead(_base.endAtDocument(cursor));
+    }
+    final page = _Page(math.max(count ?? pageSize, 1));
+    _older.add(page);
+    page.sub = _base
+        .startAfterDocument(cursor)
+        .limit(page.limit)
+        .snapshots(includeMetadataChanges: true)
+        .listen((snap) {
+          page.snap = snap;
+          _emit();
+        }, onError: _onError);
+    _emit();
+  }
+
+  void _onError(Object e) {
+    dev.log('Chat messages failed: $e', name: 'ChatService');
+    if (current == null && !_closed) {
+      current = const ChatMessages([]);
+      _out.add(current!);
+    }
+  }
+
+  void _emit() {
+    if (_closed || _head == null) return;
+    // A message can sit in two pages for a moment (a page refills from
+    // below when one of its messages is deleted): newest data wins.
+    final byId = <String, ChatMessage>{};
+    for (final page in _older) {
+      for (final d in page.snap?.docs ?? const []) {
+        byId[d.id] = ChatMessage.fromDoc(d);
+      }
+    }
+    for (final d in _head!.docs) {
+      byId[d.id] = ChatMessage.fromDoc(d);
+    }
+    // Oldest first; messages still waiting for a server time go last.
+    final items = byId.values.toList()
+      ..sort((a, b) {
+        final pending = (a.createdAt == null ? 1 : 0).compareTo(
+          b.createdAt == null ? 1 : 0,
+        );
+        if (pending != 0) return pending;
+        final t = a.time.compareTo(b.time);
+        return t != 0 ? t : a.id.compareTo(b.id);
+      });
+    current = ChatMessages(
+      items,
+      fromCache: _head!.metadata.isFromCache,
+      hasMore: hasMore,
+      loadingMore: loadingMore,
+    );
+    _out.add(current!);
+  }
+
+  void dispose() {
+    _closed = true;
+    _headSub?.cancel();
+    for (final p in _older) {
+      p.sub?.cancel();
+    }
+    _out.close();
+  }
+}
+
+class _Page {
+  final int limit;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? sub;
+  QuerySnapshot<Map<String, dynamic>>? snap;
+  _Page(this.limit);
 }

@@ -57,6 +57,58 @@ test('a retried trigger does not count twice', () => {
   const fx = messageEffects(chat({ lastMessage: { id: 'm1' } }), 'm1', null, msg());
   assert.strictEqual(fx.countFor, null);
   assert.strictEqual(fx.pushTo, null);
+  // Retried after a newer message took the preview: still counted once.
+  const first = messageEffects(chat(), 'm1', null, msg());
+  assert.deepStrictEqual(first.counted, ['m1']);
+  const retried = messageEffects(chat({ counted: ['m1'], lastMessage: { id: 'm2' } }), 'm1', null, msg());
+  assert.strictEqual(retried.countFor, null);
+  assert.strictEqual(retried.pushTo, null);
+  // The list stays short.
+  const many = Array.from({ length: 20 }, (_, i) => `x${i}`);
+  const more = messageEffects(chat({ counted: many }), 'm9', null, msg());
+  assert.strictEqual(more.counted.length, 20);
+  assert.strictEqual(more.counted.at(-1), 'm9');
+});
+
+test('an older message landing late keeps the newer preview', () => {
+  const newer = chat({
+    lastMessage: { id: 'm2' },
+    lastMessageAt: new Date('2026-12-14T10:00:05Z'),
+    previewFor: { b: {} },
+  });
+  const late = messageEffects(newer, 'm1', null, msg({ createdAt: new Date('2026-12-14T10:00:01Z') }));
+  assert.strictEqual(late.preview, null);
+  assert.strictEqual(late.clearPreviewFor, false);
+  assert.strictEqual(late.countFor, 'b'); // still unread
+  const next = messageEffects(newer, 'm3', null, msg({ createdAt: new Date('2026-12-14T10:00:09Z') }));
+  assert.strictEqual(next.preview.id, 'm3');
+  assert.strictEqual(next.clearPreviewFor, true);
+});
+
+test('previews carry expiry, time and the system event', () => {
+  const at = new Date('2026-12-14T10:00:00Z');
+  const exp = new Date('2026-12-15T10:00:00Z');
+  const fx = messageEffects(chat(), 'm1', null, msg({ createdAt: at, expireAt: exp }));
+  assert.strictEqual(fx.preview.at, at);
+  assert.strictEqual(fx.preview.expireAt, exp);
+  const note = messageEffects(chat(), 'n1', null, msg({ type: 'system', event: 'retention', days: 7 }));
+  assert.strictEqual(note.preview.event, 'retention');
+  assert.strictEqual(note.preview.days, 7);
+});
+
+test('hiding the latest message asks for that person\'s own preview', () => {
+  const latest = chat({ lastMessage: { id: 'm2' } });
+  const hid = messageEffects(latest, 'm2', msg(), msg({ hiddenFor: ['b'] }));
+  assert.strictEqual(hid.preview, null);
+  assert.deepStrictEqual(hid.refindFor, ['b']);
+  // An older message: nobody's preview shows it.
+  assert.deepStrictEqual(messageEffects(latest, 'm1', msg(), msg({ hiddenFor: ['b'] })).refindFor, []);
+  // Hiding the message their own preview fell back to: find another.
+  const own = chat({ lastMessage: { id: 'm2' }, previewFor: { b: { id: 'm1' } } });
+  assert.deepStrictEqual(messageEffects(own, 'm1', msg(), msg({ hiddenFor: ['b'] })).refindFor, ['b']);
+  // Editing the message someone's own preview shows rewrites it.
+  const edited = messageEffects(own, 'm1', msg(), msg({ text: 'hello!' }));
+  assert.strictEqual(edited.previewFor.b.text, 'hello!');
 });
 
 test('edits and deletes move the preview only for the latest message', () => {

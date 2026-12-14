@@ -79,11 +79,80 @@ void main() {
       lastMessageAt: at,
       unread: const {'b': 3},
     );
-    expect(chat.visiblePreview(at.add(const Duration(days: 6))), isNotNull);
-    expect(chat.visiblePreview(at.add(const Duration(days: 8))), isNull);
+    // No expiry stored: the longest retention.
+    expect(
+      chat.visiblePreview('b', at.add(const Duration(days: 29))),
+      isNotNull,
+    );
+    expect(chat.visiblePreview('b', at.add(const Duration(days: 31))), isNull);
     expect(chat.otherId('a'), 'b');
     expect(chat.unreadFor('b'), 3);
     expect(chat.unreadFor('a'), 0);
+  });
+
+  test('the preview follows its message\'s own expiry, not the setting', () {
+    final at = DateTime(2026, 12, 1);
+    final chat = ChatThread(
+      id: 'a_b',
+      members: const ['a', 'b'],
+      businessId: 'shop',
+      retentionDays: 30, // changed after the message was sent with 1 day
+      lastMessage: ChatPreview(
+        id: 'm',
+        type: 'text',
+        text: 'hi',
+        senderId: 'a',
+        at: at,
+        expireAt: at.add(const Duration(days: 1)),
+      ),
+      lastMessageAt: at,
+    );
+    expect(
+      chat.visiblePreview('b', at.add(const Duration(hours: 23))),
+      isNotNull,
+    );
+    expect(chat.visiblePreview('b', at.add(const Duration(hours: 25))), isNull);
+  });
+
+  test('someone who hid the latest message sees their own preview', () {
+    final chat = ChatThread.fromMap('a_b', {
+      'members': ['a', 'b'],
+      'lastMessage': {
+        'id': 'm2',
+        'type': 'text',
+        'text': 'new',
+        'senderId': 'a',
+      },
+      'previewFor': {
+        'b': {'id': 'm1', 'type': 'text', 'text': 'old', 'senderId': 'a'},
+        'a': <String, dynamic>{},
+      },
+    });
+    expect(chat.previewOf('b')!.text, 'old');
+    expect(chat.previewOf('a'), isNull);
+    final other = ChatThread.fromMap('a_c', {
+      'members': ['a', 'c'],
+      'lastMessage': {
+        'id': 'm2',
+        'type': 'text',
+        'text': 'new',
+        'senderId': 'a',
+      },
+    });
+    expect(other.previewOf('c')!.text, 'new');
+  });
+
+  test('a message past its expiry is hidden before the server deletes it', () {
+    final now = DateTime(2026, 12, 14, 12);
+    final m = ChatMessage(
+      id: 'm',
+      senderId: 'a',
+      type: ChatMessageType.text,
+      sentAt: now.subtract(const Duration(days: 2)),
+      expireAt: now.subtract(const Duration(minutes: 1)),
+    );
+    expect(m.isExpiredAt(now), isTrue);
+    expect(m.isExpiredAt(now.subtract(const Duration(hours: 1))), isFalse);
   });
 
   test('reply quotes keep their own short copy of the text', () {

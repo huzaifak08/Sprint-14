@@ -31,6 +31,7 @@ dependencies:
   app_settings: ^7.0.0
   cached_network_image: ^3.4.1
   cloud_firestore: ^6.3.0
+  cloud_functions: ^6.5.1
   connectivity_plus: ^7.1.1
   credential_manager: ^5.1.0
   cupertino_icons: ^1.0.8

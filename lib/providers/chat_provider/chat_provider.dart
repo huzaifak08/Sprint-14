@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
@@ -32,27 +32,49 @@ final chatUnreadCountProvider = Provider<int>((ref) {
   return chats.fold(0, (sum, c) => sum + c.unreadFor(me));
 });
 
-/// Which messages of a chat to show: the latest [limit].
-typedef ChatPage = ({String chatId, int limit});
+/// An open chat screen, registered with [ChatPresence].
+class ChatScreenEntry {
+  final String chatId;
 
-final chatMessagesProvider = StreamProvider.autoDispose
-    .family<ChatMessages, ChatPage>((ref, page) {
-      return ref
-          .watch(chatServiceProvider)
-          .streamMessages(page.chatId, limit: page.limit);
-    });
+  /// Nothing is on top of its screen (kept current by the screen).
+  bool isTop = true;
 
-/// The chat on screen right now, so its pushes aren't shown on top of it.
+  ChatScreenEntry(this.chatId);
+}
+
+/// A message to scroll to in an open chat (a tapped notification).
+typedef ChatFocus = ({String chatId, String messageId});
+
+/// Which chat screens are open, so pushes for the chat on screen aren't
+/// shown on top of it and a tapped push scrolls the right one.
 abstract final class ChatPresence {
-  static String? openChatId;
+  static final _open = <ChatScreenEntry>[];
 
-  /// The chat screen on top of the app, even while the app is in the
+  /// A chat screen opened; call [leave] with the result when it closes.
+  static ChatScreenEntry enter(String chatId) {
+    final entry = ChatScreenEntry(chatId);
+    _open.add(entry);
+    return entry;
+  }
+
+  static void leave(ChatScreenEntry entry) => _open.remove(entry);
+
+  /// The chat whose screen is on top, even while the app is in the
   /// background (a tapped notification for it scrolls instead of opening
-  /// another copy).
-  static String? routeChatId;
+  /// another copy). Null when another screen covers it.
+  static String? get routeChatId =>
+      _open.where((e) => e.isTop).lastOrNull?.chatId;
 
-  /// A message to scroll to in the open chat (a tapped notification).
-  static final focusRequest = ValueNotifier<String?>(null);
+  /// The chat on screen right now: on top, with the app in front.
+  static String? get openChatId {
+    final state = WidgetsBinding.instance.lifecycleState;
+    final visible =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    return visible ? routeChatId : null;
+  }
+
+  static final focusRequest = ValueNotifier<ChatFocus?>(null);
 }
 
 /// Someone's online status, live.

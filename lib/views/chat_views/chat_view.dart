@@ -62,16 +62,26 @@ class _MessageRow extends _Row {
 class _ChatViewState extends ConsumerState<ChatView>
     with WidgetsBindingObserver {
   static const _pageSize = 40;
-  int _limit = _pageSize;
+
+  /// Loads the messages a page at a time; [_page] is what's loaded (null
+  /// until the first answer).
+  late final ChatMessagePager _pager;
+  StreamSubscription<ChatMessages>? _pagerSub;
+  ChatMessages? _page;
+
+  /// This screen in [ChatPresence]; [_ChatViewState.build] keeps its
+  /// "on top" flag current.
+  late final ChatScreenEntry _entry;
+
+  /// Redraws when the next loaded message disappears.
+  Timer? _expiryTimer;
+  DateTime? _nextExpiry;
 
   final _scroll = ScrollController();
   final _composer = ChatComposerController();
   final Map<String, GlobalKey> _keys = {};
 
   String? _highlightId;
-
-  /// Shown while a bigger page loads (a new page is a new stream).
-  ChatMessages _lastPage = ChatMessages.empty;
 
   // ---- "New messages" divider, as in WhatsApp: worked out once when the
   // chat opens and kept until you send something or leave. New messages
@@ -120,8 +130,7 @@ class _ChatViewState extends ConsumerState<ChatView>
   @override
   void initState() {
     super.initState();
-    ChatPresence.openChatId = widget.chatId;
-    ChatPresence.routeChatId = widget.chatId;
+    _entry = ChatPresence.enter(widget.chatId);
     ChatPresence.focusRequest.addListener(_onFocusRequest);
     _pendingFocus = widget.focusMessageId;
     _scroll.addListener(_onScroll);
@@ -132,6 +141,11 @@ class _ChatViewState extends ConsumerState<ChatView>
     _service = ref.read(chatServiceProvider);
     _uid = ref.read(myUidProvider);
     _composer.text.addListener(_onTextChanged);
+    _pager = _service.pager(widget.chatId, pageSize: _pageSize);
+    _page = _pager.current;
+    _pagerSub = _pager.stream.listen((page) {
+      if (mounted) setState(() => _page = page);
+    });
   }
 
   void _onTextChanged() {
@@ -160,12 +174,14 @@ class _ChatViewState extends ConsumerState<ChatView>
     _service.setTyping(widget.chatId, _uid, false);
   }
 
-  /// A notification for this chat was tapped while it's open.
+  /// A notification for this chat was tapped while it's on top.
   void _onFocusRequest() {
-    final id = ChatPresence.focusRequest.value;
-    if (id == null) return;
+    final focus = ChatPresence.focusRequest.value;
+    if (focus == null || focus.chatId != widget.chatId || !_entry.isTop) {
+      return;
+    }
     ChatPresence.focusRequest.value = null;
-    setState(() => _pendingFocus = id);
+    setState(() => _pendingFocus = focus.messageId);
   }
 
   void _onScroll() {
@@ -181,13 +197,11 @@ class _ChatViewState extends ConsumerState<ChatView>
   void dispose() {
     _stopTyping();
     _settleTimer?.cancel();
+    _expiryTimer?.cancel();
+    _pagerSub?.cancel();
+    _pager.dispose();
     ChatPresence.focusRequest.removeListener(_onFocusRequest);
-    if (ChatPresence.openChatId == widget.chatId) {
-      ChatPresence.openChatId = null;
-    }
-    if (ChatPresence.routeChatId == widget.chatId) {
-      ChatPresence.routeChatId = null;
-    }
+    ChatPresence.leave(_entry);
     WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     _composer.dispose();
@@ -197,20 +211,19 @@ class _ChatViewState extends ConsumerState<ChatView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      ChatPresence.openChatId = widget.chatId;
       _markedUpTo = null; // re-check on the next build
       setState(() {});
     } else if (state == AppLifecycleState.paused) {
-      ChatPresence.openChatId = null;
       _stopTyping();
     }
   }
 
-  /// Marks the chat read when something new from the other person shows.
+  /// Marks the chat read when something new from the other person shows,
+  /// while the chat is really on screen (app in front, nothing over it).
   void _markReadIfNeeded(ChatThread chat, List<ChatMessage> messages) {
     final resumed =
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    if (!resumed || messages.isEmpty) return;
+    if (!resumed || !_entry.isTop || messages.isEmpty) return;
     final me = _me;
     final mark = '${messages.last.id}:${chat.unreadFor(me)}';
     if (_markedUpTo == mark) return;
@@ -272,6 +285,23 @@ class _ChatViewState extends ConsumerState<ChatView>
       );
     }
     return rows;
+  }
+
+  /// Redraws when the next of [messages] disappears, so it goes on time
+  /// even if nothing else changes.
+  void _scheduleExpiry(List<ChatMessage> messages, DateTime now) {
+    DateTime? next;
+    for (final m in messages) {
+      final e = m.expireAt;
+      if (e != null && (next == null || e.isBefore(next))) next = e;
+    }
+    if (next == _nextExpiry) return;
+    _nextExpiry = next;
+    _expiryTimer?.cancel();
+    if (next == null) return;
+    _expiryTimer = Timer(next.difference(now) + const Duration(seconds: 1), () {
+      if (mounted) setState(() => _nextExpiry = null);
+    });
   }
 
   // ------------------------------------------------------------ actions
@@ -341,11 +371,13 @@ class _ChatViewState extends ConsumerState<ChatView>
     final ready =
         !page.fromCache || _settled || (count > 0 && unread.length >= count);
     if (!ready) return;
-    // Never read and more unread than this page holds: load enough first.
-    if (readAt == null && count > theirs && page.items.length >= _limit) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _limit = count + _pageSize);
-      });
+    // Never read and more unread than is loaded: load enough first.
+    if (readAt == null && count > theirs && page.hasMore) {
+      if (!page.loadingMore) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _pager.loadMore(count: count - theirs + _pageSize);
+        });
+      }
       return;
     }
     _unreadFixed = true;
@@ -356,7 +388,7 @@ class _ChatViewState extends ConsumerState<ChatView>
   }
 
   /// After a build: open at the divider, or go to a requested message.
-  void _afterBuild(ChatMessages page, bool hasMore) {
+  void _afterBuild(ChatMessages page) {
     if (!mounted) return;
     final focus = _pendingFocus;
     if (focus != null) {
@@ -365,8 +397,8 @@ class _ChatViewState extends ConsumerState<ChatView>
         _pendingFocus = null;
         _openScrollDone = true;
         _goToMessage(focus);
-      } else if (hasMore) {
-        setState(() => _limit += _pageSize);
+      } else if (page.hasMore) {
+        _pager.loadMore();
       } else {
         _pendingFocus = null;
         AppToast.info('That message is no longer here.');
@@ -475,13 +507,17 @@ class _ChatViewState extends ConsumerState<ChatView>
     final ok = await confirmClearChat(context);
     if (ok != true || !mounted) return;
     try {
-      await ref.read(chatServiceProvider).clearChat(chat, _me);
-      _lastPage = ChatMessages.empty;
-      _unreadAnchorId = null;
-      _keys.clear();
+      await ref.read(chatServiceProvider).clearChat(chat.id);
+      if (!mounted) return;
+      setState(() {
+        _unreadAnchorId = null;
+        _keys.clear();
+      });
       AppToast.success('Chat cleared');
     } catch (_) {
-      AppToast.error("Couldn't clear the chat. Check your connection.");
+      AppToast.error(
+        "Couldn't clear the chat. Check your connection and try again.",
+      );
     }
   }
 
@@ -507,7 +543,13 @@ class _ChatViewState extends ConsumerState<ChatView>
     final theme = Theme.of(context);
     final me = ref.watch(myUidProvider);
     final chat = ref.watch(chatThreadProvider(widget.chatId));
-    final chatsLoaded = ref.watch(chatsProvider).hasValue;
+    final chatsLoaded = ref.watch(chatsProvider.select((c) => c.hasValue));
+
+    // On top unless another screen or sheet covers it (this rebuilds when
+    // that changes). Coming back to it re-checks what's unread.
+    final isTop = ModalRoute.of(context)?.isCurrent ?? true;
+    if (isTop && !_entry.isTop) _markedUpTo = null;
+    _entry.isTop = isTop;
     final name = chatNameOf(ref, widget.otherId);
 
     final businesses = ref.watch(businessProvider).value ?? const [];
@@ -632,18 +674,24 @@ class _ChatViewState extends ConsumerState<ChatView>
 
   Widget _buildBody(ThemeData theme, ChatThread chat) {
     final me = _me;
-    final page = (chatId: chat.id, limit: _limit);
-    final messagesAsync = ref.watch(chatMessagesProvider(page));
-    final loaded = messagesAsync.value ?? _lastPage;
-    _lastPage = loaded;
-    final messages = loaded.items;
-    final hasMore = messages.length >= _limit;
+    final loaded = _page ?? ChatMessages.empty;
+    // Disappeared messages go now; the server's delete can run a day late.
+    final now = DateTime.now();
+    final messages = loaded.items.where((m) => !m.isExpiredAt(now)).toList();
+    _scheduleExpiry(messages, now);
+    final page = ChatMessages(
+      messages,
+      fromCache: loaded.fromCache,
+      hasMore: loaded.hasMore,
+      loadingMore: loaded.loadingMore,
+    );
+    final hasMore = page.hasMore;
     // Before marking read: the divider needs the read state as it was.
-    _fixUnread(chat, loaded);
+    _fixUnread(chat, page);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (_unreadFixed) _markReadIfNeeded(chat, messages);
-      _afterBuild(loaded, hasMore);
+      _afterBuild(page);
     });
     final rows = _rows(chat, messages).reversed.toList();
     final nameOf = chatNameLookup(ref, me);
@@ -665,14 +713,15 @@ class _ChatViewState extends ConsumerState<ChatView>
         Expanded(
           child: Stack(
             children: [
-              messagesAsync.isLoading && messages.isEmpty
+              _page == null
                   ? const Center(child: CircularProgressIndicator())
                   : NotificationListener<ScrollNotification>(
                       onNotification: (n) {
                         if (hasMore &&
+                            !page.loadingMore &&
                             n.metrics.pixels >=
                                 n.metrics.maxScrollExtent - 400) {
-                          setState(() => _limit += _pageSize);
+                          _pager.loadMore();
                         }
                         return false;
                       },
