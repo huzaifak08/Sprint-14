@@ -580,6 +580,31 @@ test('voice notes: own file, bounded length, played once by the other', async ()
   }));
 });
 
+test('videos: own file, bounded length and poster', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  const video = (id, extra = {}) => ({
+    ...textMsg(id, 'owner'), type: 'video', text: 'Look',
+    video: {
+      path: `chats/${CHAT}/${id}`, url: 'https://x', width: 960, height: 540,
+      durationMs: 42000, poster: 'abc', ...extra,
+    },
+  });
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'm1'), video('m1')));
+  await assertFails(setDoc(doc(as('owner'), col, 'm2'), video('m2', { durationMs: 700000 })));
+  await assertFails(setDoc(doc(as('owner'), col, 'm3'), video('m3', { path: `chats/${CHAT}/m1` })));
+  await assertFails(setDoc(doc(as('owner'), col, 'm4'), video('m4', { poster: 'x'.repeat(40000) })));
+  await assertFails(setDoc(doc(as('owner'), col, 'm5'), video('m5', { width: 0 })));
+  await assertFails(setDoc(doc(as('owner'), col, 'm6'), { ...video('m6'), album: 'a1' }));
+  // Delete for everyone removes the video.
+  await assertFails(updateDoc(doc(as('owner'), col, 'm1'), {
+    deletedAt: serverTimestamp(), text: '',
+  }));
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'm1'), {
+    deletedAt: serverTimestamp(), text: '', video: deleteField(),
+  }));
+});
+
 test('typing stamps: my own, fresh, or removed', async () => {
   await seedChat();
   await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { 'typing.sam': serverTimestamp() }));

@@ -6,6 +6,7 @@ import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_video_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_voice_widgets.dart';
 
 /// Colours of the two sides of a conversation, per theme.
@@ -78,6 +79,9 @@ class MessageBubble extends StatelessWidget {
   /// Opens the photo full screen.
   final VoidCallback? onPhotoTap;
 
+  /// Plays the video full screen.
+  final VoidCallback? onVideoTap;
+
   /// The chat this message is in (voice playback).
   final String chatId;
 
@@ -98,6 +102,7 @@ class MessageBubble extends StatelessWidget {
     this.onProductTap,
     this.onPhotoTap,
     this.onVoicePlayed,
+    this.onVideoTap,
   });
 
   /// Hero tag shared by a photo bubble and its full-screen view.
@@ -124,10 +129,16 @@ class MessageBubble extends StatelessWidget {
     final deleted = message.isDeleted;
     final isProduct =
         message.type == ChatMessageType.product && message.product != null;
-    final isPhoto =
-        message.type == ChatMessageType.image &&
-        message.image != null &&
+    final isVideo =
+        message.type == ChatMessageType.video &&
+        message.video != null &&
         !deleted;
+    // Photos and videos share a layout: media edge to edge, caption below.
+    final isPhoto =
+        (message.type == ChatMessageType.image &&
+            message.image != null &&
+            !deleted) ||
+        isVideo;
     final isVoice =
         message.type == ChatMessageType.voice &&
         message.voice != null &&
@@ -174,7 +185,25 @@ class MessageBubble extends StatelessWidget {
                 onTap: onProductTap,
               ),
             ),
-          if (isPhoto)
+          if (isVideo)
+            Padding(
+              padding: EdgeInsets.only(bottom: hasText ? 6 : 0),
+              child: ChatVideoTile(
+                video: message.video!,
+                borderRadius: BorderRadius.circular(16),
+                onTap: onVideoTap,
+                overlay: hasText
+                    ? null
+                    : PhotoMetaPill(
+                        child: _Meta(
+                          message: message,
+                          mine: mine,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            )
+          else if (isPhoto)
             Padding(
               padding: EdgeInsets.only(bottom: hasText ? 6 : 0),
               child: ChatPhoto(
@@ -288,13 +317,13 @@ class MessageBubble extends StatelessWidget {
             left:
                 message.replyTo != null ||
                     message.product != null ||
-                    message.image != null
+                    (message.image != null || message.video != null)
                 ? 6
                 : 0,
             right:
                 message.replyTo != null ||
                     message.product != null ||
-                    message.image != null
+                    (message.image != null || message.video != null)
                 ? 6
                 : 0,
           ),
@@ -324,7 +353,7 @@ class MessageBubble extends StatelessWidget {
           right:
               message.replyTo != null ||
                   message.product != null ||
-                  message.image != null
+                  (message.image != null || message.video != null)
               ? 6
               : 0,
           bottom: 0,
@@ -400,6 +429,7 @@ class ReplyQuote extends StatelessWidget {
     final isProduct = reply.type == ChatMessageType.product;
     final isPhoto = reply.type == ChatMessageType.image;
     final isVoice = reply.type == ChatMessageType.voice;
+    final isVideo = reply.type == ChatMessageType.video;
 
     return GestureDetector(
       onTap: onTap,
@@ -440,10 +470,12 @@ class ReplyQuote extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (isProduct || isPhoto || isVoice) ...[
+                          if (isProduct || isPhoto || isVoice || isVideo) ...[
                             Icon(
                               isPhoto
                                   ? Icons.photo_outlined
+                                  : isVideo
+                                  ? Icons.videocam_outlined
                                   : isVoice
                                   ? Icons.mic_rounded
                                   : Icons.inventory_2_outlined,

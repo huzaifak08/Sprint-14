@@ -187,6 +187,7 @@ abstract final class ChatMessageType {
   static const product = 'product';
   static const image = 'image';
   static const voice = 'voice';
+  static const video = 'video';
 
   /// A centred note, e.g. "Sara set messages to disappear after 7 days".
   static const system = 'system';
@@ -235,6 +236,9 @@ class ChatMessage {
 
   /// When the other person first played this voice note.
   final DateTime? playedAt;
+
+  /// A video ([ChatMessageType.video]); [text] is its caption.
+  final ChatVideo? video;
   final ReplyRef? replyTo;
 
   /// Server time; null while the message is still waiting to upload.
@@ -264,6 +268,7 @@ class ChatMessage {
     this.album,
     this.voice,
     this.playedAt,
+    this.video,
     this.replyTo,
     this.createdAt,
     required this.sentAt,
@@ -309,6 +314,9 @@ class ChatMessage {
     if (type == ChatMessageType.voice) {
       return 'Voice message (${voiceClock(voice?.durationMs ?? 0)})';
     }
+    if (type == ChatMessageType.video) {
+      return text.trim().isEmpty ? 'Video' : text;
+    }
     return text;
   }
 
@@ -317,6 +325,7 @@ class ChatMessage {
     final product = map['product'];
     final image = map['image'];
     final voice = map['voice'];
+    final video = map['video'];
     final reply = map['replyTo'];
     return ChatMessage(
       id: doc.id,
@@ -334,6 +343,9 @@ class ChatMessage {
           ? ChatVoice.fromMap(Map<String, dynamic>.from(voice))
           : null,
       playedAt: _time(map['playedAt']),
+      video: video is Map
+          ? ChatVideo.fromMap(Map<String, dynamic>.from(video))
+          : null,
       replyTo: reply is Map
           ? ReplyRef.fromMap(Map<String, dynamic>.from(reply))
           : null,
@@ -361,6 +373,7 @@ class ChatMessage {
     ChatImage? image,
     String? album,
     ChatVoice? voice,
+    ChatVideo? video,
     ReplyRef? replyTo,
     String? event,
     int? days,
@@ -373,6 +386,7 @@ class ChatMessage {
     'image': ?image?.toMap(),
     'album': ?album,
     'voice': ?voice?.toMap(),
+    'video': ?video?.toMap(),
     'replyTo': ?replyTo?.toMap(),
     'event': ?event,
     'days': ?days,
@@ -466,6 +480,49 @@ class ChatImage {
   );
 }
 
+/// A video in a chat: an MP4 at chats/{chatId}/{messageId} (shrunk to
+/// about 960x540 before upload), its size and length, and [poster], a small
+/// base64 JPEG of its first frame shown until it plays. Videos stream when
+/// played, so they aren't kept on the phone.
+class ChatVideo {
+  final String path;
+  final String url;
+  final int width;
+  final int height;
+  final int durationMs;
+  final String poster;
+
+  const ChatVideo({
+    required this.path,
+    required this.url,
+    required this.width,
+    required this.height,
+    required this.durationMs,
+    this.poster = '',
+  });
+
+  /// Width / height (16:9 if unknown).
+  double get aspectRatio => width > 0 && height > 0 ? width / height : 16 / 9;
+
+  Map<String, dynamic> toMap() => {
+    'path': path,
+    'url': url,
+    'width': width,
+    'height': height,
+    'durationMs': durationMs,
+    'poster': poster,
+  };
+
+  factory ChatVideo.fromMap(Map<String, dynamic> map) => ChatVideo(
+    path: map['path'] ?? '',
+    url: map['url'] ?? '',
+    width: (map['width'] as num?)?.toInt() ?? 0,
+    height: (map['height'] as num?)?.toInt() ?? 0,
+    durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
+    poster: map['poster'] ?? '',
+  );
+}
+
 /// A voice note in a chat: an AAC recording at chats/{chatId}/{messageId},
 /// its length, and a small waveform (bar heights 0-100) drawn in the bubble.
 class ChatVoice {
@@ -529,7 +586,8 @@ class ReplyRef {
   final String type;
   final String text;
 
-  /// A quoted photo's tiny preview (base64 JPEG), or ''.
+  /// A quoted photo's tiny preview, or a quoted video's poster (base64
+  /// JPEG), or ''.
   final String thumb;
 
   /// A quoted photo's address, for a sharp preview while it still exists
@@ -550,7 +608,7 @@ class ReplyRef {
     senderId: m.senderId,
     type: m.type,
     text: m.snippet.length > 200 ? m.snippet.substring(0, 200) : m.snippet,
-    thumb: m.isDeleted ? '' : m.image?.thumb ?? '',
+    thumb: m.isDeleted ? '' : m.image?.thumb ?? m.video?.poster ?? '',
     url: m.isDeleted ? '' : m.image?.url ?? '',
   );
 

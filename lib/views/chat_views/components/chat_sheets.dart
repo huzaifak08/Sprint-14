@@ -192,9 +192,10 @@ Future<bool?> confirmDeleteForEveryone(BuildContext context) {
 
 // ------------------------------------------------------------ attach
 
-enum ChatAttachment { camera, photos, product }
+enum ChatAttachment { camera, photos, video, product }
 
-/// What to send: a photo from the camera or the gallery, or a product.
+/// What to send: a photo from the camera or the gallery, a video, or a
+/// product.
 Future<ChatAttachment?> showAttachSheet(BuildContext context) {
   return showAppSheet<ChatAttachment>(
     context: context,
@@ -258,6 +259,12 @@ Future<ChatAttachment?> showAttachSheet(BuildContext context) {
                 Icons.photo_library_rounded,
                 'Photos',
                 const [Color(0xFF5E5CE6), Color(0xFFBF5AF2)],
+              ),
+              option(
+                ChatAttachment.video,
+                Icons.videocam_rounded,
+                'Video',
+                const [Color(0xFF30D158), Color(0xFF00C7BE)],
               ),
               option(
                 ChatAttachment.product,

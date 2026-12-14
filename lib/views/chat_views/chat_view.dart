@@ -11,11 +11,13 @@ import 'package:digital_munshi/providers/business_provider/business_provider.dar
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_photo_service.dart';
 import 'package:digital_munshi/services/chat_service.dart';
+import 'package:digital_munshi/services/chat_video_service.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_composer.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_video_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_voice_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/message_widgets.dart';
 import 'package:digital_munshi/views/chat_views/photo_send_view.dart';
@@ -63,6 +65,12 @@ class _PendingRow extends _Row {
 class _PendingVoiceRow extends _Row {
   final PendingVoice voice;
   _PendingVoiceRow(this.voice);
+}
+
+/// My video still compressing or uploading (newest, at the bottom).
+class _PendingVideoRow extends _Row {
+  final PendingVideo video;
+  _PendingVideoRow(this.video);
 }
 
 /// Four or more photos sent together, as one grid; mine may still be
@@ -123,6 +131,9 @@ class _ChatViewState extends ConsumerState<ChatView>
 
   /// My voice messages of this chat still uploading.
   late final ValueListenable<List<PendingVoice>> _voices;
+
+  /// My videos of this chat still on their way.
+  late final ValueListenable<List<PendingVideo>> _videos;
 
   /// Photos and voice notes seen in this chat (message id → url), so each
   /// is dropped from the phone's cache once its message is gone.
@@ -204,6 +215,8 @@ class _ChatViewState extends ConsumerState<ChatView>
     _uploads.addListener(_onUploads);
     _voices = ChatVoiceSender.instance.pendingFor(widget.chatId);
     _voices.addListener(_onUploads);
+    _videos = ChatVideoSender.instance.pendingFor(widget.chatId);
+    _videos.addListener(_onUploads);
     _pager = _service.pager(widget.chatId, pageSize: _pageSize);
     _page = _pager.current;
     _pagerSub = _pager.stream.listen((page) {
@@ -269,6 +282,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     _pager.dispose();
     _uploads.removeListener(_onUploads);
     _voices.removeListener(_onUploads);
+    _videos.removeListener(_onUploads);
     ChatVoicePlayer.instance.stop(chatId: widget.chatId);
     ChatPresence.focusRequest.removeListener(_onFocusRequest);
     ChatPresence.leave(_entry);
@@ -415,10 +429,16 @@ class _ChatViewState extends ConsumerState<ChatView>
       );
       i++;
     }
-    for (final v in _voices.value) {
-      if (shown.contains(v.id)) continue;
-      dayOf(v.sentAt);
-      rows.add(_PendingVoiceRow(v));
+    // Still on their way, in the order they were sent.
+    final outgoing = <({DateTime at, _Row row})>[
+      for (final v in _voices.value)
+        if (!shown.contains(v.id)) (at: v.sentAt, row: _PendingVoiceRow(v)),
+      for (final v in _videos.value)
+        if (!shown.contains(v.id)) (at: v.sentAt, row: _PendingVideoRow(v)),
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    for (final o in outgoing) {
+      dayOf(o.at);
+      rows.add(o.row);
     }
     return rows;
   }
@@ -703,6 +723,8 @@ class _ChatViewState extends ConsumerState<ChatView>
         await _pickPhotos(chat, camera: true);
       case ChatAttachment.photos:
         await _pickPhotos(chat, camera: false);
+      case ChatAttachment.video:
+        await _pickVideo(chat);
       case ChatAttachment.product:
         await _pickProduct(chat);
     }
@@ -760,6 +782,56 @@ class _ChatViewState extends ConsumerState<ChatView>
       chat: chat,
       me: _me,
       recording: recording,
+      replyTo: replyTo,
+      onError: AppToast.error,
+    );
+    _dropUnreadDivider();
+    _scrollToBottom();
+  }
+
+  /// Picks a video (up to [ChatVideoLimits.maxDuration]), shows it for a
+  /// caption, then shrinks and uploads it in the background.
+  Future<void> _pickVideo(ChatThread chat) async {
+    XFile? file;
+    try {
+      file = await ImagePicker().pickVideo(
+        source: ImageSource.gallery,
+        maxDuration: ChatVideoLimits.maxDuration,
+      );
+    } catch (_) {
+      AppToast.error("Couldn't open your videos.");
+      return;
+    }
+    if (file == null || !mounted) return;
+    final pick = await inspectVideo(file.path);
+    if (!mounted) return;
+    if (pick == null) {
+      AppToast.error("That video couldn't be read.");
+      return;
+    }
+    // A little slack: lengths are rounded differently by each phone.
+    if (pick.duration >
+        ChatVideoLimits.maxDuration + const Duration(seconds: 1)) {
+      AppToast.error(
+        'Videos can be up to ${ChatVideoLimits.maxDuration.inMinutes} '
+        'minutes long.',
+      );
+      return;
+    }
+    final caption = await showVideoSendSheet(
+      context,
+      pick: pick,
+      toName: chatNameOf(ref, widget.otherId),
+    );
+    if (caption == null || !mounted) return;
+    final replyTo = _composer.replyTo;
+    if (replyTo != null) _composer.cancel();
+    ChatVideoSender.instance.send(
+      service: _service,
+      chat: chat,
+      me: _me,
+      pick: pick,
+      caption: caption,
       replyTo: replyTo,
       onError: AppToast.error,
     );
@@ -1031,6 +1103,8 @@ class _ChatViewState extends ConsumerState<ChatView>
                             _PendingRow(:final photo) => _buildPending(photo),
                             _PendingVoiceRow(:final voice) =>
                               _buildPendingVoice(voice),
+                            _PendingVideoRow(:final video) =>
+                              _buildPendingVideo(video),
                             _AlbumRow() => _buildAlbum(chat, row, nameOf),
                           };
                         },
@@ -1127,6 +1201,15 @@ class _ChatViewState extends ConsumerState<ChatView>
               onPhotoTap: m.image == null
                   ? null
                   : () => _openPhotos([m], 0, nameOf),
+              onVideoTap: m.video == null
+                  ? null
+                  : () => openChatVideo(
+                      context,
+                      video: m.video!,
+                      title: mine ? 'You' : nameOf(m.senderId),
+                      subtitle: '${chatDayLabel(m.time)}, ${chatClock(m.time)}',
+                      caption: m.text,
+                    ),
               onVoicePlayed: mine || m.playedAt != null
                   ? null
                   : () => _service.markPlayed(chat.id, m.id),
@@ -1331,6 +1414,22 @@ extension on _ChatViewState {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildPendingVideo(PendingVideo video) {
+    final colors = ChatColors.of(Theme.of(context));
+    return PendingVideoBubble(
+      video: video,
+      bubbleColor: colors.mine,
+      bubbleGradient: colors.mineGradient,
+      textColor: colors.onMine,
+      onRetry: () => ChatVideoSender.instance.retry(
+        _service,
+        video,
+        onError: AppToast.error,
+      ),
+      onDiscard: () => ChatVideoSender.instance.discard(video),
     );
   }
 

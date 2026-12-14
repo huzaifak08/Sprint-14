@@ -162,6 +162,19 @@ test('old chat photos are swept, recent ones kept, across pages', async () => {
   assert.deepStrictEqual(deleted, ['chats/a_b/old', 'chats/c_d/stale']);
 });
 
+test('videos: preview text and file clean-up', () => {
+  const video = (extra = {}) => msg({
+    type: 'video', text: '',
+    video: { path: 'chats/a_b/m1', url: 'u', width: 960, height: 540, durationMs: 4200, poster: '' },
+    ...extra,
+  });
+  assert.strictEqual(previewOf(video()), 'Video');
+  assert.strictEqual(previewOf(video({ text: 'Unboxing' })), 'Unboxing');
+  assert.strictEqual(fileToDelete('a_b', video(), null), 'chats/a_b/m1');
+  assert.strictEqual(fileToDelete('a_b', video(), msg({ type: 'video', text: '', deletedAt: new Date() })), 'chats/a_b/m1');
+  assert.strictEqual(fileToDelete('a_b', video(), video({ hiddenFor: ['a'] })), null);
+});
+
 test('voice notes: preview text and file clean-up', () => {
   const voice = (extra = {}) => msg({
     type: 'voice', text: '',

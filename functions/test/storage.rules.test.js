@@ -105,6 +105,15 @@ test('only images under 5 MB', async () => {
   await assertFails(uploadLogo('owner', BID, 'image/jpeg', new Uint8Array(5 * 1024 * 1024)));
 });
 
+test('chat videos may be up to 50 MB; photos and voice notes 5 MB', async () => {
+  const put = (id, size, contentType) => uploadBytes(
+    ref(storageAs('sam'), `chats/owner_sam/${id}`), new Uint8Array(size), { contentType });
+  await assertSucceeds(put('big-video', 6 * 1024 * 1024, 'video/mp4'));
+  await assertFails(put('huge-video', 50 * 1024 * 1024, 'video/mp4'));
+  await assertFails(put('big-photo', 6 * 1024 * 1024, 'image/jpeg'));
+  await assertFails(put('big-voice', 6 * 1024 * 1024, 'audio/mp4'));
+});
+
 test('any verified user can read logos; unverified and signed-out users cannot', async () => {
   await assertSucceeds(getBytes(ref(storageAs('stranger'), `businesses/${BID}/logo.jpg`)));
   await assertFails(getBytes(ref(storageAsUnverified('stranger'), `businesses/${BID}/logo.jpg`)));
@@ -122,6 +131,8 @@ test('chat photos: the two people upload once and read; nobody deletes', async (
   await assertFails(photo('sam', 'p4', 'image/png')); // always re-encoded to JPEG
   await assertSucceeds(photo('sam', 'v1', 'audio/mp4')); // a voice note
   await assertFails(photo('sam', 'v2', 'audio/wav'));
+  await assertSucceeds(photo('sam', 'm1', 'video/mp4')); // a video
+  await assertFails(photo('sam', 'm2', 'video/quicktime')); // always re-encoded to MP4
   await assertFails(photo('sam', 'p5', 'image/jpeg', 'nochat'));
   await assertFails(photo('sam', 'old')); // can't replace a photo
   await assertSucceeds(getBytes(ref(storageAs('owner'), 'chats/owner_sam/old')));

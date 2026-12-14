@@ -193,6 +193,32 @@ class ChatService {
     );
   }
 
+  void sendVideo({
+    required String chatId,
+    required String id,
+    required String me,
+    required ChatVideo video,
+    required int retentionDays,
+    String text = '',
+    ReplyRef? replyTo,
+    void Function(Object error)? onError,
+  }) {
+    _send(
+      chatId,
+      ChatMessage.newDoc(
+        id: id,
+        senderId: me,
+        type: ChatMessageType.video,
+        video: video,
+        text: text,
+        replyTo: replyTo,
+        retentionDays: retentionDays,
+        now: DateTime.now(),
+      ),
+      onError: onError,
+    );
+  }
+
   /// I played the other person's voice note: their mic turns blue.
   void markPlayed(String chatId, String messageId) {
     _messages(chatId)
@@ -219,6 +245,7 @@ class ChatService {
       'product': FieldValue.delete(),
       'image': FieldValue.delete(),
       'voice': FieldValue.delete(),
+      'video': FieldValue.delete(),
       'replyTo': FieldValue.delete(),
       'editedAt': FieldValue.delete(),
     }),

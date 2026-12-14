@@ -69,8 +69,40 @@ class ReplyThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = ChatThumb(thumb: reply.thumb);
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    // A quoted video carries its poster: sharp already, no download.
+    if (reply.type == ChatMessageType.video) {
+      final poster = _thumbBytes(reply.thumb);
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (poster != null)
+                Image.memory(
+                  poster,
+                  fit: BoxFit.cover,
+                  cacheWidth: (size * dpr * 3).round(),
+                  gaplessPlayback: true,
+                )
+              else
+                const ColoredBox(color: Color(0xFF1C1C1E)),
+              const Center(
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final fallback = ChatThumb(thumb: reply.thumb);
     return ClipRRect(
       borderRadius: BorderRadius.circular(9),
       child: SizedBox(

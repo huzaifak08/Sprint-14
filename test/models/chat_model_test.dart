@@ -292,4 +292,51 @@ void main() {
     expect(bars.last, 10);
     expect(ChatVoice.waveformOf(const [0.5], bars: 4), [50, 50, 50, 50]);
   });
+
+  test('videos: snippet, shape, reply poster and round trip', () {
+    const video = ChatVideo(
+      path: 'chats/a_b/m1',
+      url: 'https://x/v',
+      width: 540,
+      height: 960,
+      durationMs: 42000,
+      poster: 'cG9zdGVy',
+    );
+    final m = ChatMessage(
+      id: 'm1',
+      senderId: 'a',
+      type: ChatMessageType.video,
+      video: video,
+      sentAt: DateTime(2026, 12, 14),
+    );
+    expect(m.snippet, 'Video');
+    expect(video.aspectRatio, closeTo(0.5625, 1e-9));
+    expect(
+      const ChatVideo(
+        path: '',
+        url: '',
+        width: 0,
+        height: 0,
+        durationMs: 1,
+      ).aspectRatio,
+      closeTo(16 / 9, 1e-9),
+    );
+    final reply = ReplyRef.of(m);
+    expect(reply.type, ChatMessageType.video);
+    expect(reply.thumb, 'cG9zdGVy');
+    final back = ChatVideo.fromMap(video.toMap());
+    expect(back.durationMs, 42000);
+    expect(back.poster, 'cG9zdGVy');
+    final doc = ChatMessage.newDoc(
+      id: 'm1',
+      senderId: 'a',
+      type: ChatMessageType.video,
+      video: video,
+      text: 'Look',
+      retentionDays: 7,
+      now: DateTime(2026, 12, 14),
+    );
+    expect((doc['video'] as Map)['width'], 540);
+    expect(doc.containsKey('image'), isFalse);
+  });
 }
