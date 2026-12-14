@@ -9,6 +9,7 @@ import 'package:digital_munshi/providers/business_access_provider/business_acces
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
+import 'package:digital_munshi/services/chat_video_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/message_widgets.dart';
 
@@ -194,8 +195,74 @@ Future<bool?> confirmDeleteForEveryone(BuildContext context) {
 
 enum ChatAttachment { camera, photos, video, product }
 
-/// What to send: a photo from the camera or the gallery, a video, or a
-/// product.
+/// From the camera: a photo or a video.
+enum CameraCapture { photo, video }
+
+Future<CameraCapture?> showCameraSheet(BuildContext context) {
+  return showAppSheet<CameraCapture>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) {
+      Widget tile(
+        CameraCapture value,
+        IconData icon,
+        String title,
+        String subtitle,
+        List<Color> colors,
+      ) {
+        return ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors,
+              ),
+            ),
+            child: Icon(icon, color: Colors.white, size: 22),
+          ),
+          title: Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(subtitle),
+          onTap: () => Navigator.pop(ctx, value),
+        );
+      }
+
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _SheetTitle('Camera'),
+            tile(
+              CameraCapture.photo,
+              Icons.photo_camera_rounded,
+              'Take a photo',
+              'Snap and send a picture',
+              const [Color(0xFFFF375F), Color(0xFFFF9F0A)],
+            ),
+            tile(
+              CameraCapture.video,
+              Icons.videocam_rounded,
+              'Record a video',
+              'Up to ${ChatVideoLimits.maxDuration.inMinutes} minutes',
+              const [Color(0xFF30D158), Color(0xFF00C7BE)],
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// What to send: a photo or video from the camera, a photo or video from
+/// the gallery, or a product.
 Future<ChatAttachment?> showAttachSheet(BuildContext context) {
   return showAppSheet<ChatAttachment>(
     context: context,

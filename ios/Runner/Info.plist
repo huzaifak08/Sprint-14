@@ -5,9 +5,9 @@
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Choose photos for your profile picture, to scan backup codes, or to send in chats.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Take photos for your profile picture, to scan backup codes, or to send in chats.</string>
+		<string>Take photos for your profile picture, to scan backup codes, or to send photos and videos in chats.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Record voice messages to send in chats.</string>
+		<string>Record voice messages and videos to send in chats.</string>
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
 		<key>CFBundleDisplayName</key>

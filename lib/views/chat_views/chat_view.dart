@@ -720,11 +720,18 @@ class _ChatViewState extends ConsumerState<ChatView>
     if (!mounted || choice == null) return;
     switch (choice) {
       case ChatAttachment.camera:
-        await _pickPhotos(chat, camera: true);
+        final capture = await showCameraSheet(context);
+        if (!mounted || capture == null) return;
+        switch (capture) {
+          case CameraCapture.photo:
+            await _pickPhotos(chat, camera: true);
+          case CameraCapture.video:
+            await _pickVideo(chat, camera: true);
+        }
       case ChatAttachment.photos:
         await _pickPhotos(chat, camera: false);
       case ChatAttachment.video:
-        await _pickVideo(chat);
+        await _pickVideo(chat, camera: false);
       case ChatAttachment.product:
         await _pickProduct(chat);
     }
@@ -789,29 +796,37 @@ class _ChatViewState extends ConsumerState<ChatView>
     _scrollToBottom();
   }
 
-  /// Picks a video (up to [ChatVideoLimits.maxDuration]), shows it for a
-  /// caption, then shrinks and uploads it in the background.
-  Future<void> _pickVideo(ChatThread chat) async {
+  /// Records a video with the camera, or picks one from the gallery (up to
+  /// [ChatVideoLimits.maxDuration]), shows it for a caption, then shrinks
+  /// and uploads it in the background.
+  Future<void> _pickVideo(ChatThread chat, {required bool camera}) async {
     XFile? file;
     try {
       file = await ImagePicker().pickVideo(
-        source: ImageSource.gallery,
+        source: camera ? ImageSource.camera : ImageSource.gallery,
+        preferredCameraDevice: CameraDevice.rear,
+        // The camera stops recording here by itself.
         maxDuration: ChatVideoLimits.maxDuration,
       );
     } catch (_) {
-      AppToast.error("Couldn't open your videos.");
+      AppToast.error("Couldn't open ${camera ? 'the camera' : 'your videos'}.");
       return;
     }
     if (file == null || !mounted) return;
     final pick = await inspectVideo(file.path);
-    if (!mounted) return;
+    if (!mounted) {
+      deletePickedVideo(file.path);
+      return;
+    }
     if (pick == null) {
+      deletePickedVideo(file.path);
       AppToast.error("That video couldn't be read.");
       return;
     }
     // A little slack: lengths are rounded differently by each phone.
     if (pick.duration >
         ChatVideoLimits.maxDuration + const Duration(seconds: 1)) {
+      deletePickedVideo(file.path);
       AppToast.error(
         'Videos can be up to ${ChatVideoLimits.maxDuration.inMinutes} '
         'minutes long.',
@@ -823,7 +838,10 @@ class _ChatViewState extends ConsumerState<ChatView>
       pick: pick,
       toName: chatNameOf(ref, widget.otherId),
     );
-    if (caption == null || !mounted) return;
+    if (caption == null || !mounted) {
+      deletePickedVideo(file.path);
+      return;
+    }
     final replyTo = _composer.replyTo;
     if (replyTo != null) _composer.cancel();
     ChatVideoSender.instance.send(
