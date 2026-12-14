@@ -61,6 +61,26 @@ service firebase.storage {
         && (!firestore.exists(businessPath(bid)) || canEditBusiness(bid));
     }
 
+    // Chat files: chats/{chatId}/{messageId}, one photo (JPEG) or voice
+    // note (AAC in MP4) per message.
+    // Only the two people in the chat read them; each is uploaded once and
+    // never changed. Only the server deletes them (with their message, on
+    // "clear chat", and when the chat is removed).
+    // A chat's id is its two members' ids, sorted and joined by '_'
+    // (firestore.rules enforces this), so membership needs no Firestore
+    // read: no cross-service lookup, and no extra cost per photo.
+    function inChat(chatId) {
+      return request.auth.uid in chatId.split('_');
+    }
+
+    match /chats/{chatId}/{messageId} {
+      allow read: if verified() && inChat(chatId);
+      allow create: if verified() && inChat(chatId)
+        && resource == null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'audio/mp4'];
+    }
+
     // Everything else is denied by default.
   }
 }

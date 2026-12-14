@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_voice_widgets.dart';
 
 /// Colours of the two sides of a conversation, per theme.
 class ChatColors {
@@ -73,8 +75,18 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onQuoteTap;
   final VoidCallback? onProductTap;
 
+  /// Opens the photo full screen.
+  final VoidCallback? onPhotoTap;
+
+  /// The chat this message is in (voice playback).
+  final String chatId;
+
+  /// The other's voice note started playing for the first time.
+  final VoidCallback? onVoicePlayed;
+
   const MessageBubble({
     super.key,
+    required this.chatId,
     required this.message,
     required this.mine,
     required this.firstInGroup,
@@ -84,7 +96,12 @@ class MessageBubble extends StatelessWidget {
     this.highlighted = false,
     this.onQuoteTap,
     this.onProductTap,
+    this.onPhotoTap,
+    this.onVoicePlayed,
   });
+
+  /// Hero tag shared by a photo bubble and its full-screen view.
+  static String photoHeroTag(String messageId) => 'chat-photo-$messageId';
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +124,15 @@ class MessageBubble extends StatelessWidget {
     final deleted = message.isDeleted;
     final isProduct =
         message.type == ChatMessageType.product && message.product != null;
+    final isPhoto =
+        message.type == ChatMessageType.image &&
+        message.image != null &&
+        !deleted;
+    final isVoice =
+        message.type == ChatMessageType.voice &&
+        message.voice != null &&
+        !deleted;
+    final hasText = message.text.isNotEmpty;
 
     Widget content;
     if (deleted) {
@@ -148,9 +174,43 @@ class MessageBubble extends StatelessWidget {
                 onTap: onProductTap,
               ),
             ),
-          if (message.text.isNotEmpty)
+          if (isPhoto)
+            Padding(
+              padding: EdgeInsets.only(bottom: hasText ? 6 : 0),
+              child: ChatPhoto(
+                image: message.image!,
+                heroTag: photoHeroTag(message.id),
+                borderRadius: BorderRadius.circular(16),
+                onTap: onPhotoTap,
+                // No caption: the time sits on the photo.
+                overlay: hasText
+                    ? null
+                    : PhotoMetaPill(
+                        child: _Meta(
+                          message: message,
+                          mine: mine,
+                          color: Colors.white,
+                        ),
+                      ),
+              ),
+            ),
+          if (isVoice)
+            VoiceMessageBody(
+              chatId: chatId,
+              message: message,
+              mine: mine,
+              foreground: fg,
+              accent: mine
+                  ? fg
+                  : (isGlass(theme)
+                        ? const Color(0xFF0A84FF)
+                        : theme.colorScheme.primary),
+              meta: _Meta(message: message, mine: mine, color: fg),
+              onFirstPlay: onVoicePlayed,
+            )
+          else if (hasText)
             _textWithMeta(context, fg, colors, text: message.text)
-          else
+          else if (!isPhoto)
             Align(
               alignment: Alignment.centerRight,
               child: _Meta(message: message, mine: mine, color: fg),
@@ -163,12 +223,16 @@ class MessageBubble extends StatelessWidget {
       duration: const Duration(milliseconds: 350),
       curve: Curves.easeOut,
       constraints: BoxConstraints(maxWidth: maxWidth),
-      padding: EdgeInsets.fromLTRB(
-        isProduct || message.replyTo != null ? 6 : 12,
-        isProduct || message.replyTo != null ? 6 : 8,
-        isProduct || message.replyTo != null ? 6 : 12,
-        7,
-      ),
+      padding: isPhoto
+          ? EdgeInsets.fromLTRB(4, 4, 4, hasText ? 7 : 4)
+          : isVoice
+          ? const EdgeInsets.fromLTRB(6, 6, 10, 6)
+          : EdgeInsets.fromLTRB(
+              isProduct || message.replyTo != null ? 6 : 12,
+              isProduct || message.replyTo != null ? 6 : 8,
+              isProduct || message.replyTo != null ? 6 : 12,
+              7,
+            ),
       decoration: BoxDecoration(
         color: highlighted
             ? Color.alphaBlend(
@@ -221,8 +285,18 @@ class MessageBubble extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.only(
-            left: message.replyTo != null || message.product != null ? 6 : 0,
-            right: message.replyTo != null || message.product != null ? 6 : 0,
+            left:
+                message.replyTo != null ||
+                    message.product != null ||
+                    message.image != null
+                ? 6
+                : 0,
+            right:
+                message.replyTo != null ||
+                    message.product != null ||
+                    message.image != null
+                ? 6
+                : 0,
           ),
           child: Text.rich(
             TextSpan(
@@ -247,7 +321,12 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
         Positioned(
-          right: message.replyTo != null || message.product != null ? 6 : 0,
+          right:
+              message.replyTo != null ||
+                  message.product != null ||
+                  message.image != null
+              ? 6
+              : 0,
           bottom: 0,
           child: _Meta(message: message, mine: mine, color: fg),
         ),
@@ -319,6 +398,8 @@ class ReplyQuote extends StatelessWidget {
               ? const Color(0xFF64D2FF)
               : theme.colorScheme.primary);
     final isProduct = reply.type == ChatMessageType.product;
+    final isPhoto = reply.type == ChatMessageType.image;
+    final isVoice = reply.type == ChatMessageType.voice;
 
     return GestureDetector(
       onTap: onTap,
@@ -359,9 +440,13 @@ class ReplyQuote extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (isProduct) ...[
+                          if (isProduct || isPhoto || isVoice) ...[
                             Icon(
-                              Icons.inventory_2_outlined,
+                              isPhoto
+                                  ? Icons.photo_outlined
+                                  : isVoice
+                                  ? Icons.mic_rounded
+                                  : Icons.inventory_2_outlined,
                               size: 13,
                               color: fg.withValues(alpha: 0.7),
                             ),
@@ -385,6 +470,11 @@ class ReplyQuote extends StatelessWidget {
                   ),
                 ),
               ),
+              if (reply.thumb.isNotEmpty || reply.url.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 5, 5, 5),
+                  child: ReplyThumb(reply: reply),
+                ),
             ],
           ),
         ),

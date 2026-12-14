@@ -5,7 +5,9 @@ const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/fire
 const { reconcileSale } = require('./src/reconcileSale');
 const { teamEvents, notificationText } = require('./src/teamEvents');
 const { sendNotification, setInviteStatus, push } = require('./src/notify');
-const { onMessageWritten, cleanUpChatsAfterLeaving, clearChat } = require('./src/chat');
+const {
+  onMessageWritten, cleanUpChatsAfterLeaving, clearChat, deleteOldChatFiles,
+} = require('./src/chat');
 const { appUserId } = require('./src/actor');
 const { logActivity } = require('./src/logActivity');
 const { syncUserEmail, deleteUserData } = require('./src/accounts');
@@ -13,6 +15,7 @@ const { getStorage } = require('firebase-admin/storage');
 const functionsV1 = require('firebase-functions/v1');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 
 /** before / after data of a write event (null when absent). */
 const sides = (event) => ({
@@ -100,6 +103,8 @@ exports.onChatMessageWritten = onDocumentWritten(
       before,
       after,
       push: (userId, message) => push(db, userId, message),
+      deleteFile: (path) => getStorage().bucket().file(path).delete({ ignoreNotFound: true })
+        .catch((e) => logger.warn('Chat photo not deleted', { path, error: String(e) })),
     });
   },
 );
@@ -121,6 +126,18 @@ exports.clearChat = onCall(async (request) => {
   if (!ok) throw new HttpsError('permission-denied', 'This is not your chat.');
   return { ok: true };
 });
+
+/**
+ * Daily: removes chat photos whose message was never written (or somehow
+ * outlived it). Messages delete their own photos; this is the safety net.
+ */
+exports.cleanUpChatPhotos = onSchedule(
+  { schedule: 'every day 03:30', timeZone: 'UTC' },
+  async () => {
+    const deleted = await deleteOldChatFiles();
+    if (deleted) logger.info('Old chat photos deleted', { deleted });
+  },
+);
 
 /** User ids of a business's joined, unsuspended managers. */
 async function activeManagers(db, businessId) {

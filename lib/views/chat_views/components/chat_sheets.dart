@@ -90,6 +90,9 @@ enum MessageAction { reply, copy, edit, deleteForMe, deleteForEveryone }
 Future<MessageAction?> showMessageActions(
   BuildContext context, {
   required ChatMessage message,
+
+  /// Shown at the top instead of the message's own text.
+  String? preview,
   required bool canReply,
   required bool canCopy,
   required bool canEdit,
@@ -102,15 +105,16 @@ Future<MessageAction?> showMessageActions(
     builder: (ctx) {
       void pick(MessageAction a) => Navigator.pop(ctx, a);
       final red = Theme.of(ctx).colorScheme.error;
+      final shown = preview ?? message.snippet;
       return SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (message.snippet.isNotEmpty)
+            if (shown.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
-                  message.snippet,
+                  shown,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
@@ -183,6 +187,91 @@ Future<bool?> confirmDeleteForEveryone(BuildContext context) {
         ),
       ],
     ),
+  );
+}
+
+// ------------------------------------------------------------ attach
+
+enum ChatAttachment { camera, photos, product }
+
+/// What to send: a photo from the camera or the gallery, or a product.
+Future<ChatAttachment?> showAttachSheet(BuildContext context) {
+  return showAppSheet<ChatAttachment>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) {
+      final theme = Theme.of(ctx);
+      final glass = isGlass(theme);
+      Widget option(
+        ChatAttachment value,
+        IconData icon,
+        String label,
+        List<Color> colors,
+      ) {
+        return Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => Navigator.pop(ctx, value),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Column(
+                children: [
+                  Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: colors,
+                      ),
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 28),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    label,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      final primary = theme.colorScheme.primary;
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Row(
+            children: [
+              option(
+                ChatAttachment.camera,
+                Icons.photo_camera_rounded,
+                'Camera',
+                const [Color(0xFFFF375F), Color(0xFFFF9F0A)],
+              ),
+              option(
+                ChatAttachment.photos,
+                Icons.photo_library_rounded,
+                'Photos',
+                const [Color(0xFF5E5CE6), Color(0xFFBF5AF2)],
+              ),
+              option(
+                ChatAttachment.product,
+                Icons.inventory_2_rounded,
+                'Product',
+                glass
+                    ? const [Color(0xFF0A84FF), Color(0xFF64D2FF)]
+                    : [primary, primary.withValues(alpha: 0.65)],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 

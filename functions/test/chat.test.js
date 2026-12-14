@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { previewOf, messageEffects, otherMember } = require('../src/chat');
+const {
+  previewOf, messageEffects, otherMember, fileToDelete, deleteOldChatFiles,
+} = require('../src/chat');
 
 const chat = (extra = {}) => ({ members: ['a', 'b'], lastMessage: null, ...extra });
 const msg = (extra = {}) => ({ senderId: 'a', type: 'text', text: 'hello', ...extra });
@@ -123,4 +125,51 @@ test('edits and deletes move the preview only for the latest message', () => {
   assert.strictEqual(messageEffects(latest, 'm1', msg(), msg({ hiddenFor: ['b'] })).preview, null);
   // Expired by TTL.
   assert.strictEqual(messageEffects(latest, 'm1', msg(), null).preview, null);
+});
+
+test('photos: preview text and when the file is deleted', () => {
+  const img = (extra = {}) => msg({
+    type: 'image', text: '',
+    image: { path: 'chats/a_b/m1', url: 'u', width: 4, height: 3, thumb: '' }, ...extra,
+  });
+  assert.strictEqual(previewOf(img()), 'Photo');
+  assert.strictEqual(previewOf(img({ text: ' look\nhere ' })), 'look here');
+  // Disappeared or cleared, and deleted for everyone: the file goes.
+  assert.strictEqual(fileToDelete('a_b', img(), null), 'chats/a_b/m1');
+  assert.strictEqual(fileToDelete('a_b', img(), msg({ type: 'image', text: '', deletedAt: new Date() })), 'chats/a_b/m1');
+  // Hidden for one person, or unchanged: it stays.
+  assert.strictEqual(fileToDelete('a_b', img(), img({ hiddenFor: ['b'] })), null);
+  // New message, other message types, or a path outside this chat.
+  assert.strictEqual(fileToDelete('a_b', null, img()), null);
+  assert.strictEqual(fileToDelete('a_b', msg(), null), null);
+  assert.strictEqual(fileToDelete('x_y', img(), null), null);
+});
+
+test('old chat photos are swept, recent ones kept, across pages', async () => {
+  const now = Date.parse('2026-12-14T00:00:00Z');
+  const deleted = [];
+  const file = (name, daysOld) => ({
+    name,
+    metadata: { timeCreated: new Date(now - daysOld * 86400e3).toISOString() },
+    delete: async () => { deleted.push(name); },
+  });
+  const pages = [
+    [[file('chats/a_b/old', 40), file('chats/a_b/new', 2)], { pageToken: 't' }],
+    [[file('chats/c_d/edge', 31), file('chats/c_d/stale', 33)], null],
+  ];
+  const bucket = { getFiles: async () => pages.shift() };
+  assert.strictEqual(await deleteOldChatFiles(bucket, now), 2);
+  assert.deepStrictEqual(deleted, ['chats/a_b/old', 'chats/c_d/stale']);
+});
+
+test('voice notes: preview text and file clean-up', () => {
+  const voice = (extra = {}) => msg({
+    type: 'voice', text: '',
+    voice: { path: 'chats/a_b/v1', url: 'u', durationMs: 72400, waveform: [1, 2] }, ...extra,
+  });
+  assert.strictEqual(previewOf(voice()), 'Voice message (1:12)');
+  assert.strictEqual(fileToDelete('a_b', voice(), null), 'chats/a_b/v1');
+  assert.strictEqual(fileToDelete('a_b', voice(), msg({ type: 'voice', text: '', deletedAt: new Date() })), 'chats/a_b/v1');
+  // Marked as played: the file stays.
+  assert.strictEqual(fileToDelete('a_b', voice(), voice({ playedAt: new Date() })), null);
 });

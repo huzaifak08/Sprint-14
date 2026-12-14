@@ -1,17 +1,24 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/services/chat_photo_service.dart';
 import 'package:digital_munshi/services/chat_service.dart';
+import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_composer.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_voice_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/message_widgets.dart';
+import 'package:digital_munshi/views/chat_views/photo_send_view.dart';
 
 /// A conversation with one person.
 class ChatView extends ConsumerStatefulWidget {
@@ -46,6 +53,44 @@ class _UnreadRow extends _Row {
   _UnreadRow(this.count);
 }
 
+/// My photo still uploading (newest, at the bottom).
+class _PendingRow extends _Row {
+  final PendingPhoto photo;
+  _PendingRow(this.photo);
+}
+
+/// My voice message still uploading (newest, at the bottom).
+class _PendingVoiceRow extends _Row {
+  final PendingVoice voice;
+  _PendingVoiceRow(this.voice);
+}
+
+/// Four or more photos sent together, as one grid; mine may still be
+/// uploading.
+class _AlbumRow extends _Row {
+  final List<_Entry> photos;
+  final bool seen;
+  _AlbumRow(this.photos, {required this.seen});
+
+  /// The row is found (and flashed) by its first photo's id.
+  String get id => photos.first.id;
+  List<ChatMessage> get sent => [
+    for (final p in photos)
+      if (p.message != null) p.message!,
+  ];
+}
+
+/// A message, or my photo still uploading, in the order they're shown.
+class _Entry {
+  final ChatMessage? message;
+  final PendingPhoto? pending;
+  _Entry.message(ChatMessage this.message) : pending = null;
+  _Entry.pending(PendingPhoto this.pending) : message = null;
+
+  String get id => message?.id ?? pending!.id;
+  DateTime get time => message?.time ?? pending!.sentAt;
+}
+
 class _MessageRow extends _Row {
   final ChatMessage message;
   final bool first;
@@ -73,6 +118,17 @@ class _ChatViewState extends ConsumerState<ChatView>
   /// "on top" flag current.
   late final ChatScreenEntry _entry;
 
+  /// My photos of this chat still uploading.
+  late final ValueListenable<List<PendingPhoto>> _uploads;
+
+  /// My voice messages of this chat still uploading.
+  late final ValueListenable<List<PendingVoice>> _voices;
+
+  /// Photos and voice notes seen in this chat (message id → url), so each
+  /// is dropped from the phone's cache once its message is gone.
+  final Map<String, String> _photoUrls = {};
+  final Map<String, String> _voiceUrls = {};
+
   /// Redraws when the next loaded message disappears.
   Timer? _expiryTimer;
   DateTime? _nextExpiry;
@@ -80,6 +136,9 @@ class _ChatViewState extends ConsumerState<ChatView>
   final _scroll = ScrollController();
   final _composer = ChatComposerController();
   final Map<String, GlobalKey> _keys = {};
+
+  /// A photo shown inside an album → the album row's id (to jump to it).
+  final Map<String, String> _albumOf = {};
 
   String? _highlightId;
 
@@ -141,11 +200,19 @@ class _ChatViewState extends ConsumerState<ChatView>
     _service = ref.read(chatServiceProvider);
     _uid = ref.read(myUidProvider);
     _composer.text.addListener(_onTextChanged);
+    _uploads = ChatPhotoSender.instance.pendingFor(widget.chatId);
+    _uploads.addListener(_onUploads);
+    _voices = ChatVoiceSender.instance.pendingFor(widget.chatId);
+    _voices.addListener(_onUploads);
     _pager = _service.pager(widget.chatId, pageSize: _pageSize);
     _page = _pager.current;
     _pagerSub = _pager.stream.listen((page) {
       if (mounted) setState(() => _page = page);
     });
+  }
+
+  void _onUploads() {
+    if (mounted) setState(() {});
   }
 
   void _onTextChanged() {
@@ -200,6 +267,9 @@ class _ChatViewState extends ConsumerState<ChatView>
     _expiryTimer?.cancel();
     _pagerSub?.cancel();
     _pager.dispose();
+    _uploads.removeListener(_onUploads);
+    _voices.removeListener(_onUploads);
+    ChatVoicePlayer.instance.stop(chatId: widget.chatId);
     ChatPresence.focusRequest.removeListener(_onFocusRequest);
     ChatPresence.leave(_entry);
     WidgetsBinding.instance.removeObserver(this);
@@ -256,24 +326,84 @@ class _ChatViewState extends ConsumerState<ChatView>
       }
     }
 
+    // Messages, then my photos on their way (until their messages show).
+    final shown = {for (final m in all) m.id};
+    final entries = [
+      for (final m in messages) _Entry.message(m),
+      for (final p in _uploads.value)
+        if (!shown.contains(p.id)) _Entry.pending(p),
+    ];
+
+    // Photos sent together, with no caption or quote, group into albums.
+    String? albumOf(_Entry e) {
+      final m = e.message;
+      if (m != null) {
+        final plain =
+            m.type == ChatMessageType.image &&
+            m.image != null &&
+            !m.isDeleted &&
+            m.text.trim().isEmpty &&
+            m.replyTo == null;
+        return plain && m.album != null ? '${m.senderId}|${m.album}' : null;
+      }
+      final p = e.pending!;
+      final plain = p.caption.isEmpty && p.replyTo == null;
+      return plain && p.album != null ? '$me|${p.album}' : null;
+    }
+
+    _albumOf.clear();
     final rows = <_Row>[];
     DateTime? day;
-    for (var i = 0; i < messages.length; i++) {
-      final m = messages[i];
-      final d = DateUtils.dateOnly(m.time);
+    void dayOf(DateTime t) {
+      final d = DateUtils.dateOnly(t);
       if (day == null || d != day) {
         rows.add(_DayRow(d));
         day = d;
       }
-      bool sameRun(ChatMessage? o) =>
-          o != null &&
-          !o.isSystem &&
-          !m.isSystem &&
-          o.senderId == m.senderId &&
-          DateUtils.isSameDay(o.time, m.time) &&
-          (o.time.difference(m.time).inMinutes).abs() < 5;
-      final prev = i > 0 ? messages[i - 1] : null;
-      final next = i < messages.length - 1 ? messages[i + 1] : null;
+    }
+
+    var i = 0;
+    while (i < entries.length) {
+      final e = entries[i];
+      final album = albumOf(e);
+      var end = i + 1;
+      if (album != null) {
+        while (end < entries.length && albumOf(entries[end]) == album) {
+          end++;
+        }
+      }
+      dayOf(e.time);
+      if (album != null && end - i >= chatAlbumMin) {
+        final photos = entries.sublist(i, end);
+        if (photos.any((p) => p.id == _unreadAnchorId)) {
+          rows.add(_UnreadRow(_unreadCount));
+        }
+        final row = _AlbumRow(photos, seen: photos.any((p) => p.id == seenId));
+        for (final p in photos.skip(1)) {
+          _albumOf[p.id] = row.id;
+        }
+        rows.add(row);
+        i = end;
+        continue;
+      }
+      final m = e.message;
+      if (m == null) {
+        rows.add(_PendingRow(e.pending!));
+        i++;
+        continue;
+      }
+      bool sameRun(_Entry? other) {
+        final o = other?.message;
+        return o != null &&
+            !o.isSystem &&
+            !m.isSystem &&
+            o.senderId == m.senderId &&
+            DateUtils.isSameDay(o.time, m.time) &&
+            (o.time.difference(m.time).inMinutes).abs() < 5;
+      }
+
+      final prev = i > 0 ? entries[i - 1] : null;
+      final next = i < entries.length - 1 ? entries[i + 1] : null;
       if (m.id == _unreadAnchorId) rows.add(_UnreadRow(_unreadCount));
       rows.add(
         _MessageRow(
@@ -283,8 +413,42 @@ class _ChatViewState extends ConsumerState<ChatView>
           seen: m.id == seenId,
         ),
       );
+      i++;
+    }
+    for (final v in _voices.value) {
+      if (shown.contains(v.id)) continue;
+      dayOf(v.sentAt);
+      rows.add(_PendingVoiceRow(v));
     }
     return rows;
+  }
+
+  /// Drops photos from the phone's cache once their message is gone
+  /// (deleted for everyone, cleared, or disappeared).
+  void _forgetGonePhotos(List<ChatMessage> items, DateTime now) {
+    final present = <String>{};
+    for (final m in items) {
+      final image = m.image;
+      if (image == null || m.isExpiredAt(now)) continue;
+      _photoUrls[m.id] = image.url;
+      present.add(m.id);
+    }
+    final gone = _photoUrls.keys.where((id) => !present.contains(id)).toList();
+    for (final id in gone) {
+      ChatImageCache.evict(_photoUrls.remove(id)!);
+    }
+
+    final heard = <String>{};
+    for (final m in items) {
+      final voice = m.voice;
+      if (voice == null || m.isExpiredAt(now)) continue;
+      _voiceUrls[m.id] = voice.url;
+      heard.add(m.id);
+    }
+    final silent = _voiceUrls.keys.where((id) => !heard.contains(id)).toList();
+    for (final id in silent) {
+      ChatVoiceCache.evict(_voiceUrls.remove(id)!);
+    }
   }
 
   /// Redraws when the next of [messages] disappears, so it goes on time
@@ -393,7 +557,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     final focus = _pendingFocus;
     if (focus != null) {
       if (page.fromCache && !_settled) return;
-      if (page.items.any((m) => m.id == focus)) {
+      if (page.items.any((m) => m.id == focus) || _albumOf.containsKey(focus)) {
         _pendingFocus = null;
         _openScrollDone = true;
         _goToMessage(focus);
@@ -450,7 +614,9 @@ class _ChatViewState extends ConsumerState<ChatView>
   }
 
   /// Scrolls to a message and flashes its row.
-  Future<void> _goToMessage(String messageId) async {
+  Future<void> _goToMessage(String id) async {
+    // A photo inside an album: go to (and flash) the album.
+    final messageId = _albumOf[id] ?? id;
     // Rows not drawn yet get their key when the search draws them.
     final key = _keys.putIfAbsent(messageId, GlobalKey.new);
     final found = await _reveal(key);
@@ -491,6 +657,13 @@ class _ChatViewState extends ConsumerState<ChatView>
       case MessageAction.edit:
         _composer.startEdit(m);
       case MessageAction.deleteForMe:
+        final url = m.image?.url;
+        if (url != null) ChatImageCache.evict(url);
+        final voiceUrl = m.voice?.url;
+        if (voiceUrl != null) {
+          ChatVoicePlayer.instance.stop(chatId: chat.id);
+          ChatVoiceCache.evict(voiceUrl);
+        }
         service
             .deleteForMe(chat.id, m.id, me)
             .catchError((_) => AppToast.error("Couldn't delete it."));
@@ -519,6 +692,79 @@ class _ChatViewState extends ConsumerState<ChatView>
         "Couldn't clear the chat. Check your connection and try again.",
       );
     }
+  }
+
+  /// The "+" button: a photo from the camera or gallery, or a product.
+  Future<void> _attach(ChatThread chat) async {
+    final choice = await showAttachSheet(context);
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case ChatAttachment.camera:
+        await _pickPhotos(chat, camera: true);
+      case ChatAttachment.photos:
+        await _pickPhotos(chat, camera: false);
+      case ChatAttachment.product:
+        await _pickProduct(chat);
+    }
+  }
+
+  /// Picks photos (up to 10), shows them for captions, then sends each as
+  /// its own message. They upload in the background, shrunk on the phone
+  /// first (see [preparePhoto]).
+  Future<void> _pickPhotos(ChatThread chat, {required bool camera}) async {
+    final picker = ImagePicker();
+    List<XFile> files;
+    try {
+      if (camera) {
+        final shot = await picker.pickImage(
+          source: ImageSource.camera,
+          requestFullMetadata: false,
+        );
+        files = [?shot];
+      } else {
+        files = await picker.pickMultiImage(
+          limit: 10,
+          requestFullMetadata: false,
+        );
+      }
+    } catch (_) {
+      AppToast.error("Couldn't open ${camera ? 'the camera' : 'your photos'}.");
+      return;
+    }
+    if (files.isEmpty || !mounted) return;
+    final picked = await showPhotoSendView(
+      context,
+      paths: files.take(10).map((f) => f.path).toList(),
+      toName: chatNameOf(ref, widget.otherId),
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    final replyTo = _composer.replyTo;
+    if (replyTo != null) _composer.cancel();
+    ChatPhotoSender.instance.send(
+      service: _service,
+      chat: chat,
+      me: _me,
+      photos: picked,
+      replyTo: replyTo,
+      onError: AppToast.error,
+    );
+    _dropUnreadDivider();
+    _scrollToBottom();
+  }
+
+  void _sendVoice(ChatThread chat, VoiceRecording recording) {
+    final replyTo = _composer.replyTo;
+    if (replyTo != null) _composer.cancel();
+    ChatVoiceSender.instance.send(
+      service: _service,
+      chat: chat,
+      me: _me,
+      recording: recording,
+      replyTo: replyTo,
+      onError: AppToast.error,
+    );
+    _dropUnreadDivider();
+    _scrollToBottom();
   }
 
   Future<void> _pickProduct(ChatThread chat) async {
@@ -679,6 +925,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     final now = DateTime.now();
     final messages = loaded.items.where((m) => !m.isExpiredAt(now)).toList();
     _scheduleExpiry(messages, now);
+    if (_page != null) _forgetGonePhotos(loaded.items, now);
     final page = ChatMessages(
       messages,
       fromCache: loaded.fromCache,
@@ -781,6 +1028,10 @@ class _ChatViewState extends ConsumerState<ChatView>
                               count: count,
                             ),
                             _MessageRow() => _buildMessage(chat, row, nameOf),
+                            _PendingRow(:final photo) => _buildPending(photo),
+                            _PendingVoiceRow(:final voice) =>
+                              _buildPendingVoice(voice),
+                            _AlbumRow() => _buildAlbum(chat, row, nameOf),
                           };
                         },
                       ),
@@ -804,7 +1055,12 @@ class _ChatViewState extends ConsumerState<ChatView>
           controller: _composer,
           nameOf: nameOf,
           onSend: () => _send(chat),
-          onAttachProduct: () => _pickProduct(chat),
+          onAttach: () => _attach(chat),
+          onVoice: (recording) => _sendVoice(chat, recording),
+          onRecordStart: () {
+            ChatVoicePlayer.instance.stop();
+            _stopTyping();
+          },
         ),
       ],
     );
@@ -857,6 +1113,7 @@ class _ChatViewState extends ConsumerState<ChatView>
               : CrossAxisAlignment.start,
           children: [
             MessageBubble(
+              chatId: chat.id,
               message: m,
               mine: mine,
               firstInGroup: row.first,
@@ -867,6 +1124,12 @@ class _ChatViewState extends ConsumerState<ChatView>
               onQuoteTap: m.replyTo == null
                   ? null
                   : () => _goToMessage(m.replyTo!.messageId),
+              onPhotoTap: m.image == null
+                  ? null
+                  : () => _openPhotos([m], 0, nameOf),
+              onVoicePlayed: mine || m.playedAt != null
+                  ? null
+                  : () => _service.markPlayed(chat.id, m.id),
               onProductTap: m.product == null
                   ? null
                   : () async {
@@ -886,6 +1149,220 @@ class _ChatViewState extends ConsumerState<ChatView>
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Builds my photo that's still uploading, and albums.
+extension on _ChatViewState {
+  /// Opens [photos] full screen at [index], swiping between them.
+  void _openPhotos(
+    List<ChatMessage> photos,
+    int index,
+    String Function(String) nameOf,
+  ) {
+    final first = photos[index];
+    openChatPhotos(
+      context,
+      title: first.isMine(_me) ? 'You' : nameOf(first.senderId),
+      initialIndex: index,
+      photos: [
+        for (final m in photos)
+          (
+            image: m.image!,
+            heroTag: MessageBubble.photoHeroTag(m.id),
+            subtitle: '${chatDayLabel(m.time)}, ${chatClock(m.time)}',
+          ),
+      ],
+    );
+  }
+
+  /// Replies to a whole album: quotes its first photo as "N photos".
+  void _replyToAlbum(List<ChatMessage> sent) {
+    if (sent.isEmpty) return;
+    final first = sent.first;
+    _composer.startReply(
+      ReplyRef(
+        messageId: first.id,
+        senderId: first.senderId,
+        type: ChatMessageType.image,
+        text: '${sent.length} photos',
+        thumb: first.image?.thumb ?? '',
+        url: first.image?.url ?? '',
+      ),
+    );
+  }
+
+  Future<void> _albumActions(ChatThread chat, List<ChatMessage> sent) async {
+    if (sent.isEmpty) return;
+    final me = _me;
+    final action = await showMessageActions(
+      context,
+      message: sent.first,
+      preview: '${sent.length} photos',
+      canReply: true,
+      canCopy: false,
+      canEdit: false,
+      editMinutesLeft: 0,
+      canDeleteForEveryone: sent.every((m) => m.canDeleteForEveryone(me)),
+    );
+    if (!mounted || action == null) return;
+    final service = ref.read(chatServiceProvider);
+    switch (action) {
+      case MessageAction.reply:
+        _replyToAlbum(sent);
+      case MessageAction.copy || MessageAction.edit:
+        break;
+      case MessageAction.deleteForMe:
+        for (final m in sent) {
+          final url = m.image?.url;
+          if (url != null) ChatImageCache.evict(url);
+          service
+              .deleteForMe(chat.id, m.id, me)
+              .catchError((_) => AppToast.error("Couldn't delete it."));
+        }
+      case MessageAction.deleteForEveryone:
+        final ok = await confirmDeleteForEveryone(context);
+        if (ok != true) return;
+        for (final m in sent) {
+          service
+              .deleteForEveryone(chat.id, m.id)
+              .catchError((_) => AppToast.error("Couldn't delete it."));
+        }
+    }
+  }
+
+  Widget _buildAlbum(
+    ChatThread chat,
+    _AlbumRow row,
+    String Function(String) nameOf,
+  ) {
+    final theme = Theme.of(context);
+    final colors = ChatColors.of(theme);
+    final sent = row.sent;
+    final first = row.photos.first;
+    final mine = first.pending != null || first.message!.isMine(_me);
+    final waiting = row.photos.any(
+      (p) => p.pending != null || p.message!.isPending,
+    );
+    final meta = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          chatClock(row.photos.last.time),
+          style: const TextStyle(
+            fontSize: 10.5,
+            color: Colors.white,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        if (mine) ...[
+          const SizedBox(width: 3),
+          Icon(
+            waiting ? Icons.schedule_rounded : Icons.check_rounded,
+            size: 13,
+            color: Colors.white,
+          ),
+        ],
+      ],
+    );
+    final key = _keys.putIfAbsent(row.id, () => GlobalKey());
+    final highlighted = _highlightId == row.id;
+    return AnimatedContainer(
+      key: key,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOut,
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: highlighted
+            ? (isGlass(theme)
+                      ? const Color(0xFF0A84FF)
+                      : theme.colorScheme.primary)
+                  .withValues(alpha: 0.18)
+            : Colors.transparent,
+      ),
+      child: SwipeToReply(
+        enabled: sent.isNotEmpty,
+        onReply: () => _replyToAlbum(sent),
+        child: Column(
+          crossAxisAlignment: mine
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            PhotoAlbumBubble(
+              tiles: [
+                for (final p in row.photos)
+                  p.pending != null
+                      ? AlbumTile.uploading(p.pending!)
+                      : AlbumTile.sent(
+                          p.message!.image!,
+                          MessageBubble.photoHeroTag(p.id),
+                        ),
+              ],
+              mine: mine,
+              color: mine ? colors.mine : colors.theirs,
+              gradient: mine ? colors.mineGradient : null,
+              border: mine ? null : colors.theirsBorder,
+              highlighted: highlighted,
+              meta: meta,
+              onTap: (i) {
+                final m = row.photos[i].message;
+                if (m == null) return;
+                _openPhotos(sent, sent.indexOf(m), nameOf);
+              },
+              onRetry: (p) => ChatPhotoSender.instance.retry(
+                _service,
+                p,
+                onError: AppToast.error,
+              ),
+              onLongPress: () {
+                HapticFeedback.mediumImpact();
+                _albumActions(chat, sent);
+              },
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              child: row.seen
+                  ? SeenAvatar(uid: widget.otherId)
+                  : const SizedBox(width: 0, height: 0),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPendingVoice(PendingVoice voice) {
+    final colors = ChatColors.of(Theme.of(context));
+    return PendingVoiceBubble(
+      voice: voice,
+      bubbleColor: colors.mine,
+      bubbleGradient: colors.mineGradient,
+      textColor: colors.onMine,
+      onRetry: () => ChatVoiceSender.instance.retry(
+        _service,
+        voice,
+        onError: AppToast.error,
+      ),
+      onDiscard: () => ChatVoiceSender.instance.discard(voice),
+    );
+  }
+
+  Widget _buildPending(PendingPhoto photo) {
+    final colors = ChatColors.of(Theme.of(context));
+    return PendingPhotoBubble(
+      photo: photo,
+      bubbleColor: colors.mine,
+      bubbleGradient: colors.mineGradient,
+      textColor: colors.onMine,
+      onRetry: () => ChatPhotoSender.instance.retry(
+        _service,
+        photo,
+        onError: AppToast.error,
+      ),
+      onDiscard: () => ChatPhotoSender.instance.discard(photo),
     );
   }
 }

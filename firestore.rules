@@ -493,8 +493,11 @@ service cloud.firestore {
         function isNewMessage(messageId) {
           let d = request.resource.data;
           return d.keys().hasOnly([
-              'id', 'senderId', 'type', 'text', 'product', 'replyTo',
-              'createdAt', 'sentAt', 'expireAt', 'event', 'days'])
+              'id', 'senderId', 'type', 'text', 'product', 'image', 'album',
+              'voice', 'replyTo', 'createdAt', 'sentAt', 'expireAt', 'event', 'days'])
+            // Photos sent together share an album id.
+            && (d.get('album', null) == null
+                || (d.type == 'image' && d.album is string && d.album.size() <= 64))
             && d.id == messageId
             && d.senderId == uid()
             && d.createdAt == request.time
@@ -505,7 +508,31 @@ service cloud.firestore {
             && (d.get('replyTo', null) == null || d.replyTo is map)
             && ((d.type == 'text' && d.text.size() > 0)
                 || (d.type == 'product' && d.product is map)
+                || (d.type == 'image' && isChatImage(d.get('image', null), messageId))
+                || (d.type == 'voice' && isChatVoice(d.get('voice', null), messageId))
                 || (d.type == 'system' && d.event == 'retention' && d.days in [1, 7, 30]));
+        }
+
+        // A photo uploaded to this message's own file (chats/{chat}/{id}).
+        function isChatImage(img, messageId) {
+          return img is map
+            && img.keys().hasOnly(['path', 'url', 'width', 'height', 'thumb'])
+            && img.path == 'chats/' + chatId + '/' + messageId
+            && img.url is string && img.url.size() < 2048
+            && img.width is int && img.width > 0
+            && img.height is int && img.height > 0
+            && img.thumb is string && img.thumb.size() < 8000;
+        }
+
+        // A voice note uploaded to this message's own file: at most 10
+        // minutes, with a small waveform (up to 64 bars).
+        function isChatVoice(v, messageId) {
+          return v is map
+            && v.keys().hasOnly(['path', 'url', 'durationMs', 'waveform'])
+            && v.path == 'chats/' + chatId + '/' + messageId
+            && v.url is string && v.url.size() < 2048
+            && v.durationMs is int && v.durationMs > 0 && v.durationMs <= 600000
+            && v.waveform is list && v.waveform.size() <= 64;
         }
 
         function messageUpdateAllowed(changed) {
@@ -521,13 +548,21 @@ service cloud.firestore {
               && d.text is string && d.text.size() > 0 && d.text.size() <= 4000)
             // Delete for everyone: own message, any time; content is blanked.
             || (mine
-              && changed.hasOnly(['deletedAt', 'text', 'product', 'replyTo', 'editedAt'])
+              && changed.hasOnly(['deletedAt', 'text', 'product', 'image', 'voice',
+                                  'replyTo', 'editedAt'])
               && d.deletedAt == request.time
               && d.get('text', '') == ''
               && d.get('product', null) == null
+              && d.get('image', null) == null
+              && d.get('voice', null) == null
               && d.get('replyTo', null) == null)
             // Delete for me.
-            || (changed.hasOnly(['hiddenFor']) && ownEntryOnly('hiddenFor'));
+            || (changed.hasOnly(['hiddenFor']) && ownEntryOnly('hiddenFor'))
+            // The other person played my voice note (once).
+            || (before.senderId != uid() && before.type == 'voice'
+              && before.get('deletedAt', null) == null
+              && before.get('playedAt', null) == null
+              && changed.hasOnly(['playedAt']) && d.playedAt == request.time);
         }
       }
     }

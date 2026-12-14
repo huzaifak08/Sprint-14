@@ -3,9 +3,11 @@
 <plist version="1.0">
 	<dict>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Choose photos for your profile picture or to scan backup codes.</string>
+		<string>Choose photos for your profile picture, to scan backup codes, or to send in chats.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>Take photos for your profile picture or to scan backup codes.</string>
+		<string>Take photos for your profile picture, to scan backup codes, or to send in chats.</string>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>Record voice messages to send in chats.</string>
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
 		<key>CFBundleDisplayName</key>

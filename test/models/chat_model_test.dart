@@ -155,6 +155,49 @@ void main() {
     expect(m.isExpiredAt(now.subtract(const Duration(hours: 1))), isFalse);
   });
 
+  test('photo messages: stored shape, snippet and reply preview', () {
+    const image = ChatImage(
+      path: 'chats/a_b/m1',
+      url: 'https://x',
+      width: 1280,
+      height: 960,
+      thumb: 'abc',
+    );
+    expect(image.aspectRatio, closeTo(1.333, 0.01));
+    expect(ChatImage.fromMap(image.toMap()).path, 'chats/a_b/m1');
+    final doc = ChatMessage.newDoc(
+      id: 'm1',
+      senderId: 'a',
+      type: ChatMessageType.image,
+      image: image,
+      retentionDays: 7,
+      now: DateTime(2026, 12, 14),
+    );
+    expect((doc['image'] as Map)['width'], 1280);
+    final photo = ChatMessage(
+      id: 'm1',
+      senderId: 'a',
+      type: ChatMessageType.image,
+      image: image,
+      sentAt: DateTime(2026, 12, 14),
+    );
+    expect(photo.snippet, 'Photo');
+    expect(photo.canEdit('a', DateTime(2026, 12, 14)), isFalse);
+    final reply = ReplyRef.of(photo);
+    expect(reply.thumb, 'abc');
+    expect(reply.toMap()['thumb'], 'abc');
+    expect(ReplyRef.of(_msg()).toMap().containsKey('thumb'), isFalse);
+    final captioned = ChatMessage(
+      id: 'm2',
+      senderId: 'a',
+      type: ChatMessageType.image,
+      image: image,
+      text: 'New stock',
+      sentAt: DateTime(2026, 12, 14),
+    );
+    expect(captioned.snippet, 'New stock');
+  });
+
   test('reply quotes keep their own short copy of the text', () {
     final long = _msg(text: 'x' * 500);
     expect(ReplyRef.of(long).text.length, 200);
@@ -209,5 +252,44 @@ void main() {
       );
       expect(unreadSince(msgs, me: 'me', readAt: null, count: 0), isEmpty);
     });
+  });
+
+  test('voice notes: clock, snippet, waveform and round trip', () {
+    expect(voiceClock(0), '0:00');
+    expect(voiceClock(7400), '0:07');
+    expect(voiceClock(72000), '1:12');
+
+    final voice = ChatVoice(
+      path: 'chats/a_b/m1',
+      url: 'https://x/v',
+      durationMs: 7400,
+      waveform: const [10, 50, 100],
+    );
+    final m = ChatMessage(
+      id: 'm1',
+      senderId: 'a',
+      type: ChatMessageType.voice,
+      voice: voice,
+      sentAt: DateTime(2026, 12, 14),
+    );
+    expect(m.snippet, 'Voice message (0:07)');
+    expect(m.canEdit('a', DateTime(2026, 12, 14)), isFalse);
+
+    final back = ChatVoice.fromMap({
+      ...voice.toMap(),
+      'waveform': [10, 50, 150, 'x'],
+    });
+    expect(back.durationMs, 7400);
+    expect(back.waveform, [10, 50, 100]);
+
+    expect(ChatVoice.waveformOf(const []), isEmpty);
+    final bars = ChatVoice.waveformOf(
+      List.generate(100, (i) => i == 3 ? 1.0 : 0.1),
+      bars: 10,
+    );
+    expect(bars.length, 10);
+    expect(bars.first, 100); // a short burst still shows
+    expect(bars.last, 10);
+    expect(ChatVoice.waveformOf(const [0.5], bars: 4), [50, 50, 50, 50]);
   });
 }

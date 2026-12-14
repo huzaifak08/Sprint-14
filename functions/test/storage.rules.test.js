@@ -58,6 +58,10 @@ beforeEach(async () => {
     await uploadBytes(ref(ctx.storage(), `businesses/${BID}/logo.jpg`), new Uint8Array([1]), {
       contentType: 'image/jpeg',
     });
+    await setDoc(doc(db, 'chats', 'owner_sam'), { members: ['owner', 'sam'], businessId: BID });
+    await uploadBytes(ref(ctx.storage(), 'chats/owner_sam/old'), new Uint8Array([1]), {
+      contentType: 'image/jpeg',
+    });
   });
 });
 
@@ -107,4 +111,21 @@ test('any verified user can read logos; unverified and signed-out users cannot',
   await assertFails(
     getBytes(ref(env.unauthenticatedContext().storage(), `businesses/${BID}/logo.jpg`)),
   );
+});
+
+test('chat photos: the two people upload once and read; nobody deletes', async () => {
+  const photo = (uid, id, contentType = 'image/jpeg', chat = 'owner_sam') =>
+    uploadBytes(ref(storageAs(uid), `chats/${chat}/${id}`), image, { contentType });
+  await assertSucceeds(photo('sam', 'p1'));
+  await assertSucceeds(photo('owner', 'p2'));
+  await assertFails(photo('manager', 'p3')); // not in the chat
+  await assertFails(photo('sam', 'p4', 'image/png')); // always re-encoded to JPEG
+  await assertSucceeds(photo('sam', 'v1', 'audio/mp4')); // a voice note
+  await assertFails(photo('sam', 'v2', 'audio/wav'));
+  await assertFails(photo('sam', 'p5', 'image/jpeg', 'nochat'));
+  await assertFails(photo('sam', 'old')); // can't replace a photo
+  await assertSucceeds(getBytes(ref(storageAs('owner'), 'chats/owner_sam/old')));
+  await assertFails(getBytes(ref(storageAs('manager'), 'chats/owner_sam/old')));
+  await assertFails(getBytes(ref(storageAsUnverified('sam'), 'chats/owner_sam/old')));
+  await assertFails(deleteObject(ref(storageAs('sam'), 'chats/owner_sam/old')));
 });

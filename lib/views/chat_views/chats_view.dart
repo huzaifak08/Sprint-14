@@ -168,6 +168,12 @@ class _ChatTile extends ConsumerWidget {
       if (preview.type == ChatMessageType.product && !preview.deleted) {
         previewIcon = Icons.inventory_2_outlined;
       }
+      if (preview.type == ChatMessageType.image && !preview.deleted) {
+        previewIcon = Icons.photo_outlined;
+      }
+      if (preview.type == ChatMessageType.voice && !preview.deleted) {
+        previewIcon = Icons.mic_rounded;
+      }
     }
 
     return InkWell(

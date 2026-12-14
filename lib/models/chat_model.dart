@@ -8,6 +8,12 @@ const defaultChatRetentionDays = 30;
 /// How long after sending a message can still be edited.
 const chatEditWindow = Duration(hours: 1);
 
+/// "0:07", "1:12": a voice note's length or position.
+String voiceClock(int ms) {
+  final secs = (ms / 1000).round().clamp(0, 99 * 60);
+  return '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+}
+
 /// "24 hours" / "7 days".
 String retentionLabel(int days) => days == 1 ? '24 hours' : '$days days';
 
@@ -179,6 +185,8 @@ class ChatPreview {
 abstract final class ChatMessageType {
   static const text = 'text';
   static const product = 'product';
+  static const image = 'image';
+  static const voice = 'voice';
 
   /// A centred note, e.g. "Sara set messages to disappear after 7 days".
   static const system = 'system';
@@ -215,6 +223,18 @@ class ChatMessage {
   final String type;
   final String text;
   final SharedProduct? product;
+
+  /// A photo ([ChatMessageType.image]); [text] is its caption.
+  final ChatImage? image;
+
+  /// Photos sent together share this id; four or more show as one grid.
+  final String? album;
+
+  /// A voice note ([ChatMessageType.voice]).
+  final ChatVoice? voice;
+
+  /// When the other person first played this voice note.
+  final DateTime? playedAt;
   final ReplyRef? replyTo;
 
   /// Server time; null while the message is still waiting to upload.
@@ -240,6 +260,10 @@ class ChatMessage {
     required this.type,
     this.text = '',
     this.product,
+    this.image,
+    this.album,
+    this.voice,
+    this.playedAt,
     this.replyTo,
     this.createdAt,
     required this.sentAt,
@@ -279,12 +303,20 @@ class ChatMessage {
     if (type == ChatMessageType.product) {
       return product?.title ?? 'Product';
     }
+    if (type == ChatMessageType.image) {
+      return text.trim().isEmpty ? 'Photo' : text;
+    }
+    if (type == ChatMessageType.voice) {
+      return 'Voice message (${voiceClock(voice?.durationMs ?? 0)})';
+    }
     return text;
   }
 
   factory ChatMessage.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final map = doc.data() ?? const {};
     final product = map['product'];
+    final image = map['image'];
+    final voice = map['voice'];
     final reply = map['replyTo'];
     return ChatMessage(
       id: doc.id,
@@ -294,6 +326,14 @@ class ChatMessage {
       product: product is Map
           ? SharedProduct.fromMap(Map<String, dynamic>.from(product))
           : null,
+      image: image is Map
+          ? ChatImage.fromMap(Map<String, dynamic>.from(image))
+          : null,
+      album: map['album'] is String ? map['album'] as String : null,
+      voice: voice is Map
+          ? ChatVoice.fromMap(Map<String, dynamic>.from(voice))
+          : null,
+      playedAt: _time(map['playedAt']),
       replyTo: reply is Map
           ? ReplyRef.fromMap(Map<String, dynamic>.from(reply))
           : null,
@@ -318,6 +358,9 @@ class ChatMessage {
     required DateTime now,
     String text = '',
     SharedProduct? product,
+    ChatImage? image,
+    String? album,
+    ChatVoice? voice,
     ReplyRef? replyTo,
     String? event,
     int? days,
@@ -327,6 +370,9 @@ class ChatMessage {
     'type': type,
     'text': text,
     'product': ?product?.toMap(),
+    'image': ?image?.toMap(),
+    'album': ?album,
+    'voice': ?voice?.toMap(),
     'replyTo': ?replyTo?.toMap(),
     'event': ?event,
     'days': ?days,
@@ -382,6 +428,99 @@ class SharedProduct {
   );
 }
 
+/// A photo in a chat: the file at chats/{chatId}/{messageId} (a JPEG, at
+/// most 1280 px on its shorter side), its size, and [thumb], a tiny base64
+/// JPEG shown blurred while the photo loads.
+class ChatImage {
+  final String path;
+  final String url;
+  final int width;
+  final int height;
+  final String thumb;
+
+  const ChatImage({
+    required this.path,
+    required this.url,
+    required this.width,
+    required this.height,
+    this.thumb = '',
+  });
+
+  /// Width / height (1 if unknown).
+  double get aspectRatio => width > 0 && height > 0 ? width / height : 1;
+
+  Map<String, dynamic> toMap() => {
+    'path': path,
+    'url': url,
+    'width': width,
+    'height': height,
+    'thumb': thumb,
+  };
+
+  factory ChatImage.fromMap(Map<String, dynamic> map) => ChatImage(
+    path: map['path'] ?? '',
+    url: map['url'] ?? '',
+    width: (map['width'] as num?)?.toInt() ?? 0,
+    height: (map['height'] as num?)?.toInt() ?? 0,
+    thumb: map['thumb'] ?? '',
+  );
+}
+
+/// A voice note in a chat: an AAC recording at chats/{chatId}/{messageId},
+/// its length, and a small waveform (bar heights 0-100) drawn in the bubble.
+class ChatVoice {
+  final String path;
+  final String url;
+  final int durationMs;
+  final List<int> waveform;
+
+  const ChatVoice({
+    required this.path,
+    required this.url,
+    required this.durationMs,
+    this.waveform = const [],
+  });
+
+  Duration get duration => Duration(milliseconds: durationMs);
+
+  Map<String, dynamic> toMap() => {
+    'path': path,
+    'url': url,
+    'durationMs': durationMs,
+    'waveform': waveform,
+  };
+
+  factory ChatVoice.fromMap(Map<String, dynamic> map) => ChatVoice(
+    path: map['path'] ?? '',
+    url: map['url'] ?? '',
+    durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
+    waveform: [
+      for (final v in (map['waveform'] as List? ?? const []))
+        if (v is num) v.toInt().clamp(0, 100),
+    ],
+  );
+
+  /// [samples] (loudness 0-1, any number) squeezed to [bars] heights 0-100,
+  /// each the loudest moment of its slice, so short bursts still show.
+  static List<int> waveformOf(List<double> samples, {int bars = 48}) {
+    if (samples.isEmpty) return const [];
+    final out = <int>[];
+    for (var b = 0; b < bars; b++) {
+      final from = (b * samples.length / bars).floor();
+      final to = ((b + 1) * samples.length / bars).ceil().clamp(
+        from + 1,
+        samples.length,
+      );
+      var peak = 0.0;
+      for (var i = from; i < to && i < samples.length; i++) {
+        if (samples[i] > peak) peak = samples[i];
+      }
+      out.add((peak.clamp(0.0, 1.0) * 100).round());
+    }
+    return out;
+  }
+}
+
 /// The message a reply quotes. Keeps its own copy of the text, so the quote
 /// still reads after the original is deleted or disappears.
 class ReplyRef {
@@ -390,11 +529,20 @@ class ReplyRef {
   final String type;
   final String text;
 
+  /// A quoted photo's tiny preview (base64 JPEG), or ''.
+  final String thumb;
+
+  /// A quoted photo's address, for a sharp preview while it still exists
+  /// ('' when not a photo).
+  final String url;
+
   const ReplyRef({
     required this.messageId,
     required this.senderId,
     required this.type,
     required this.text,
+    this.thumb = '',
+    this.url = '',
   });
 
   factory ReplyRef.of(ChatMessage m) => ReplyRef(
@@ -402,6 +550,8 @@ class ReplyRef {
     senderId: m.senderId,
     type: m.type,
     text: m.snippet.length > 200 ? m.snippet.substring(0, 200) : m.snippet,
+    thumb: m.isDeleted ? '' : m.image?.thumb ?? '',
+    url: m.isDeleted ? '' : m.image?.url ?? '',
   );
 
   Map<String, dynamic> toMap() => {
@@ -409,6 +559,8 @@ class ReplyRef {
     'senderId': senderId,
     'type': type,
     'text': text,
+    if (thumb.isNotEmpty) 'thumb': thumb,
+    if (url.isNotEmpty) 'url': url,
   };
 
   factory ReplyRef.fromMap(Map<String, dynamic> map) => ReplyRef(
@@ -416,6 +568,8 @@ class ReplyRef {
     senderId: map['senderId'] ?? '',
     type: map['type'] ?? ChatMessageType.text,
     text: map['text'] ?? '',
+    thumb: map['thumb'] ?? '',
+    url: map['url'] ?? '',
   );
 }
 

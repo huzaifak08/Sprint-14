@@ -138,6 +138,69 @@ class ChatService {
     );
   }
 
+  /// A photo already uploaded to chats/{chatId}/{id}; [text] is its
+  /// caption. Sent like any message (works offline from here on).
+  void sendImage({
+    required String chatId,
+    required String id,
+    required String me,
+    required ChatImage image,
+    required int retentionDays,
+    String text = '',
+    String? album,
+    ReplyRef? replyTo,
+    void Function(Object error)? onError,
+  }) {
+    _send(
+      chatId,
+      ChatMessage.newDoc(
+        id: id,
+        senderId: me,
+        type: ChatMessageType.image,
+        image: image,
+        album: album,
+        text: text,
+        replyTo: replyTo,
+        retentionDays: retentionDays,
+        now: DateTime.now(),
+      ),
+      onError: onError,
+    );
+  }
+
+  /// A voice note already uploaded to chats/{chatId}/{id}.
+  void sendVoice({
+    required String chatId,
+    required String id,
+    required String me,
+    required ChatVoice voice,
+    required int retentionDays,
+    ReplyRef? replyTo,
+    void Function(Object error)? onError,
+  }) {
+    _send(
+      chatId,
+      ChatMessage.newDoc(
+        id: id,
+        senderId: me,
+        type: ChatMessageType.voice,
+        voice: voice,
+        replyTo: replyTo,
+        retentionDays: retentionDays,
+        now: DateTime.now(),
+      ),
+      onError: onError,
+    );
+  }
+
+  /// I played the other person's voice note: their mic turns blue.
+  void markPlayed(String chatId, String messageId) {
+    _messages(chatId)
+        .doc(messageId)
+        .update({'playedAt': FieldValue.serverTimestamp()})
+        .catchError((_) {});
+  }
+
   Future<void> editMessage(String chatId, String messageId, String text) =>
       _write(
         () => _messages(chatId).doc(messageId).update({
@@ -147,12 +210,15 @@ class ChatService {
         'edit',
       );
 
-  /// Blanks the message for both people (shown as "Message deleted").
+  /// Blanks the message for both people (shown as "Message deleted"). The
+  /// server then deletes its photo, if it had one.
   Future<void> deleteForEveryone(String chatId, String messageId) => _write(
     () => _messages(chatId).doc(messageId).update({
       'deletedAt': FieldValue.serverTimestamp(),
       'text': '',
       'product': FieldValue.delete(),
+      'image': FieldValue.delete(),
+      'voice': FieldValue.delete(),
       'replyTo': FieldValue.delete(),
       'editedAt': FieldValue.delete(),
     }),

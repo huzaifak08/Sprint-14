@@ -517,6 +517,30 @@ test('messages: members send as themselves, with a bounded expiry', async () => 
   await assertSucceeds(getDoc(doc(as('owner'), col, 'new')));
 });
 
+test('messages: a photo points at its own file in this chat', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  const photo = (id, extra = {}) => ({
+    ...textMsg(id, 'owner'), type: 'image', text: '',
+    image: { path: `chats/${CHAT}/${id}`, url: 'https://x', width: 1280, height: 960, thumb: 'abc', ...extra },
+  });
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'p1'), photo('p1')));
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'p2'), { ...photo('p2'), text: 'a caption' }));
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'p7'), { ...photo('p7'), album: 'a1' }));
+  // Only photos belong to an album.
+  await assertFails(setDoc(doc(as('owner'), col, 't1'), { ...textMsg('t1', 'owner'), album: 'a1' }));
+  // Another message's file, another chat's file, or extra fields.
+  await assertFails(setDoc(doc(as('owner'), col, 'p3'), photo('p3', { path: `chats/${CHAT}/p1` })));
+  await assertFails(setDoc(doc(as('owner'), col, 'p4'), photo('p4', { path: 'chats/a_b/p4' })));
+  await assertFails(setDoc(doc(as('owner'), col, 'p5'), photo('p5', { cost: 1 })));
+  await assertFails(setDoc(doc(as('owner'), col, 'p6'), { ...photo('p6'), image: null }));
+  // Delete for everyone removes the photo.
+  await assertFails(updateDoc(doc(as('owner'), col, 'p1'), { deletedAt: serverTimestamp(), text: '' }));
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'p1'), {
+    deletedAt: serverTimestamp(), text: '', image: deleteField(),
+  }));
+});
+
 test('messages: edit own within an hour, delete own any time, hide for me', async () => {
   await seedChat();
   const col = `chats/${CHAT}/messages`;
@@ -532,6 +556,28 @@ test('messages: edit own within an hour, delete own any time, hide for me', asyn
   await assertFails(deleteDoc(doc(as('sara'), col, 'new')));
   await assertFails(deleteDoc(doc(as('owner'), col, 'new')));
   await assertFails(deleteDoc(doc(as('sam'), col, 'new')));
+});
+
+test('voice notes: own file, bounded length, played once by the other', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  const voice = (id, extra = {}) => ({
+    ...textMsg(id, 'owner'), type: 'voice', text: '',
+    voice: { path: `chats/${CHAT}/${id}`, url: 'https://x', durationMs: 4200, waveform: [3, 9, 20], ...extra },
+  });
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'v1'), voice('v1')));
+  await assertFails(setDoc(doc(as('owner'), col, 'v2'), voice('v2', { durationMs: 700000 })));
+  await assertFails(setDoc(doc(as('owner'), col, 'v3'), voice('v3', { path: `chats/${CHAT}/v1` })));
+  await assertFails(setDoc(doc(as('owner'), col, 'v4'), voice('v4', { waveform: Array(65).fill(1) })));
+  // Played: by the other person only, once.
+  await assertFails(updateDoc(doc(as('owner'), col, 'v1'), { playedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(as('sam'), col, 'v1'), { playedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('sam'), col, 'v1'), { playedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('sam'), col, 'new'), { playedAt: serverTimestamp() })); // not a voice note
+  // Delete for everyone removes the recording.
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'v1'), {
+    deletedAt: serverTimestamp(), text: '', voice: deleteField(),
+  }));
 });
 
 test('typing stamps: my own, fresh, or removed', async () => {

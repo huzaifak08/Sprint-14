@@ -7,6 +7,8 @@
  */
 const { randomUUID } = require('node:crypto');
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
+const { logger } = require('firebase-functions/v2');
 
 /** "24 hours" / "7 days". */
 function retentionLabel(days) {
@@ -23,6 +25,15 @@ function previewOf(m, senderName = '') {
   if (m.type === 'product') {
     const title = (m.product && m.product.title) || 'a product';
     return `Shared ${title}`;
+  }
+  if (m.type === 'voice') {
+    const secs = Math.max(1, Math.round(((m.voice && m.voice.durationMs) || 0) / 1000));
+    return `Voice message (${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')})`;
+  }
+  if (m.type === 'image') {
+    const caption = (m.text || '').replace(/\s+/g, ' ').trim();
+    if (!caption) return 'Photo';
+    return caption.length > 140 ? `${caption.slice(0, 139)}…` : caption;
   }
   if (m.type === 'system' && m.event === 'retention') {
     const who = senderName || 'Someone';
@@ -41,6 +52,56 @@ function millisOf(t) {
   if (typeof t.toMillis === 'function') return t.toMillis();
   if (t instanceof Date) return t.getTime();
   return typeof t === 'number' ? t : null;
+}
+
+/** The file a message carries (photo or voice note), or undefined. */
+function filePathOf(m) {
+  if (!m) return undefined;
+  return (m.image && m.image.path) || (m.voice && m.voice.path) || undefined;
+}
+
+/**
+ * The file (photo or voice note) to delete after a message write: the
+ * message, or its file, is gone. Only files in this chat's folder. Pure,
+ * for tests.
+ */
+function fileToDelete(chatId, before, after) {
+  const had = filePathOf(before);
+  if (typeof had !== 'string' || !had.startsWith(`chats/${chatId}/`)) return null;
+  return had === filePathOf(after) ? null : had;
+}
+
+/** Deletes every file in [chatId]'s photo folder (missing ones are fine). */
+async function deleteChatFiles(chatId, bucket = getStorage().bucket()) {
+  try {
+    await bucket.deleteFiles({ prefix: `chats/${chatId}/`, force: true });
+  } catch (e) {
+    logger.warn('Chat files not deleted', { chatId, error: String(e) });
+  }
+}
+
+/**
+ * Deletes chat photos older than any message can live (30 days, plus a day
+ * for the TTL delete to run, plus one spare). Catches files whose message
+ * was never written: an upload the sender gave up on, or an app closed
+ * between the upload and the message. Returns how many were deleted.
+ */
+async function deleteOldChatFiles(bucket = getStorage().bucket(), now = Date.now()) {
+  const cutoff = now - 32 * 86400e3;
+  let deleted = 0;
+  let query = { prefix: 'chats/', maxResults: 1000, autoPaginate: false };
+  while (query) {
+    const [files, next] = await bucket.getFiles(query);
+    for (const file of files) {
+      const created = Date.parse(file.metadata && file.metadata.timeCreated);
+      if (Number.isFinite(created) && created < cutoff) {
+        await file.delete({ ignoreNotFound: true });
+        deleted++;
+      }
+    }
+    query = next || null;
+  }
+  return deleted;
 }
 
 /** The other person in a two-person chat. */
@@ -81,6 +142,7 @@ async function cleanUpChatsAfterLeaving(db, businessId, uid) {
     const shared = [...mine].find((b) => theirs.has(b));
     if (!shared) {
       await db.recursiveDelete(chat.ref);
+      await deleteChatFiles(chat.id);
       deleted++;
     } else if (chat.get('businessId') === businessId) {
       await chat.ref.update({ businessId: shared });
@@ -92,7 +154,10 @@ async function cleanUpChatsAfterLeaving(db, businessId, uid) {
 /** Deletes every chat [uid] is in (account deletion). */
 async function deleteChatsOf(db, uid) {
   const chats = await db.collection('chats').where('members', 'array-contains', uid).get();
-  for (const chat of chats.docs) await db.recursiveDelete(chat.ref);
+  for (const chat of chats.docs) {
+    await db.recursiveDelete(chat.ref);
+    await deleteChatFiles(chat.id);
+  }
 }
 
 /** How many recently counted message ids a chat remembers (retry guard). */
@@ -190,8 +255,14 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
   };
 }
 
-/** Applies [messageEffects] for one message write. */
-async function onMessageWritten(db, { chatId, messageId, before, after, push }) {
+/**
+ * Applies [messageEffects] for one message write, and deletes the photo or
+ * voice note of a message that's gone (disappeared, cleared, deleted for
+ * everyone).
+ */
+async function onMessageWritten(db, { chatId, messageId, before, after, push, deleteFile }) {
+  const gone = fileToDelete(chatId, before, after);
+  if (gone && deleteFile) await deleteFile(gone);
   if (!after) return null; // deleted: nothing on the chat moves
   const chatRef = db.collection('chats').doc(chatId);
   const sender = await db.collection('users').doc(after.senderId).get();
@@ -236,7 +307,7 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push }) 
       id: `chat_${chatId}_${messageId}`,
       kind: 'chat.message',
       title: senderName || 'New message',
-      body: fx.preview ? fx.preview.text : previewOf(after, senderName),
+      body: `${{ image: '📷 ', voice: '🎤 ' }[after.type] || ''}${fx.preview ? fx.preview.text : previewOf(after, senderName)}`,
       data: { chatId, messageId, senderId: after.senderId },
       tag: `chat_${chatId}`,
     });
@@ -245,16 +316,19 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push }) 
 }
 
 /**
- * Deletes every message of [chatId] for both people and leaves a "cleared
- * the chat" note by [uid]. Run on the server: people can't delete messages
+ * Deletes every message and photo of [chatId] for both people and leaves a
+ * "cleared the chat" note by [uid]. Run on the server: people can't delete messages
  * themselves. Safe to run again if it stops part way. False when [uid]
  * isn't in the chat.
  */
-async function clearChat(db, chatId, uid) {
+async function clearChat(db, chatId, uid, bucket) {
   const chatRef = db.collection('chats').doc(chatId);
   const snap = await chatRef.get();
   if (!snap.exists || !(snap.get('members') || []).includes(uid)) return false;
   await db.recursiveDelete(chatRef.collection('messages'));
+  // Each deleted photo message removes its own file too; this also takes
+  // any upload that never became a message.
+  await deleteChatFiles(chatId, bucket);
   const id = randomUUID();
   const days = snap.get('retentionDays') || 30;
   await chatRef.collection('messages').doc(id).set({
@@ -274,6 +348,9 @@ module.exports = {
   previewOf,
   retentionLabel,
   otherMember,
+  fileToDelete,
+  deleteChatFiles,
+  deleteOldChatFiles,
   previewDoc,
   messageEffects,
   onMessageWritten,
