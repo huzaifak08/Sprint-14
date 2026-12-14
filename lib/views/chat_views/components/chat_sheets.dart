@@ -193,7 +193,7 @@ Future<bool?> confirmDeleteForEveryone(BuildContext context) {
 
 // ------------------------------------------------------------ attach
 
-enum ChatAttachment { camera, photos, video, product }
+enum ChatAttachment { camera, photos, video, document, product }
 
 /// From the camera: a photo or a video.
 enum CameraCapture { photo, video }
@@ -262,7 +262,7 @@ Future<CameraCapture?> showCameraSheet(BuildContext context) {
 }
 
 /// What to send: a photo or video from the camera, a photo or video from
-/// the gallery, or a product.
+/// the gallery, a document, or a product.
 Future<ChatAttachment?> showAttachSheet(BuildContext context) {
   return showAppSheet<ChatAttachment>(
     context: context,
@@ -285,8 +285,8 @@ Future<ChatAttachment?> showAttachSheet(BuildContext context) {
               child: Column(
                 children: [
                   Container(
-                    width: 60,
-                    height: 60,
+                    width: 54,
+                    height: 54,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: LinearGradient(
@@ -295,12 +295,16 @@ Future<ChatAttachment?> showAttachSheet(BuildContext context) {
                         colors: colors,
                       ),
                     ),
-                    child: Icon(icon, color: Colors.white, size: 28),
+                    child: Icon(icon, color: Colors.white, size: 26),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    label,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ],
               ),
@@ -312,7 +316,7 @@ Future<ChatAttachment?> showAttachSheet(BuildContext context) {
       final primary = theme.colorScheme.primary;
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
           child: Row(
             children: [
               option(
@@ -332,6 +336,12 @@ Future<ChatAttachment?> showAttachSheet(BuildContext context) {
                 Icons.videocam_rounded,
                 'Video',
                 const [Color(0xFF30D158), Color(0xFF00C7BE)],
+              ),
+              option(
+                ChatAttachment.document,
+                Icons.description_rounded,
+                'Document',
+                const [Color(0xFF0A84FF), Color(0xFF5AC8FA)],
               ),
               option(
                 ChatAttachment.product,

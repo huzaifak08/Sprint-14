@@ -175,6 +175,17 @@ test('videos: preview text and file clean-up', () => {
   assert.strictEqual(fileToDelete('a_b', video(), video({ hiddenFor: ['a'] })), null);
 });
 
+test('documents: preview text and file clean-up', () => {
+  const file = (extra = {}) => msg({
+    type: 'file', text: '',
+    file: { path: 'chats/a_b/d1', url: 'u', name: 'Invoice March.pdf', size: 1200 },
+    ...extra,
+  });
+  assert.strictEqual(previewOf(file()), 'Invoice March.pdf');
+  assert.strictEqual(fileToDelete('a_b', file(), null), 'chats/a_b/d1');
+  assert.strictEqual(fileToDelete('a_b', file(), msg({ type: 'file', text: '', deletedAt: new Date() })), 'chats/a_b/d1');
+});
+
 test('voice notes: preview text and file clean-up', () => {
   const voice = (extra = {}) => msg({
     type: 'voice', text: '',

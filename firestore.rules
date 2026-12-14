@@ -494,8 +494,8 @@ service cloud.firestore {
           let d = request.resource.data;
           return d.keys().hasOnly([
               'id', 'senderId', 'type', 'text', 'product', 'image', 'album',
-              'voice', 'video', 'replyTo', 'createdAt', 'sentAt', 'expireAt', 'event',
-              'days'])
+              'voice', 'video', 'file', 'replyTo', 'createdAt', 'sentAt', 'expireAt',
+              'event', 'days'])
             // Photos sent together share an album id.
             && (d.get('album', null) == null
                 || (d.type == 'image' && d.album is string && d.album.size() <= 64))
@@ -512,6 +512,7 @@ service cloud.firestore {
                 || (d.type == 'image' && isChatImage(d.get('image', null), messageId))
                 || (d.type == 'voice' && isChatVoice(d.get('voice', null), messageId))
                 || (d.type == 'video' && isChatVideo(d.get('video', null), messageId))
+                || (d.type == 'file' && d.text == '' && isChatFile(d.get('file', null), messageId))
                 || (d.type == 'system' && d.event == 'retention' && d.days in [1, 7, 30]));
         }
 
@@ -550,6 +551,18 @@ service cloud.firestore {
             && v.poster is string && v.poster.size() < 40000;
         }
 
+        // A document uploaded to this message's own file: a known kind of
+        // document (by its name's ending), at most 25 MB.
+        function isChatFile(f, messageId) {
+          return f is map
+            && f.keys().hasOnly(['path', 'url', 'name', 'size'])
+            && f.path == 'chats/' + chatId + '/' + messageId
+            && f.url is string && f.url.size() < 2048
+            && f.name is string && f.name.size() > 0 && f.name.size() <= 200
+            && f.name.lower().matches('.+[.](pdf|docx?|xlsx?|pptx?|txt|csv|rtf|od[tsp]|zip)')
+            && f.size is int && f.size > 0 && f.size <= 25 * 1024 * 1024;
+        }
+
         function messageUpdateAllowed(changed) {
           let before = resource.data;
           let d = request.resource.data;
@@ -564,13 +577,14 @@ service cloud.firestore {
             // Delete for everyone: own message, any time; content is blanked.
             || (mine
               && changed.hasOnly(['deletedAt', 'text', 'product', 'image', 'voice',
-                                  'video', 'replyTo', 'editedAt'])
+                                  'video', 'file', 'replyTo', 'editedAt'])
               && d.deletedAt == request.time
               && d.get('text', '') == ''
               && d.get('product', null) == null
               && d.get('image', null) == null
               && d.get('voice', null) == null
               && d.get('video', null) == null
+              && d.get('file', null) == null
               && d.get('replyTo', null) == null)
             // Delete for me.
             || (changed.hasOnly(['hiddenFor']) && ownEntryOnly('hiddenFor'))

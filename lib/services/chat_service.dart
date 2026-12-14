@@ -219,6 +219,30 @@ class ChatService {
     );
   }
 
+  void sendFile({
+    required String chatId,
+    required String id,
+    required String me,
+    required ChatFile file,
+    required int retentionDays,
+    ReplyRef? replyTo,
+    void Function(Object error)? onError,
+  }) {
+    _send(
+      chatId,
+      ChatMessage.newDoc(
+        id: id,
+        senderId: me,
+        type: ChatMessageType.file,
+        file: file,
+        replyTo: replyTo,
+        retentionDays: retentionDays,
+        now: DateTime.now(),
+      ),
+      onError: onError,
+    );
+  }
+
   /// I played the other person's voice note: their mic turns blue.
   void markPlayed(String chatId, String messageId) {
     _messages(chatId)
@@ -246,6 +270,7 @@ class ChatService {
       'image': FieldValue.delete(),
       'voice': FieldValue.delete(),
       'video': FieldValue.delete(),
+      'file': FieldValue.delete(),
       'replyTo': FieldValue.delete(),
       'editedAt': FieldValue.delete(),
     }),

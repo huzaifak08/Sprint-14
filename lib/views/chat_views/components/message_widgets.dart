@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_file_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_video_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_voice_widgets.dart';
@@ -143,6 +144,10 @@ class MessageBubble extends StatelessWidget {
         message.type == ChatMessageType.voice &&
         message.voice != null &&
         !deleted;
+    final isFile =
+        message.type == ChatMessageType.file &&
+        message.file != null &&
+        !deleted;
     final hasText = message.text.isNotEmpty;
 
     Widget content;
@@ -237,6 +242,14 @@ class MessageBubble extends StatelessWidget {
               meta: _Meta(message: message, mine: mine, color: fg),
               onFirstPlay: onVoicePlayed,
             )
+          else if (isFile)
+            DocumentMessageBody(
+              messageId: message.id,
+              file: message.file!,
+              mine: mine,
+              foreground: fg,
+              meta: _Meta(message: message, mine: mine, color: fg),
+            )
           else if (hasText)
             _textWithMeta(context, fg, colors, text: message.text)
           else if (!isPhoto)
@@ -256,6 +269,8 @@ class MessageBubble extends StatelessWidget {
           ? EdgeInsets.fromLTRB(4, 4, 4, hasText ? 7 : 4)
           : isVoice
           ? const EdgeInsets.fromLTRB(6, 6, 10, 6)
+          : isFile
+          ? const EdgeInsets.fromLTRB(6, 6, 6, 6)
           : EdgeInsets.fromLTRB(
               isProduct || message.replyTo != null ? 6 : 12,
               isProduct || message.replyTo != null ? 6 : 8,
@@ -430,6 +445,7 @@ class ReplyQuote extends StatelessWidget {
     final isPhoto = reply.type == ChatMessageType.image;
     final isVoice = reply.type == ChatMessageType.voice;
     final isVideo = reply.type == ChatMessageType.video;
+    final isFile = reply.type == ChatMessageType.file;
 
     return GestureDetector(
       onTap: onTap,
@@ -470,7 +486,11 @@ class ReplyQuote extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (isProduct || isPhoto || isVoice || isVideo) ...[
+                          if (isProduct ||
+                              isPhoto ||
+                              isVoice ||
+                              isVideo ||
+                              isFile) ...[
                             Icon(
                               isPhoto
                                   ? Icons.photo_outlined
@@ -478,6 +498,8 @@ class ReplyQuote extends StatelessWidget {
                                   ? Icons.videocam_outlined
                                   : isVoice
                                   ? Icons.mic_rounded
+                                  : isFile
+                                  ? Icons.description_outlined
                                   : Icons.inventory_2_outlined,
                               size: 13,
                               color: fg.withValues(alpha: 0.7),

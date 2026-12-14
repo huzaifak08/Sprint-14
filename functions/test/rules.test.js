@@ -605,6 +605,24 @@ test('videos: own file, bounded length and poster', async () => {
   }));
 });
 
+test('documents: own file, known kinds, at most 25 MB', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  const file = (id, extra = {}) => ({
+    ...textMsg(id, 'owner'), type: 'file', text: '',
+    file: { path: `chats/${CHAT}/${id}`, url: 'https://x', name: 'Price list.XLSX', size: 2048, ...extra },
+  });
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'd1'), file('d1')));
+  await assertFails(setDoc(doc(as('owner'), col, 'd2'), file('d2', { name: 'setup.apk' })));
+  await assertFails(setDoc(doc(as('owner'), col, 'd3'), file('d3', { name: 'pdf' })));
+  await assertFails(setDoc(doc(as('owner'), col, 'd4'), file('d4', { size: 26 * 1024 * 1024 })));
+  await assertFails(setDoc(doc(as('owner'), col, 'd5'), file('d5', { path: `chats/${CHAT}/d1` })));
+  await assertFails(setDoc(doc(as('owner'), col, 'd6'), { ...file('d6'), text: 'hi' }));
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'd1'), {
+    deletedAt: serverTimestamp(), text: '', file: deleteField(),
+  }));
+});
+
 test('typing stamps: my own, fresh, or removed', async () => {
   await seedChat();
   await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { 'typing.sam': serverTimestamp() }));

@@ -339,4 +339,35 @@ void main() {
     expect((doc['video'] as Map)['width'], 540);
     expect(doc.containsKey('image'), isFalse);
   });
+
+  test('documents: kinds, size label, snippet and round trip', () {
+    expect(ChatFile.allowed('Report.PDF'), isTrue);
+    expect(ChatFile.allowed('sheet.xlsx'), isTrue);
+    expect(ChatFile.allowed('app.apk'), isFalse);
+    expect(ChatFile.allowed('pdf'), isFalse);
+    expect(fileSizeLabel(500), '500 B');
+    expect(fileSizeLabel(2048), '2 KB');
+    expect(fileSizeLabel(3565158), '3.4 MB');
+    expect(fileSizeLabel(20 * 1024 * 1024), '20 MB');
+
+    const file = ChatFile(
+      path: 'chats/a_b/d1',
+      url: 'https://x/d',
+      name: 'Price list.XLSX',
+      size: 2048,
+    );
+    expect(file.extension, 'xlsx');
+    final m = ChatMessage(
+      id: 'd1',
+      senderId: 'a',
+      type: ChatMessageType.file,
+      file: file,
+      sentAt: DateTime(2026, 12, 14),
+    );
+    expect(m.snippet, 'Price list.XLSX');
+    expect(ReplyRef.of(m).text, 'Price list.XLSX');
+    final back = ChatFile.fromMap(file.toMap());
+    expect(back.name, 'Price list.XLSX');
+    expect(back.size, 2048);
+  });
 }

@@ -30,6 +30,9 @@ function previewOf(m, senderName = '') {
     const secs = Math.max(1, Math.round(((m.voice && m.voice.durationMs) || 0) / 1000));
     return `Voice message (${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')})`;
   }
+  if (m.type === 'file') {
+    return (m.file && m.file.name) || 'Document';
+  }
   if (m.type === 'image' || m.type === 'video') {
     const caption = (m.text || '').replace(/\s+/g, ' ').trim();
     if (!caption) return m.type === 'video' ? 'Video' : 'Photo';
@@ -54,11 +57,11 @@ function millisOf(t) {
   return typeof t === 'number' ? t : null;
 }
 
-/** The file a message carries (photo, voice note or video), or undefined. */
+/** The file a message carries (photo, voice note, video or document). */
 function filePathOf(m) {
   if (!m) return undefined;
   return (m.image && m.image.path) || (m.voice && m.voice.path)
-    || (m.video && m.video.path) || undefined;
+    || (m.video && m.video.path) || (m.file && m.file.path) || undefined;
 }
 
 /**
@@ -308,7 +311,7 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
       id: `chat_${chatId}_${messageId}`,
       kind: 'chat.message',
       title: senderName || 'New message',
-      body: `${{ image: '📷 ', voice: '🎤 ', video: '🎥 ' }[after.type] || ''}${fx.preview ? fx.preview.text : previewOf(after, senderName)}`,
+      body: `${{ image: '📷 ', voice: '🎤 ', video: '🎥 ', file: '📄 ' }[after.type] || ''}${fx.preview ? fx.preview.text : previewOf(after, senderName)}`,
       data: { chatId, messageId, senderId: after.senderId },
       tag: `chat_${chatId}`,
     });

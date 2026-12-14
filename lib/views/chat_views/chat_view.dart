@@ -3,18 +3,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/services/chat_file_service.dart';
 import 'package:digital_munshi/services/chat_photo_service.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_video_service.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_composer.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_file_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_video_widgets.dart';
@@ -71,6 +74,12 @@ class _PendingVoiceRow extends _Row {
 class _PendingVideoRow extends _Row {
   final PendingVideo video;
   _PendingVideoRow(this.video);
+}
+
+/// My document still uploading (newest, at the bottom).
+class _PendingFileRow extends _Row {
+  final PendingFile file;
+  _PendingFileRow(this.file);
 }
 
 /// Four or more photos sent together, as one grid; mine may still be
@@ -134,6 +143,13 @@ class _ChatViewState extends ConsumerState<ChatView>
 
   /// My videos of this chat still on their way.
   late final ValueListenable<List<PendingVideo>> _videos;
+
+  /// My documents of this chat still uploading.
+  late final ValueListenable<List<PendingFile>> _files;
+
+  /// Documents seen in this chat, so a downloaded copy is dropped once its
+  /// message is gone.
+  final Set<String> _fileIds = {};
 
   /// Photos and voice notes seen in this chat (message id → url), so each
   /// is dropped from the phone's cache once its message is gone.
@@ -217,6 +233,8 @@ class _ChatViewState extends ConsumerState<ChatView>
     _voices.addListener(_onUploads);
     _videos = ChatVideoSender.instance.pendingFor(widget.chatId);
     _videos.addListener(_onUploads);
+    _files = ChatFileSender.instance.pendingFor(widget.chatId);
+    _files.addListener(_onUploads);
     _pager = _service.pager(widget.chatId, pageSize: _pageSize);
     _page = _pager.current;
     _pagerSub = _pager.stream.listen((page) {
@@ -283,6 +301,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     _uploads.removeListener(_onUploads);
     _voices.removeListener(_onUploads);
     _videos.removeListener(_onUploads);
+    _files.removeListener(_onUploads);
     ChatVoicePlayer.instance.stop(chatId: widget.chatId);
     ChatPresence.focusRequest.removeListener(_onFocusRequest);
     ChatPresence.leave(_entry);
@@ -435,6 +454,8 @@ class _ChatViewState extends ConsumerState<ChatView>
         if (!shown.contains(v.id)) (at: v.sentAt, row: _PendingVoiceRow(v)),
       for (final v in _videos.value)
         if (!shown.contains(v.id)) (at: v.sentAt, row: _PendingVideoRow(v)),
+      for (final f in _files.value)
+        if (!shown.contains(f.id)) (at: f.sentAt, row: _PendingFileRow(f)),
     ]..sort((a, b) => a.at.compareTo(b.at));
     for (final o in outgoing) {
       dayOf(o.at);
@@ -469,6 +490,16 @@ class _ChatViewState extends ConsumerState<ChatView>
     for (final id in silent) {
       ChatVoiceCache.evict(_voiceUrls.remove(id)!);
     }
+
+    final documents = {
+      for (final m in items)
+        if (m.file != null && !m.isExpiredAt(now)) m.id,
+    };
+    for (final id in _fileIds.difference(documents).toList()) {
+      _fileIds.remove(id);
+      ChatFileStore.evict(id);
+    }
+    _fileIds.addAll(documents);
   }
 
   /// Redraws when the next of [messages] disappears, so it goes on time
@@ -679,6 +710,7 @@ class _ChatViewState extends ConsumerState<ChatView>
       case MessageAction.deleteForMe:
         final url = m.image?.url;
         if (url != null) ChatImageCache.evict(url);
+        if (m.file != null) ChatFileStore.evict(m.id);
         final voiceUrl = m.voice?.url;
         if (voiceUrl != null) {
           ChatVoicePlayer.instance.stop(chatId: chat.id);
@@ -732,6 +764,8 @@ class _ChatViewState extends ConsumerState<ChatView>
         await _pickPhotos(chat, camera: false);
       case ChatAttachment.video:
         await _pickVideo(chat, camera: false);
+      case ChatAttachment.document:
+        await _pickDocuments(chat);
       case ChatAttachment.product:
         await _pickProduct(chat);
     }
@@ -815,18 +849,18 @@ class _ChatViewState extends ConsumerState<ChatView>
     if (file == null || !mounted) return;
     final pick = await inspectVideo(file.path);
     if (!mounted) {
-      deletePickedVideo(file.path);
+      deleteTempCopy(file.path);
       return;
     }
     if (pick == null) {
-      deletePickedVideo(file.path);
+      deleteTempCopy(file.path);
       AppToast.error("That video couldn't be read.");
       return;
     }
     // A little slack: lengths are rounded differently by each phone.
     if (pick.duration >
         ChatVideoLimits.maxDuration + const Duration(seconds: 1)) {
-      deletePickedVideo(file.path);
+      deleteTempCopy(file.path);
       AppToast.error(
         'Videos can be up to ${ChatVideoLimits.maxDuration.inMinutes} '
         'minutes long.',
@@ -839,7 +873,7 @@ class _ChatViewState extends ConsumerState<ChatView>
       toName: chatNameOf(ref, widget.otherId),
     );
     if (caption == null || !mounted) {
-      deletePickedVideo(file.path);
+      deleteTempCopy(file.path);
       return;
     }
     final replyTo = _composer.replyTo;
@@ -850,6 +884,71 @@ class _ChatViewState extends ConsumerState<ChatView>
       me: _me,
       pick: pick,
       caption: caption,
+      replyTo: replyTo,
+      onError: AppToast.error,
+    );
+    _dropUnreadDivider();
+    _scrollToBottom();
+  }
+
+  /// Picks documents (PDF, Word, Excel...; up to 10, each at most
+  /// [ChatFile.maxBytes]), asks, then uploads each as its own message.
+  Future<void> _pickDocuments(ChatThread chat) async {
+    List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ChatFile.extensions,
+      );
+    } catch (_) {
+      AppToast.error("Couldn't open your files.");
+      return;
+    }
+    if (files.isEmpty || !mounted) return;
+    final picks = <DocumentPick>[];
+    var skipped = 0;
+    for (final f in files.take(10)) {
+      final path = f.path;
+      final size = f.lengthSync() ?? await f.length() ?? 0;
+      if (path == null ||
+          size <= 0 ||
+          size > ChatFile.maxBytes ||
+          !ChatFile.allowed(f.name)) {
+        skipped++;
+        if (path != null) deleteTempCopy(path);
+        continue;
+      }
+      picks.add((path: path, name: f.name, size: size));
+    }
+    if (!mounted) return;
+    if (skipped > 0) {
+      AppToast.error(
+        skipped == 1
+            ? 'One file was skipped: documents can be up to '
+                  '${ChatFile.maxBytes ~/ (1024 * 1024)} MB.'
+            : '$skipped files were skipped: documents can be up to '
+                  '${ChatFile.maxBytes ~/ (1024 * 1024)} MB.',
+      );
+    }
+    if (picks.isEmpty) return;
+    final ok = await confirmSendDocuments(
+      context,
+      picks: picks,
+      toName: chatNameOf(ref, widget.otherId),
+    );
+    if (ok != true || !mounted) {
+      for (final p in picks) {
+        deleteTempCopy(p.path);
+      }
+      return;
+    }
+    final replyTo = _composer.replyTo;
+    if (replyTo != null) _composer.cancel();
+    ChatFileSender.instance.send(
+      service: _service,
+      chat: chat,
+      me: _me,
+      picks: picks,
       replyTo: replyTo,
       onError: AppToast.error,
     );
@@ -1123,6 +1222,9 @@ class _ChatViewState extends ConsumerState<ChatView>
                               _buildPendingVoice(voice),
                             _PendingVideoRow(:final video) =>
                               _buildPendingVideo(video),
+                            _PendingFileRow(:final file) => _buildPendingFile(
+                              file,
+                            ),
                             _AlbumRow() => _buildAlbum(chat, row, nameOf),
                           };
                         },
@@ -1432,6 +1534,22 @@ extension on _ChatViewState {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildPendingFile(PendingFile file) {
+    final colors = ChatColors.of(Theme.of(context));
+    return PendingFileBubble(
+      file: file,
+      bubbleColor: colors.mine,
+      bubbleGradient: colors.mineGradient,
+      textColor: colors.onMine,
+      onRetry: () => ChatFileSender.instance.retry(
+        _service,
+        file,
+        onError: AppToast.error,
+      ),
+      onDiscard: () => ChatFileSender.instance.discard(file),
     );
   }
 

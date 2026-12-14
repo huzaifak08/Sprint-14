@@ -177,6 +177,9 @@ class _ChatTile extends ConsumerWidget {
       if (preview.type == ChatMessageType.video && !preview.deleted) {
         previewIcon = Icons.videocam_outlined;
       }
+      if (preview.type == ChatMessageType.file && !preview.deleted) {
+        previewIcon = Icons.description_outlined;
+      }
     }
 
     return InkWell(

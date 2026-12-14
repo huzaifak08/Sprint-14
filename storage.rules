@@ -62,7 +62,9 @@ service firebase.storage {
     }
 
     // Chat files: chats/{chatId}/{messageId}, one photo (JPEG), voice
-    // note (AAC in MP4) or video (MP4, up to 50 MB) per message.
+    // note (AAC in MP4), video (MP4, up to 50 MB) or document (sent as
+    // plain bytes, so it's never shown in a browser; up to 25 MB) per
+    // message.
     // Only the two people in the chat read them; each is uploaded once and
     // never changed. Only the server deletes them (with their message, on
     // "clear chat", and when the chat is removed).
@@ -80,7 +82,9 @@ service firebase.storage {
         && ((request.resource.size < 5 * 1024 * 1024
               && request.resource.contentType in ['image/jpeg', 'audio/mp4'])
             || (request.resource.size < 50 * 1024 * 1024
-              && request.resource.contentType == 'video/mp4'));
+              && request.resource.contentType == 'video/mp4')
+            || (request.resource.size <= 25 * 1024 * 1024
+              && request.resource.contentType == 'application/octet-stream'));
     }
 
     // Everything else is denied by default.

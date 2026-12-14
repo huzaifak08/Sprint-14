@@ -188,6 +188,7 @@ abstract final class ChatMessageType {
   static const image = 'image';
   static const voice = 'voice';
   static const video = 'video';
+  static const file = 'file';
 
   /// A centred note, e.g. "Sara set messages to disappear after 7 days".
   static const system = 'system';
@@ -239,6 +240,9 @@ class ChatMessage {
 
   /// A video ([ChatMessageType.video]); [text] is its caption.
   final ChatVideo? video;
+
+  /// A document ([ChatMessageType.file]).
+  final ChatFile? file;
   final ReplyRef? replyTo;
 
   /// Server time; null while the message is still waiting to upload.
@@ -269,6 +273,7 @@ class ChatMessage {
     this.voice,
     this.playedAt,
     this.video,
+    this.file,
     this.replyTo,
     this.createdAt,
     required this.sentAt,
@@ -317,6 +322,9 @@ class ChatMessage {
     if (type == ChatMessageType.video) {
       return text.trim().isEmpty ? 'Video' : text;
     }
+    if (type == ChatMessageType.file) {
+      return file?.name ?? 'Document';
+    }
     return text;
   }
 
@@ -326,6 +334,7 @@ class ChatMessage {
     final image = map['image'];
     final voice = map['voice'];
     final video = map['video'];
+    final file = map['file'];
     final reply = map['replyTo'];
     return ChatMessage(
       id: doc.id,
@@ -345,6 +354,9 @@ class ChatMessage {
       playedAt: _time(map['playedAt']),
       video: video is Map
           ? ChatVideo.fromMap(Map<String, dynamic>.from(video))
+          : null,
+      file: file is Map
+          ? ChatFile.fromMap(Map<String, dynamic>.from(file))
           : null,
       replyTo: reply is Map
           ? ReplyRef.fromMap(Map<String, dynamic>.from(reply))
@@ -374,6 +386,7 @@ class ChatMessage {
     String? album,
     ChatVoice? voice,
     ChatVideo? video,
+    ChatFile? file,
     ReplyRef? replyTo,
     String? event,
     int? days,
@@ -387,6 +400,7 @@ class ChatMessage {
     'album': ?album,
     'voice': ?voice?.toMap(),
     'video': ?video?.toMap(),
+    'file': ?file?.toMap(),
     'replyTo': ?replyTo?.toMap(),
     'event': ?event,
     'days': ?days,
@@ -521,6 +535,68 @@ class ChatVideo {
     durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
     poster: map['poster'] ?? '',
   );
+}
+
+/// A document in a chat: the file at chats/{chatId}/{messageId}, sent as
+/// is, with its original [name] and [size] in bytes. It's downloaded only
+/// when opened.
+class ChatFile {
+  final String path;
+  final String url;
+  final String name;
+  final int size;
+
+  const ChatFile({
+    required this.path,
+    required this.url,
+    required this.name,
+    required this.size,
+  });
+
+  /// The documents that can be sent, by extension.
+  static const extensions = [
+    'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', //
+    'rtf', 'odt', 'ods', 'odp', 'zip',
+  ];
+
+  /// At most this big.
+  static const maxBytes = 25 * 1024 * 1024;
+
+  /// "pdf", "docx"... ('' if none).
+  String get extension {
+    final dot = name.lastIndexOf('.');
+    return dot < 0 || dot == name.length - 1
+        ? ''
+        : name.substring(dot + 1).toLowerCase();
+  }
+
+  static bool allowed(String name) {
+    final dot = name.lastIndexOf('.');
+    return dot >= 0 &&
+        extensions.contains(name.substring(dot + 1).toLowerCase());
+  }
+
+  Map<String, dynamic> toMap() => {
+    'path': path,
+    'url': url,
+    'name': name,
+    'size': size,
+  };
+
+  factory ChatFile.fromMap(Map<String, dynamic> map) => ChatFile(
+    path: map['path'] ?? '',
+    url: map['url'] ?? '',
+    name: map['name'] ?? '',
+    size: (map['size'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// "820 KB", "3.4 MB".
+String fileSizeLabel(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
+  final mb = bytes / (1024 * 1024);
+  return '${mb < 10 ? mb.toStringAsFixed(1) : mb.round()} MB';
 }
 
 /// A voice note in a chat: an AAC recording at chats/{chatId}/{messageId},

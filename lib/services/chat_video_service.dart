@@ -49,7 +49,7 @@ Future<VideoPick?> inspectVideo(String path) async {
 /// Deletes a picked or recorded video once it isn't needed, but only this
 /// app's own temporary copy (the picker copies videos into the app's cache;
 /// a recording lands there too): never a file in the phone's gallery.
-void deletePickedVideo(String path) {
+void deleteTempCopy(String path) {
   unawaited(() async {
     try {
       final temp = (await getTemporaryDirectory()).resolveSymbolicLinksSync();
@@ -210,7 +210,7 @@ class ChatVideoSender {
     v._task?.cancel().catchError((_) => false);
     _remove(v);
     // Not while the encoder is still reading it (stopping takes a moment).
-    if (_compressing != v) deletePickedVideo(v.source);
+    if (_compressing != v) deleteTempCopy(v.source);
   }
 
   Future<void> _run(
@@ -234,7 +234,7 @@ class ChatVideoSender {
           if (!_isPending(v)) return; // discarded while waiting
           v._prepared = await _prepare(v);
           // The shrunk copy is all that's needed now (retries reuse it).
-          deletePickedVideo(v.source);
+          deleteTempCopy(v.source);
         } finally {
           done.complete();
         }
@@ -246,12 +246,12 @@ class ChatVideoSender {
       await _upload(service, v, onError);
     } on ChatVideoException catch (e) {
       _remove(v);
-      deletePickedVideo(v.source);
+      deleteTempCopy(v.source);
       onError?.call(e.message);
     } catch (e) {
       dev.log('Chat video failed: $e', name: 'ChatVideoSender');
       if (!_isPending(v)) {
-        deletePickedVideo(v.source); // discarded while shrinking
+        deleteTempCopy(v.source); // discarded while shrinking
         return;
       }
       v.failed = true;
