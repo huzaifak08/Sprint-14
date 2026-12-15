@@ -377,8 +377,8 @@ Future<int?> showRetentionSheet(BuildContext context, int current) {
             const _SheetTitle(
               'Disappearing messages',
               subtitle:
-                  'Messages are deleted for both of you after this time, '
-                  'to keep the chat light. Applies to new messages.',
+                  'New messages are deleted from both phones after this '
+                  'time. Off keeps them in your chat history.',
             ),
             for (final days in chatRetentionOptions)
               ListTile(
@@ -394,9 +394,10 @@ Future<int?> showRetentionSheet(BuildContext context, int current) {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(switch (days) {
+                  0 => 'Messages stay on your phones',
                   1 => 'For quick, short-lived talk',
                   7 => 'Keeps this week’s conversation',
-                  _ => 'The longest messages are kept',
+                  _ => 'Keeps this month’s conversation',
                 }),
                 onTap: () => Navigator.pop(ctx, days),
               ),

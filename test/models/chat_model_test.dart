@@ -123,15 +123,23 @@ void main() {
     );
   });
 
-  test('only disappearing messages go; the longest-kept stay here', () {
+  test('only disappearing messages go; with Off they stay here', () {
     final sent = DateTime(2026, 12, 1);
-    ChatMessage kept(int days, {int driftSecs = 0}) => ChatMessage(
-      id: 'm',
-      senderId: 'a',
-      type: ChatMessageType.text,
-      sentAt: sent,
-      expireAt: sent.add(Duration(days: days, seconds: driftSecs)),
-    );
+    ChatMessage kept(int days, {int driftSecs = 0, DateTime? createdAt}) =>
+        ChatMessage(
+          id: 'm',
+          senderId: 'a',
+          type: ChatMessageType.text,
+          sentAt: sent,
+          createdAt: createdAt,
+          expireAt: sent.add(
+            Duration(days: days > 0 ? days : 30, seconds: driftSecs),
+          ),
+          disappearAt: days > 0
+              ? sent.add(Duration(days: days, seconds: driftSecs))
+              : null,
+        );
+    expect(kept(0).retentionDays, 0);
     expect(kept(1).retentionDays, 1);
     expect(kept(7, driftSecs: -3).retentionDays, 7);
     expect(kept(30).retentionDays, 30);
@@ -139,8 +147,41 @@ void main() {
     expect(kept(1).isGoneAt(sent.add(const Duration(hours: 23))), isFalse);
     expect(kept(1).isGoneAt(sent.add(const Duration(hours: 25))), isTrue);
     expect(kept(7).isGoneAt(later), isTrue);
-    expect(kept(30).isGoneAt(later), isFalse);
-    expect(kept(30).disappears, isFalse);
+    expect(kept(30).isGoneAt(later), isTrue);
+    expect(kept(0).isGoneAt(later), isFalse);
+    expect(kept(0).disappears, isFalse);
+    // Once on the server, its clock decides (the sender's was 2 h fast).
+    final server = sent.subtract(const Duration(hours: 2));
+    final m = kept(1, createdAt: server);
+    expect(m.disappearsAt, server.add(const Duration(days: 1)));
+    expect(m.isGoneAt(sent.add(const Duration(hours: 23))), isTrue);
+  });
+
+  test('a new message: Off is held 30 days on the server only', () {
+    final now = DateTime(2026, 12, 1);
+    Map<String, dynamic> doc(int days) => ChatMessage.newDoc(
+      id: 'm',
+      senderId: 'a',
+      type: ChatMessageType.text,
+      text: 'hi',
+      retentionDays: days,
+      now: now,
+    );
+    expect(
+      (doc(0)['expireAt'] as Timestamp).toDate(),
+      now.add(const Duration(days: 30)),
+    );
+    expect(doc(0).containsKey('disappearAt'), isFalse);
+    expect(doc(7)['disappearAt'], doc(7)['expireAt']);
+    expect(retentionLabel(0), 'Off');
+    expect(
+      retentionEventText('You', 0),
+      'You turned off disappearing messages',
+    );
+    expect(
+      retentionEventText('Sara', 1),
+      'Sara set messages to disappear after 24 hours',
+    );
   });
 
   test(

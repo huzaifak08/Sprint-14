@@ -1,9 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// How long messages are kept, in days. Either person can pick; 30 is the
-/// default and the most.
-const chatRetentionOptions = [1, 7, 30];
-const defaultChatRetentionDays = 30;
+/// Disappearing messages, in days: 0 is Off (the default: messages stay in
+/// the phones' history for good), or after 24 hours, 7 or 30 days. Either
+/// person can pick.
+const chatRetentionOptions = [0, 1, 7, 30];
+const defaultChatRetentionDays = 0;
+
+/// The most the server holds a message for delivery, whatever the setting.
+const chatServerDays = 30;
 
 /// How long after sending a message can still be edited.
 const chatEditWindow = Duration(hours: 1);
@@ -17,8 +21,17 @@ String voiceClock(int ms) {
   return '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
 }
 
-/// "24 hours" / "7 days".
-String retentionLabel(int days) => days == 1 ? '24 hours' : '$days days';
+/// "Off" / "24 hours" / "7 days".
+String retentionLabel(int days) => switch (days) {
+  <= 0 => 'Off',
+  1 => '24 hours',
+  _ => '$days days',
+};
+
+/// The note when someone changes disappearing messages.
+String retentionEventText(String who, int days) => days <= 0
+    ? '$who turned off disappearing messages'
+    : '$who set messages to disappear after ${retentionLabel(days)}';
 
 /// A stored time: a Firestore Timestamp, or milliseconds (the phone's own
 /// chat history keeps times as numbers).
@@ -54,6 +67,8 @@ class ChatThread {
   /// A business both belong to (the one it was started from, or another
   /// they still share).
   final String businessId;
+
+  /// Disappearing messages: 0 (Off), or 1, 7 or 30 days.
   final int retentionDays;
 
   /// The latest message this phone shows (from its own history).
@@ -252,7 +267,7 @@ class ChatPreview {
     event: m.event,
     days: m.event == ChatEvent.missed ? m.missed : m.days,
     at: m.time,
-    expireAt: m.expireAt,
+    expireAt: m.disappearsAt,
   );
 
   @override
@@ -344,7 +359,13 @@ class ChatMessage {
 
   /// The sender's clock when sent (shown until [createdAt] arrives).
   final DateTime sentAt;
+
+  /// When the server lets it go (its delivery buffer, 30 days at most).
   final DateTime? expireAt;
+
+  /// Set only on disappearing messages: when it goes from the phones too
+  /// (by the sender's clock; see [disappearsAt]).
+  final DateTime? disappearAt;
   final DateTime? editedAt;
   final DateTime? deletedAt;
 
@@ -376,6 +397,7 @@ class ChatMessage {
     this.createdAt,
     required this.sentAt,
     this.expireAt,
+    this.disappearAt,
     this.editedAt,
     this.deletedAt,
     this.updatedAt,
@@ -393,25 +415,36 @@ class ChatMessage {
   /// Not yet on the server.
   bool get isPending => status == ChatSendStatus.pending;
 
-  /// How many days it was sent to last (1, 7 or 30): its expiry minus when
-  /// it was sent, both by the sender's clock, snapped to the choices.
+  /// Its disappearing setting when sent: 0 (Off), or 1, 7 or 30 days (its
+  /// [disappearAt] minus when it was sent, both by the sender's clock,
+  /// snapped to the choices).
   int get retentionDays {
-    final e = expireAt;
-    if (e == null) return defaultChatRetentionDays;
+    final e = disappearAt;
+    if (e == null) return 0;
     final days = e.difference(sentAt).inMinutes / (24 * 60);
-    return chatRetentionOptions.reduce(
-      (best, d) => (d - days).abs() < (best - days).abs() ? d : best,
-    );
+    return chatRetentionOptions
+        .where((d) => d > 0)
+        .reduce((best, d) => (d - days).abs() < (best - days).abs() ? d : best);
   }
 
-  /// A disappearing message (24 hours or 7 days). Messages kept the
-  /// longest stay in this phone's history after the server lets them go.
-  bool get disappears => retentionDays < defaultChatRetentionDays;
+  /// A disappearing message. The others stay in this phone's history after
+  /// the server lets them go.
+  bool get disappears => disappearAt != null;
+
+  /// When a disappearing message goes: by the server's clock once it's
+  /// there (a phone's clock may be wrong), else by the sender's.
+  DateTime? get disappearsAt {
+    if (disappearAt == null) return null;
+    final at = createdAt;
+    return at == null ? disappearAt : at.add(Duration(days: retentionDays));
+  }
 
   /// Gone from this phone: a disappearing message past its time. The
   /// server deletes it too, but that can run up to a day late.
-  bool isGoneAt(DateTime now) =>
-      disappears && expireAt != null && !now.isBefore(expireAt!);
+  bool isGoneAt(DateTime now) {
+    final at = disappearsAt;
+    return at != null && !now.isBefore(at);
+  }
 
   bool isMine(String me) => senderId == me;
 
@@ -504,6 +537,7 @@ class ChatMessage {
       createdAt: _time(map['createdAt']),
       sentAt: _time(map['sentAt']) ?? DateTime.now(),
       expireAt: _time(map['expireAt']),
+      disappearAt: _time(map['disappearAt']),
       editedAt: _time(map['editedAt']),
       deletedAt: _time(map['deletedAt']),
       updatedAt: _time(map['updatedAt']),
@@ -514,7 +548,9 @@ class ChatMessage {
     );
   }
 
-  /// The document for a new message. [now] is this phone's clock.
+  /// The document for a new message. [now] is this phone's clock;
+  /// [retentionDays] the chat's disappearing setting (0: Off, held on the
+  /// server for [chatServerDays] only).
   static Map<String, dynamic> newDoc({
     required String id,
     required String senderId,
@@ -548,7 +584,13 @@ class ChatMessage {
     'createdAt': FieldValue.serverTimestamp(),
     'updatedAt': FieldValue.serverTimestamp(),
     'sentAt': Timestamp.fromDate(now),
-    'expireAt': Timestamp.fromDate(now.add(Duration(days: retentionDays))),
+    'expireAt': Timestamp.fromDate(
+      now.add(
+        Duration(days: retentionDays > 0 ? retentionDays : chatServerDays),
+      ),
+    ),
+    if (retentionDays > 0)
+      'disappearAt': Timestamp.fromDate(now.add(Duration(days: retentionDays))),
   };
 }
 

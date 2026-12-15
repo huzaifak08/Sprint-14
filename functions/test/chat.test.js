@@ -17,6 +17,10 @@ test('previews: text, product, deleted and disappearing-message notes', () => {
     previewOf(msg({ type: 'system', event: 'retention', days: 1 }), 'Sara'),
     'Sara set messages to disappear after 24 hours',
   );
+  assert.strictEqual(
+    previewOf(msg({ type: 'system', event: 'retention', days: 0 }), 'Sara'),
+    'Sara turned off disappearing messages',
+  );
   assert.strictEqual(previewOf(msg({ text: 'x'.repeat(200) })).length, 140);
 });
 
@@ -97,12 +101,15 @@ test('an older message landing late keeps the newer preview', () => {
   assert.strictEqual(next.preview.id, 'm3');
 });
 
-test('previews carry expiry, time and the system event', () => {
+test('previews carry when it disappears, time and the system event', () => {
   const at = new Date('2026-12-14T10:00:00Z');
   const exp = new Date('2026-12-15T10:00:00Z');
-  const fx = messageEffects(chat(), 'm1', null, msg({ createdAt: at, expireAt: exp }));
+  const fx = messageEffects(chat(), 'm1', null, msg({ createdAt: at, expireAt: exp, disappearAt: exp }));
   assert.strictEqual(fx.preview.at, at);
   assert.strictEqual(fx.preview.expireAt, exp);
+  // Disappearing messages Off: only the server lets it go.
+  const kept = messageEffects(chat(), 'm2', null, msg({ createdAt: at, expireAt: exp }));
+  assert.strictEqual(kept.preview.expireAt, undefined);
   const note = messageEffects(chat(), 'n1', null, msg({ type: 'system', event: 'retention', days: 7 }));
   assert.strictEqual(note.preview.event, 'retention');
   assert.strictEqual(note.preview.days, 7);
@@ -225,7 +232,8 @@ function fakeDb(docs) {
 test('a new message from a wrong clock is re-timed, and so is its preview', async () => {
   const m = {
     senderId: 'a', type: 'text', text: 'hi',
-    sentAt: ts(T0 + 2 * DAY), expireAt: ts(T0 + 9 * DAY), createdAt: ts(T0), updatedAt: ts(T0),
+    sentAt: ts(T0 + 2 * DAY), expireAt: ts(T0 + 9 * DAY), disappearAt: ts(T0 + 9 * DAY),
+    createdAt: ts(T0), updatedAt: ts(T0),
   };
   const pushes = [];
   const db = fakeDb({ 'chats/a_b': chat(), 'chats/a_b/messages/m1': m });
@@ -235,6 +243,7 @@ test('a new message from a wrong clock is re-timed, and so is its preview', asyn
   });
   const msgWrite = db.writes.find(([p]) => p === 'chats/a_b/messages/m1');
   assert.strictEqual(msgWrite[1].expireAt.toMillis(), T0 + 7 * DAY);
+  assert.strictEqual(msgWrite[1].disappearAt.toMillis(), T0 + 7 * DAY);
   const chatWrite = db.writes.find(([p]) => p === 'chats/a_b');
   assert.strictEqual(chatWrite[1].lastMessage.expireAt.toMillis(), T0 + 7 * DAY);
   assert.strictEqual(chatWrite[1].changedAt.toMillis(), T0);
@@ -249,6 +258,15 @@ test('a new message from a wrong clock is re-timed, and so is its preview', asyn
     chatId: 'a_b', messageId: 'm1', before: m, after: { ...m, expireAt: ts(T0 + 7 * DAY) },
   });
   assert.deepStrictEqual(again.writes, []);
+
+  // Disappearing Off: only the server's 30 days are re-timed.
+  const off = { ...m, expireAt: ts(T0 + 32 * DAY) };
+  delete off.disappearAt;
+  const offDb = fakeDb({ 'chats/a_b': chat(), 'chats/a_b/messages/m1': off });
+  await onMessageWritten(offDb, { chatId: 'a_b', messageId: 'm1', before: null, after: off });
+  const offWrite = offDb.writes.find(([p]) => p === 'chats/a_b/messages/m1');
+  assert.deepStrictEqual(Object.keys(offWrite[1]), ['expireAt']);
+  assert.strictEqual(offWrite[1].expireAt.toMillis(), T0 + 30 * DAY);
 
   // Gone before the trigger ran: the message isn't recreated.
   const gone = fakeDb({ 'chats/a_b': chat() });

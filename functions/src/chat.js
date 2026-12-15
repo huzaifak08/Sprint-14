@@ -11,8 +11,9 @@ const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { logger } = require('firebase-functions/v2');
 
-/** "24 hours" / "7 days". */
+/** "Off" / "24 hours" / "7 days". */
 function retentionLabel(days) {
+  if (!days) return 'Off';
   return days === 1 ? '24 hours' : `${days} days`;
 }
 
@@ -41,6 +42,7 @@ function previewOf(m, senderName = '') {
   }
   if (m.type === 'system' && m.event === 'retention') {
     const who = senderName || 'Someone';
+    if (!m.days) return `${who} turned off disappearing messages`;
     return `${who} set messages to disappear after ${retentionLabel(m.days)}`;
   }
   const text = (m.text || '').replace(/\s+/g, ' ').trim();
@@ -55,13 +57,16 @@ function millisOf(t) {
   return typeof t === 'number' ? t : null;
 }
 
-/** How long messages can be kept, in days (the app's choices). */
+/**
+ * How long the server holds messages, in days: the disappearing choices
+ * (a message that doesn't disappear is held 30 days for delivery).
+ */
 const RETENTION_DAYS = [1, 7, 30];
 
 /**
- * How many days message [m] was sent to last: its expireAt minus its sentAt.
- * Both come from the sender's clock, so a phone set wrong doesn't matter.
- * Snapped to the nearest of [RETENTION_DAYS]; 30 when unknown.
+ * How many days the server holds message [m]: its expireAt minus its
+ * sentAt. Both come from the sender's clock, so a phone set wrong doesn't
+ * matter. Snapped to the nearest of [RETENTION_DAYS]; 30 when unknown.
  */
 function retentionOf(m) {
   const sent = millisOf(m && m.sentAt);
@@ -212,7 +217,8 @@ function previewDoc(messageId, m, senderName = '') {
   if (m.event) p.event = m.event;
   if (m.days != null) p.days = m.days;
   if (m.createdAt) p.at = m.createdAt;
-  if (m.expireAt) p.expireAt = m.expireAt;
+  // When it disappears from the phones (only disappearing messages).
+  if (m.disappearAt) p.expireAt = m.disappearAt;
   return p;
 }
 
@@ -296,7 +302,11 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
   if (gone && deleteFile) await deleteFile(gone);
   if (!after) return null; // deleted: nothing on the chat moves
   const expireAt = before ? null : correctedExpiry(after);
-  if (expireAt) after = { ...after, expireAt };
+  // A disappearing message goes from the phones at the same time.
+  const corrected = expireAt
+    ? { expireAt, ...(after.disappearAt ? { disappearAt: expireAt } : {}) }
+    : null;
+  if (corrected) after = { ...after, ...corrected };
   const chatRef = db.collection('chats').doc(chatId);
   const messageRef = chatRef.collection('messages').doc(messageId);
   const sender = await db.collection('users').doc(after.senderId).get();
@@ -324,7 +334,7 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
     if (Object.keys(update).length) tx.update(chatRef, update);
     // Rewriting the message runs this trigger again, as an update that
     // changes nothing on the chat.
-    if (messageSnap && messageSnap.exists) tx.update(messageRef, { expireAt });
+    if (messageSnap && messageSnap.exists) tx.update(messageRef, corrected);
     return effects;
   });
 

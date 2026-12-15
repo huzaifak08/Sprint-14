@@ -448,7 +448,7 @@ const CHAT = 'owner_sam'; // ids sorted
 const inDays = (d) => Timestamp.fromMillis(Date.now() + d * 86400e3);
 const newChat = (by, extra = {}) => ({
   members: ['owner', 'sam'], businessId: BID, createdBy: by,
-  createdAt: serverTimestamp(), retentionDays: 30, ...extra,
+  createdAt: serverTimestamp(), retentionDays: 0, ...extra,
 });
 const textMsg = (id, by, extra = {}) => ({
   id, senderId: by, type: 'text', text: 'hi', createdAt: serverTimestamp(),
@@ -474,6 +474,8 @@ async function seedChat() {
 }
 
 test('chats: only two members of the same business can open one', async () => {
+  // Disappearing messages start Off.
+  await assertFails(setDoc(doc(as('sam'), 'chats', CHAT), newChat('sam', { retentionDays: 30 })));
   await assertSucceeds(setDoc(doc(as('sam'), 'chats', CHAT), newChat('sam')));
   // Not sorted, not me, someone outside the business, a pending invitee.
   await assertFails(setDoc(doc(as('sam'), 'chats', 'sam_owner'), newChat('sam', { members: ['sam', 'owner'] })));
@@ -494,6 +496,7 @@ test('chats: only the two people read; each marks only their own side', async ()
   await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { 'unread.owner': 0 }));
   await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { 'unread.sam': 5 }));
   await assertSucceeds(updateDoc(doc(as('owner'), 'chats', CHAT), { retentionDays: 7 }));
+  await assertSucceeds(updateDoc(doc(as('owner'), 'chats', CHAT), { retentionDays: 0 }));
   await assertFails(updateDoc(doc(as('owner'), 'chats', CHAT), { retentionDays: 365 }));
   await assertFails(updateDoc(doc(as('owner'), 'chats', CHAT), { lastMessage: { text: 'x' } }));
   await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { mutedBy: ['sam'] }));
@@ -528,6 +531,15 @@ test('messages: members send as themselves, with a bounded expiry', async () => 
   await assertSucceeds(setDoc(doc(as('owner'), col, 'm6'), {
     ...textMsg('m6', 'owner'), type: 'system', text: '', event: 'retention', days: 7,
   }));
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'm6off'), {
+    ...textMsg('m6off', 'owner'), type: 'system', text: '', event: 'retention', days: 0,
+  }));
+  // Disappearing: it goes from the phones when it goes from the server.
+  const week = inDays(7);
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'd1'), textMsg('d1', 'owner', { expireAt: week, disappearAt: week })));
+  await assertFails(setDoc(doc(as('owner'), col, 'd2'), textMsg('d2', 'owner', { expireAt: week, disappearAt: inDays(30) })));
+  // And can't be changed after.
+  await assertFails(updateDoc(doc(as('owner'), col, 'd1'), upd({ disappearAt: inDays(1) })));
   // Only the known system notes; updatedAt is the server's time.
   await assertFails(setDoc(doc(as('owner'), col, 'm8'), {
     ...textMsg('m8', 'owner'), type: 'system', text: '', event: 'cleared',

@@ -13,7 +13,7 @@ final _t0 = DateTime(2026, 12, 14, 10);
   String by = 'b',
   int min = 0,
   String text = 'hi',
-  int days = 30,
+  int days = 0, // disappearing after; 0: Off
   Map<String, dynamic> extra = const {},
 }) {
   final at = _t0.add(Duration(minutes: min));
@@ -27,7 +27,11 @@ final _t0 = DateTime(2026, 12, 14, 10);
       'createdAt': Timestamp.fromDate(at),
       'updatedAt': Timestamp.fromDate(at),
       'sentAt': Timestamp.fromDate(at),
-      'expireAt': Timestamp.fromDate(at.add(Duration(days: days))),
+      'expireAt': Timestamp.fromDate(
+        at.add(Duration(days: days > 0 ? days : 30)),
+      ),
+      if (days > 0)
+        'disappearAt': Timestamp.fromDate(at.add(Duration(days: days))),
       ...extra,
     },
   );
@@ -107,10 +111,11 @@ void main() {
     expect((await store.newest(_chat, 10)).map((m) => m.id), ['m3']);
   });
 
-  test('disappearing messages go; the longest-kept stay', () async {
+  test('disappearing messages go; the others stay', () async {
     await store.ingest(_chat, [
       _server('short', days: 1),
-      _server('long', min: 1, days: 30),
+      _server('month', min: 2, days: 30),
+      _server('long', min: 1),
     ]);
     await store.purgeGone(_t0.add(const Duration(days: 40)));
     expect((await store.newest(_chat, 10)).map((m) => m.id), ['long']);

@@ -456,8 +456,8 @@ class _ChatViewState extends ConsumerState<ChatView>
   void _scheduleExpiry(List<ChatMessage> messages, DateTime now) {
     DateTime? next;
     for (final m in messages) {
-      final e = m.expireAt;
-      if (!m.disappears || e == null) continue;
+      final e = m.disappearsAt;
+      if (e == null) continue;
       if (next == null || e.isBefore(next)) next = e;
     }
     if (next == _nextExpiry) return;
@@ -992,7 +992,7 @@ class _ChatViewState extends ConsumerState<ChatView>
                       otherId: widget.otherId,
                       fallback: [
                         ?businessName,
-                        if (chat.retentionDays < defaultChatRetentionDays)
+                        if (chat.retentionDays > 0)
                           retentionLabel(chat.retentionDays),
                       ].join('  •  '),
                     ),
@@ -1245,7 +1245,7 @@ class _ChatViewState extends ConsumerState<ChatView>
       return 'You no longer share a business. This chat is kept on this '
           'phone; new messages can\'t be sent.';
     }
-    if (chat.retentionDays >= defaultChatRetentionDays) {
+    if (chat.retentionDays <= 0) {
       return 'Messages are kept on your phones. Either of you can turn on '
           'disappearing messages.';
     }
@@ -1271,10 +1271,7 @@ class _ChatViewState extends ConsumerState<ChatView>
         );
       }
       final who = m.isMine(me) ? 'You' : nameOf(m.senderId);
-      return SystemNote(
-        text:
-            '$who set messages to disappear after ${retentionLabel(m.days ?? defaultChatRetentionDays)}',
-      );
+      return SystemNote(text: retentionEventText(who, m.days ?? 0));
     }
     final mine = m.isMine(me);
     final key = _keys.putIfAbsent(m.id, () => GlobalKey());

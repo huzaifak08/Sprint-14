@@ -457,7 +457,8 @@ service cloud.firestore {
           && uid() in d.members
           && d.createdBy == uid()
           && d.createdAt == request.time
-          && d.retentionDays == 30
+          // Disappearing messages start Off.
+          && d.retentionDays == 0
           && memberOf(d.businessId, d.members[0])
           && memberOf(d.businessId, d.members[1]);
       }
@@ -482,7 +483,7 @@ service cloud.firestore {
               || (ownKeyOnly('readAt') && d.readAt[uid()] == request.time))
           && (!changed.hasAny(['unread'])
               || (ownKeyOnly('unread') && d.unread[uid()] == 0))
-          && (!changed.hasAny(['retentionDays']) || d.retentionDays in [1, 7, 30])
+          && (!changed.hasAny(['retentionDays']) || d.retentionDays in [0, 1, 7, 30])
           && (!changed.hasAny(['mutedBy']) || ownEntryOnly('mutedBy'));
       }
 
@@ -505,7 +506,7 @@ service cloud.firestore {
           return d.keys().hasOnly([
               'id', 'senderId', 'type', 'text', 'product', 'image', 'album',
               'voice', 'video', 'file', 'replyTo', 'createdAt', 'updatedAt', 'sentAt',
-              'expireAt', 'event', 'days'])
+              'expireAt', 'disappearAt', 'event', 'days'])
             // Photos sent together share an album id.
             && (d.get('album', null) == null
                 || (d.type == 'image' && d.album is string && d.album.size() <= 64))
@@ -522,6 +523,9 @@ service cloud.firestore {
             && d.expireAt is timestamp
             && d.expireAt > d.sentAt
             && d.expireAt <= d.sentAt + duration.value(31, 'd')
+            // A disappearing message goes from the server and the phones
+            // at the same time; others stay on the phones.
+            && (d.get('disappearAt', null) == null || d.disappearAt == d.expireAt)
             && d.get('text', '') is string
             && d.get('text', '').size() <= 4000
             && (d.get('replyTo', null) == null || isReplyRef(d.replyTo))
@@ -531,7 +535,7 @@ service cloud.firestore {
                 || (d.type == 'voice' && isChatVoice(d.get('voice', null), messageId))
                 || (d.type == 'video' && isChatVideo(d.get('video', null), messageId))
                 || (d.type == 'file' && d.text == '' && isChatFile(d.get('file', null), messageId))
-                || (d.type == 'system' && d.event == 'retention' && d.days in [1, 7, 30]));
+                || (d.type == 'system' && d.event == 'retention' && d.days in [0, 1, 7, 30]));
         }
 
         // Message ids are UUIDs: also safe to put inside a pattern below.

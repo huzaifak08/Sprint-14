@@ -197,9 +197,7 @@ class _ChatTile extends ConsumerWidget {
             'reaching this phone';
         previewIcon = Icons.history_toggle_off_rounded;
       } else if (preview.event == ChatEvent.retention && preview.days != null) {
-        previewText =
-            '$who set messages to disappear after '
-            '${retentionLabel(preview.days!)}';
+        previewText = retentionEventText(who, preview.days!);
         previewIcon = Icons.timer_outlined;
       } else {
         previewText = preview.text;

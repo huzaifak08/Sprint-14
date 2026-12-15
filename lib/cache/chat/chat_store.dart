@@ -299,7 +299,8 @@ class ChatStore {
       'sender_id': m.senderId,
       'created_at': m.createdAt?.millisecondsSinceEpoch,
       'sent_at': m.sentAt.millisecondsSinceEpoch,
-      'expire_at': m.expireAt?.millisecondsSinceEpoch,
+      // When it goes from this phone (disappearing), or from the server.
+      'expire_at': (m.disappearsAt ?? m.expireAt)?.millisecondsSinceEpoch,
       'keep': m.disappears ? 0 : 1,
       'status': status.name,
       'search': _searchText(json),
