@@ -452,8 +452,10 @@ const newChat = (by, extra = {}) => ({
 });
 const textMsg = (id, by, extra = {}) => ({
   id, senderId: by, type: 'text', text: 'hi', createdAt: serverTimestamp(),
-  sentAt: Timestamp.now(), expireAt: inDays(30), ...extra,
+  updatedAt: serverTimestamp(), sentAt: Timestamp.now(), expireAt: inDays(30), ...extra,
 });
+// Every message update stamps updatedAt (phones sync from it).
+const upd = (fields) => ({ ...fields, updatedAt: serverTimestamp() });
 // What Firebase Storage gives for chats/{chat}/{id} in this project's bucket.
 const BUCKET_URL = 'https://firebasestorage.googleapis.com/v0/b/sprint14-d3ab2.firebasestorage.app/o/';
 const fileUrl = (id, chat = CHAT) =>
@@ -467,6 +469,7 @@ async function seedChat() {
     });
     await setDoc(doc(db, `chats/${CHAT}/messages/old`), textMsg('old', 'sam', { createdAt: hoursAgo(2) }));
     await setDoc(doc(db, `chats/${CHAT}/messages/new`), textMsg('new', 'sam', { createdAt: hoursAgo(0) }));
+    await setDoc(doc(db, `chats/${CHAT}/messages/stale`), textMsg('stale', 'sam', { createdAt: hoursAgo(49) }));
   });
 }
 
@@ -496,6 +499,22 @@ test('chats: only the two people read; each marks only their own side', async ()
   await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { mutedBy: ['sam'] }));
   await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { mutedBy: ['sam', 'owner'] }));
   await assertFails(deleteDoc(doc(as('owner'), 'chats', CHAT)));
+  // Server-kept sync markers.
+  await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { messageCount: 99 }));
+  await assertFails(updateDoc(doc(as('sam'), 'chats', CHAT), { changedAt: serverTimestamp() }));
+});
+
+test('chats: "delivered up to" is my own, past, and only moves forward', async () => {
+  await seedChat();
+  const chat = (uid) => doc(as(uid), 'chats', CHAT);
+  await assertSucceeds(updateDoc(chat('sam'), { 'deliveredAt.sam': hoursAgo(1) }));
+  await assertSucceeds(updateDoc(chat('sam'), { 'deliveredAt.sam': serverTimestamp() }));
+  // Backwards, the same again, someone else's, the future, not a time.
+  await assertFails(updateDoc(chat('sam'), { 'deliveredAt.sam': hoursAgo(1) }));
+  await assertFails(updateDoc(chat('owner'), { 'deliveredAt.sam': serverTimestamp() }));
+  await assertFails(updateDoc(chat('owner'), { 'deliveredAt.owner': Timestamp.fromMillis(Date.now() + 3600e3) }));
+  await assertFails(updateDoc(chat('owner'), { 'deliveredAt.owner': 5 }));
+  await assertFails(updateDoc(chat('sara'), { 'deliveredAt.sara': serverTimestamp() }));
 });
 
 test('messages: members send as themselves, with a bounded expiry', async () => {
@@ -509,10 +528,13 @@ test('messages: members send as themselves, with a bounded expiry', async () => 
   await assertSucceeds(setDoc(doc(as('owner'), col, 'm6'), {
     ...textMsg('m6', 'owner'), type: 'system', text: '', event: 'retention', days: 7,
   }));
-  // "Cleared" notes are written by the server only.
+  // Only the known system notes; updatedAt is the server's time.
   await assertFails(setDoc(doc(as('owner'), col, 'm8'), {
     ...textMsg('m8', 'owner'), type: 'system', text: '', event: 'cleared',
   }));
+  await assertFails(setDoc(doc(as('owner'), col, 'm9'), textMsg('m9', 'owner', { updatedAt: Timestamp.now() })));
+  const { updatedAt, ...noStamp } = textMsg('m10', 'owner');
+  await assertFails(setDoc(doc(as('owner'), col, 'm10'), noStamp));
   await assertSucceeds(setDoc(doc(as('owner'), col, 'm7'), {
     ...textMsg('m7', 'owner'), type: 'product', text: '',
     product: { productId: 'p1', businessId: BID, title: 'Shirt', price: 10 },
@@ -539,24 +561,28 @@ test('messages: a photo points at its own file in this chat', async () => {
   await assertFails(setDoc(doc(as('owner'), col, 'p5'), photo('p5', { cost: 1 })));
   await assertFails(setDoc(doc(as('owner'), col, 'p6'), { ...photo('p6'), image: null }));
   // Delete for everyone removes the photo.
-  await assertFails(updateDoc(doc(as('owner'), col, 'p1'), { deletedAt: serverTimestamp(), text: '' }));
-  await assertSucceeds(updateDoc(doc(as('owner'), col, 'p1'), {
+  await assertFails(updateDoc(doc(as('owner'), col, 'p1'), upd({ deletedAt: serverTimestamp(), text: '' })));
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'p1'), upd({
     deletedAt: serverTimestamp(), text: '', image: deleteField(),
-  }));
+  })));
 });
 
-test('messages: edit own within an hour, delete own any time, hide for me', async () => {
+test('messages: edit own within an hour, delete own within 2 days', async () => {
   await seedChat();
   const col = `chats/${CHAT}/messages`;
-  await assertSucceeds(updateDoc(doc(as('sam'), col, 'new'), { text: 'fixed', editedAt: serverTimestamp() }));
-  await assertFails(updateDoc(doc(as('sam'), col, 'old'), { text: 'late', editedAt: serverTimestamp() }));
-  await assertFails(updateDoc(doc(as('owner'), col, 'new'), { text: 'not mine', editedAt: serverTimestamp() }));
-  await assertFails(updateDoc(doc(as('owner'), col, 'old'), { deletedAt: serverTimestamp(), text: '' }));
-  await assertSucceeds(updateDoc(doc(as('sam'), col, 'old'), { deletedAt: serverTimestamp(), text: '' }));
-  await assertFails(updateDoc(doc(as('sam'), col, 'old'), { text: 'back', editedAt: serverTimestamp() }));
-  await assertSucceeds(updateDoc(doc(as('owner'), col, 'new'), { hiddenFor: ['owner'] }));
-  await assertFails(updateDoc(doc(as('owner'), col, 'new'), { hiddenFor: ['owner', 'sam'] }));
-  // Nobody deletes messages directly ("clear chat" runs on the server).
+  await assertSucceeds(updateDoc(doc(as('sam'), col, 'new'), upd({ text: 'fixed', editedAt: serverTimestamp() })));
+  // Without the updatedAt stamp: refused.
+  await assertFails(updateDoc(doc(as('sam'), col, 'new'), { text: 'fixed2', editedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(as('sam'), col, 'old'), upd({ text: 'late', editedAt: serverTimestamp() })));
+  await assertFails(updateDoc(doc(as('owner'), col, 'new'), upd({ text: 'not mine', editedAt: serverTimestamp() })));
+  await assertFails(updateDoc(doc(as('owner'), col, 'old'), upd({ deletedAt: serverTimestamp(), text: '' })));
+  await assertSucceeds(updateDoc(doc(as('sam'), col, 'old'), upd({ deletedAt: serverTimestamp(), text: '' })));
+  await assertFails(updateDoc(doc(as('sam'), col, 'old'), upd({ text: 'back', editedAt: serverTimestamp() })));
+  // Older than 2 days: too late to delete for everyone.
+  await assertFails(updateDoc(doc(as('sam'), col, 'stale'), upd({ deletedAt: serverTimestamp(), text: '' })));
+  // "Delete for me" lives on the phone now.
+  await assertFails(updateDoc(doc(as('owner'), col, 'new'), upd({ hiddenFor: ['owner'] })));
+  // Nobody deletes messages directly.
   await assertFails(deleteDoc(doc(as('sara'), col, 'new')));
   await assertFails(deleteDoc(doc(as('owner'), col, 'new')));
   await assertFails(deleteDoc(doc(as('sam'), col, 'new')));
@@ -574,14 +600,14 @@ test('voice notes: own file, bounded length, played once by the other', async ()
   await assertFails(setDoc(doc(as('owner'), col, 'v3'), voice('v3', { path: `chats/${CHAT}/v1` })));
   await assertFails(setDoc(doc(as('owner'), col, 'v4'), voice('v4', { waveform: Array(65).fill(1) })));
   // Played: by the other person only, once.
-  await assertFails(updateDoc(doc(as('owner'), col, 'v1'), { playedAt: serverTimestamp() }));
-  await assertSucceeds(updateDoc(doc(as('sam'), col, 'v1'), { playedAt: serverTimestamp() }));
-  await assertFails(updateDoc(doc(as('sam'), col, 'v1'), { playedAt: serverTimestamp() }));
-  await assertFails(updateDoc(doc(as('sam'), col, 'new'), { playedAt: serverTimestamp() })); // not a voice note
+  await assertFails(updateDoc(doc(as('owner'), col, 'v1'), upd({ playedAt: serverTimestamp() })));
+  await assertSucceeds(updateDoc(doc(as('sam'), col, 'v1'), upd({ playedAt: serverTimestamp() })));
+  await assertFails(updateDoc(doc(as('sam'), col, 'v1'), upd({ playedAt: serverTimestamp() })));
+  await assertFails(updateDoc(doc(as('sam'), col, 'new'), upd({ playedAt: serverTimestamp() }))); // not a voice note
   // Delete for everyone removes the recording.
-  await assertSucceeds(updateDoc(doc(as('owner'), col, 'v1'), {
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'v1'), upd({
     deletedAt: serverTimestamp(), text: '', voice: deleteField(),
-  }));
+  })));
 });
 
 test('videos: own file, bounded length and poster', async () => {
@@ -601,12 +627,12 @@ test('videos: own file, bounded length and poster', async () => {
   await assertFails(setDoc(doc(as('owner'), col, 'm5'), video('m5', { width: 0 })));
   await assertFails(setDoc(doc(as('owner'), col, 'm6'), { ...video('m6'), album: 'a1' }));
   // Delete for everyone removes the video.
-  await assertFails(updateDoc(doc(as('owner'), col, 'm1'), {
+  await assertFails(updateDoc(doc(as('owner'), col, 'm1'), upd({
     deletedAt: serverTimestamp(), text: '',
-  }));
-  await assertSucceeds(updateDoc(doc(as('owner'), col, 'm1'), {
+  })));
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'm1'), upd({
     deletedAt: serverTimestamp(), text: '', video: deleteField(),
-  }));
+  })));
 });
 
 test('documents: own file, known kinds, at most 25 MB', async () => {
@@ -622,9 +648,9 @@ test('documents: own file, known kinds, at most 25 MB', async () => {
   await assertFails(setDoc(doc(as('owner'), col, 'd4'), file('d4', { size: 26 * 1024 * 1024 })));
   await assertFails(setDoc(doc(as('owner'), col, 'd5'), file('d5', { path: `chats/${CHAT}/d1` })));
   await assertFails(setDoc(doc(as('owner'), col, 'd6'), { ...file('d6'), text: 'hi' }));
-  await assertSucceeds(updateDoc(doc(as('owner'), col, 'd1'), {
+  await assertSucceeds(updateDoc(doc(as('owner'), col, 'd1'), upd({
     deletedAt: serverTimestamp(), text: '', file: deleteField(),
-  }));
+  })));
 });
 
 test('media addresses: only this chat\'s own file in this project\'s bucket', async () => {

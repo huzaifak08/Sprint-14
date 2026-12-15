@@ -20,6 +20,15 @@ class ChatColors {
   final Color? theirsBorder;
   final Color muted;
 
+  /// Blue "read" ticks on my bubble: bright cyan on a dark bubble, deep
+  /// blue on a light one, so they stand apart from the grey ones.
+  Color get readTick => onMine.computeLuminance() > 0.5
+      ? const Color(0xFF7DF9FF)
+      : const Color(0xFF0B57D0);
+
+  /// Read ticks on the dark pill over a photo or video.
+  static const readOnPhoto = Color(0xFF53BDEB);
+
   const ChatColors._({
     this.mineGradient,
     required this.mine,
@@ -89,6 +98,9 @@ class MessageBubble extends StatelessWidget {
   /// The other's voice note started playing for the first time.
   final VoidCallback? onVoicePlayed;
 
+  /// My message's ticks (null for theirs).
+  final ChatTick? tick;
+
   const MessageBubble({
     super.key,
     required this.chatId,
@@ -104,6 +116,7 @@ class MessageBubble extends StatelessWidget {
     this.onPhotoTap,
     this.onVoicePlayed,
     this.onVideoTap,
+    this.tick,
   });
 
   /// Hero tag shared by a photo bubble and its full-screen view.
@@ -202,8 +215,9 @@ class MessageBubble extends StatelessWidget {
                     : PhotoMetaPill(
                         child: _Meta(
                           message: message,
-                          mine: mine,
+                          tick: tick,
                           color: Colors.white,
+                          readColor: ChatColors.readOnPhoto,
                         ),
                       ),
               ),
@@ -222,8 +236,9 @@ class MessageBubble extends StatelessWidget {
                     : PhotoMetaPill(
                         child: _Meta(
                           message: message,
-                          mine: mine,
+                          tick: tick,
                           color: Colors.white,
+                          readColor: ChatColors.readOnPhoto,
                         ),
                       ),
               ),
@@ -239,7 +254,12 @@ class MessageBubble extends StatelessWidget {
                   : (isGlass(theme)
                         ? const Color(0xFF0A84FF)
                         : theme.colorScheme.primary),
-              meta: _Meta(message: message, mine: mine, color: fg),
+              meta: _Meta(
+                message: message,
+                tick: tick,
+                color: fg,
+                readColor: colors.readTick,
+              ),
               onFirstPlay: onVoicePlayed,
             )
           else if (isFile)
@@ -248,14 +268,24 @@ class MessageBubble extends StatelessWidget {
               file: message.file!,
               mine: mine,
               foreground: fg,
-              meta: _Meta(message: message, mine: mine, color: fg),
+              meta: _Meta(
+                message: message,
+                tick: tick,
+                color: fg,
+                readColor: colors.readTick,
+              ),
             )
           else if (hasText)
             _textWithMeta(context, fg, colors, text: message.text)
           else if (!isPhoto)
             Align(
               alignment: Alignment.centerRight,
-              child: _Meta(message: message, mine: mine, color: fg),
+              child: _Meta(
+                message: message,
+                tick: tick,
+                color: fg,
+                readColor: colors.readTick,
+              ),
             ),
         ],
       );
@@ -324,7 +354,7 @@ class MessageBubble extends StatelessWidget {
     final metaWidth =
         58.0 +
         (message.isEdited ? 40 : 0) +
-        (mine && !message.isDeleted ? 18 : 0);
+        (tick != null && !message.isDeleted ? 18 : 0);
     return Stack(
       children: [
         Padding(
@@ -372,20 +402,33 @@ class MessageBubble extends StatelessWidget {
               ? 6
               : 0,
           bottom: 0,
-          child: _Meta(message: message, mine: mine, color: fg),
+          child: _Meta(
+            message: message,
+            tick: tick,
+            color: fg,
+            readColor: colors.readTick,
+          ),
         ),
       ],
     );
   }
 }
 
-/// "edited 3:05 PM ✓" in the corner of a bubble.
+/// "edited 3:05 PM ✓✓" in the corner of a bubble.
 class _Meta extends StatelessWidget {
   final ChatMessage message;
-  final bool mine;
-  final Color color;
 
-  const _Meta({required this.message, required this.mine, required this.color});
+  /// My message's ticks (null for theirs).
+  final ChatTick? tick;
+  final Color color;
+  final Color readColor;
+
+  const _Meta({
+    required this.message,
+    required this.tick,
+    required this.color,
+    required this.readColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -394,20 +437,64 @@ class _Meta extends StatelessWidget {
       color: color.withValues(alpha: 0.65),
       fontWeight: FontWeight.w500,
     );
+    final tick = this.tick;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (message.isEdited) Text('edited  ', style: style),
         Text(chatClock(message.time), style: style),
-        if (mine && !message.isDeleted) ...[
+        if (tick != null && !message.isDeleted) ...[
           const SizedBox(width: 3),
-          Icon(
-            message.isPending ? Icons.schedule_rounded : Icons.check_rounded,
-            size: 13,
-            color: color.withValues(alpha: 0.7),
-          ),
+          MessageTicks(tick: tick, color: color, readColor: readColor),
         ],
       ],
+    );
+  }
+}
+
+/// WhatsApp-style ticks on my message: a clock while it waits on this
+/// phone, one grey tick on the server, two grey on their phone, two blue
+/// once read, and a red mark if the server refused it.
+class MessageTicks extends StatelessWidget {
+  final ChatTick tick;
+  final Color color;
+  final Color readColor;
+
+  const MessageTicks({
+    super.key,
+    required this.tick,
+    required this.color,
+    required this.readColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final grey = color.withValues(alpha: 0.7);
+    final (icon, tint, label) = switch (tick) {
+      ChatTick.pending => (Icons.schedule_rounded, grey, 'Sending'),
+      ChatTick.failed => (
+        Icons.error_outline_rounded,
+        Theme.of(context).colorScheme.error,
+        'Not sent',
+      ),
+      ChatTick.sent => (Icons.check_rounded, grey, 'Sent'),
+      ChatTick.delivered => (Icons.done_all_rounded, grey, 'Delivered'),
+      ChatTick.read => (Icons.done_all_rounded, readColor, 'Read'),
+    };
+    return Semantics(
+      label: label,
+      child: SizedBox(
+        width: 15,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          child: Icon(
+            icon,
+            key: ValueKey(tick),
+            size: icon == Icons.done_all_rounded ? 15 : 13,
+            color: tint,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -781,28 +868,6 @@ class _CenterPill extends StatelessWidget {
             child: child,
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Instagram-style "seen": the reader's tiny picture under the last
-/// message they've read; pops in when it moves.
-class SeenAvatar extends StatelessWidget {
-  final String uid;
-  const SeenAvatar({super.key, required this.uid});
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.4, end: 1),
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutBack,
-      builder: (context, scale, child) =>
-          Transform.scale(scale: scale, child: child),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 3, right: 2),
-        child: ChatAvatar(uid: uid, size: 16),
       ),
     );
   }

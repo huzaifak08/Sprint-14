@@ -12,12 +12,14 @@ import 'package:digital_munshi/helpers/theme.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/settings_provider/settings_provider.dart';
+import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/routes_service.dart';
 import 'package:digital_munshi/views/auth/sign_in_view.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
+  await markChatDelivered(message.data);
 }
 
 void main() async {

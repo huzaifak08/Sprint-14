@@ -37,12 +37,22 @@ test('muted chats count but do not push; system notes do neither', () => {
   assert.ok(note.preview);
 });
 
-test('clearing the chat leaves a note and resets unread counts', () => {
-  const fx = messageEffects(chat(), 'c1', null, msg({ type: 'system', event: 'cleared', text: '' }), 'Sara');
-  assert.strictEqual(fx.preview.text, 'Sara cleared the chat');
-  assert.strictEqual(fx.resetUnread, true);
-  assert.strictEqual(fx.countFor, null);
-  assert.strictEqual(fx.pushTo, null);
+test('sync markers: every new message is counted once, changedAt only moves up', () => {
+  const t = (s) => new Date(`2026-12-14T10:00:0${s}Z`);
+  const fx = messageEffects(chat(), 'm1', null, msg({ createdAt: t(1), updatedAt: t(1) }));
+  assert.strictEqual(fx.newMessage, true);
+  assert.strictEqual(fx.changedAt.getTime(), t(1).getTime());
+  // System notes count towards messageCount too (phones ingest them).
+  const note = messageEffects(chat(), 'n1', null, msg({ type: 'system', event: 'retention', days: 7 }));
+  assert.strictEqual(note.newMessage, true);
+  assert.deepStrictEqual(note.counted, ['n1']);
+  // A retry doesn't count again.
+  assert.strictEqual(messageEffects(chat({ counted: ['m1'] }), 'm1', null, msg()).newMessage, false);
+  // An edit moves changedAt up; an older write doesn't move it back.
+  const later = chat({ changedAt: t(5) });
+  assert.strictEqual(messageEffects(later, 'm1', msg(), msg({ text: 'x', updatedAt: t(7) })).changedAt.getTime(), t(7).getTime());
+  assert.strictEqual(messageEffects(later, 'm1', msg(), msg({ text: 'x', updatedAt: t(3) })).changedAt, null);
+  assert.strictEqual(messageEffects(later, 'm1', msg(), msg({ text: 'x', updatedAt: t(7) })).newMessage, false);
 });
 
 test('a message the reader already read past is not counted or pushed', () => {
@@ -78,15 +88,13 @@ test('an older message landing late keeps the newer preview', () => {
   const newer = chat({
     lastMessage: { id: 'm2' },
     lastMessageAt: new Date('2026-12-14T10:00:05Z'),
-    previewFor: { b: {} },
   });
   const late = messageEffects(newer, 'm1', null, msg({ createdAt: new Date('2026-12-14T10:00:01Z') }));
   assert.strictEqual(late.preview, null);
-  assert.strictEqual(late.clearPreviewFor, false);
   assert.strictEqual(late.countFor, 'b'); // still unread
+  assert.strictEqual(late.newMessage, true);
   const next = messageEffects(newer, 'm3', null, msg({ createdAt: new Date('2026-12-14T10:00:09Z') }));
   assert.strictEqual(next.preview.id, 'm3');
-  assert.strictEqual(next.clearPreviewFor, true);
 });
 
 test('previews carry expiry, time and the system event', () => {
@@ -100,21 +108,6 @@ test('previews carry expiry, time and the system event', () => {
   assert.strictEqual(note.preview.days, 7);
 });
 
-test('hiding the latest message asks for that person\'s own preview', () => {
-  const latest = chat({ lastMessage: { id: 'm2' } });
-  const hid = messageEffects(latest, 'm2', msg(), msg({ hiddenFor: ['b'] }));
-  assert.strictEqual(hid.preview, null);
-  assert.deepStrictEqual(hid.refindFor, ['b']);
-  // An older message: nobody's preview shows it.
-  assert.deepStrictEqual(messageEffects(latest, 'm1', msg(), msg({ hiddenFor: ['b'] })).refindFor, []);
-  // Hiding the message their own preview fell back to: find another.
-  const own = chat({ lastMessage: { id: 'm2' }, previewFor: { b: { id: 'm1' } } });
-  assert.deepStrictEqual(messageEffects(own, 'm1', msg(), msg({ hiddenFor: ['b'] })).refindFor, ['b']);
-  // Editing the message someone's own preview shows rewrites it.
-  const edited = messageEffects(own, 'm1', msg(), msg({ text: 'hello!' }));
-  assert.strictEqual(edited.previewFor.b.text, 'hello!');
-});
-
 test('edits and deletes move the preview only for the latest message', () => {
   const latest = chat({ lastMessage: { id: 'm1' } });
   const edited = messageEffects(latest, 'm1', msg(), msg({ text: 'hello!' }));
@@ -123,8 +116,8 @@ test('edits and deletes move the preview only for the latest message', () => {
   const deleted = messageEffects(latest, 'm1', msg(), msg({ text: '', deletedAt: new Date() }));
   assert.strictEqual(deleted.preview.text, 'Message deleted');
   assert.strictEqual(messageEffects(latest, 'm0', msg(), msg({ text: 'x' })).preview, null);
-  // Hidden for me only: nothing changes.
-  assert.strictEqual(messageEffects(latest, 'm1', msg(), msg({ hiddenFor: ['b'] })).preview, null);
+  // Played: the text didn't change.
+  assert.strictEqual(messageEffects(latest, 'm1', msg(), msg({ playedAt: new Date() })).preview, null);
   // Expired by TTL.
   assert.strictEqual(messageEffects(latest, 'm1', msg(), null).preview, null);
 });
@@ -136,11 +129,11 @@ test('photos: preview text and when the file is deleted', () => {
   });
   assert.strictEqual(previewOf(img()), 'Photo');
   assert.strictEqual(previewOf(img({ text: ' look\nhere ' })), 'look here');
-  // Disappeared or cleared, and deleted for everyone: the file goes.
+  // Disappeared, and deleted for everyone: the file goes.
   assert.strictEqual(fileToDelete('a_b', img(), null), 'chats/a_b/m1');
   assert.strictEqual(fileToDelete('a_b', img(), msg({ type: 'image', text: '', deletedAt: new Date() })), 'chats/a_b/m1');
-  // Hidden for one person, or unchanged: it stays.
-  assert.strictEqual(fileToDelete('a_b', img(), img({ hiddenFor: ['b'] })), null);
+  // Unchanged: it stays.
+  assert.strictEqual(fileToDelete('a_b', img(), img({ text: 'caption' })), null);
   // New message, other message types, or a path outside this chat.
   assert.strictEqual(fileToDelete('a_b', null, img()), null);
   assert.strictEqual(fileToDelete('a_b', msg(), null), null);
@@ -174,7 +167,7 @@ test('videos: preview text and file clean-up', () => {
   assert.strictEqual(previewOf(video({ text: 'Unboxing' })), 'Unboxing');
   assert.strictEqual(fileToDelete('a_b', video(), null), 'chats/a_b/m1');
   assert.strictEqual(fileToDelete('a_b', video(), msg({ type: 'video', text: '', deletedAt: new Date() })), 'chats/a_b/m1');
-  assert.strictEqual(fileToDelete('a_b', video(), video({ hiddenFor: ['a'] })), null);
+  assert.strictEqual(fileToDelete('a_b', video(), video({ text: 'x' })), null);
 });
 
 test('documents: preview text and file clean-up', () => {
@@ -232,23 +225,32 @@ function fakeDb(docs) {
 test('a new message from a wrong clock is re-timed, and so is its preview', async () => {
   const m = {
     senderId: 'a', type: 'text', text: 'hi',
-    sentAt: ts(T0 + 2 * DAY), expireAt: ts(T0 + 9 * DAY), createdAt: ts(T0),
+    sentAt: ts(T0 + 2 * DAY), expireAt: ts(T0 + 9 * DAY), createdAt: ts(T0), updatedAt: ts(T0),
   };
+  const pushes = [];
   const db = fakeDb({ 'chats/a_b': chat(), 'chats/a_b/messages/m1': m });
-  await onMessageWritten(db, { chatId: 'a_b', messageId: 'm1', before: null, after: m });
+  await onMessageWritten(db, {
+    chatId: 'a_b', messageId: 'm1', before: null, after: m,
+    push: async (to, p) => pushes.push([to, p]),
+  });
   const msgWrite = db.writes.find(([p]) => p === 'chats/a_b/messages/m1');
   assert.strictEqual(msgWrite[1].expireAt.toMillis(), T0 + 7 * DAY);
   const chatWrite = db.writes.find(([p]) => p === 'chats/a_b');
   assert.strictEqual(chatWrite[1].lastMessage.expireAt.toMillis(), T0 + 7 * DAY);
+  assert.strictEqual(chatWrite[1].changedAt.toMillis(), T0);
+  assert.ok(chatWrite[1].messageCount);
+  // The push tells the phone which message it has now received.
+  assert.strictEqual(pushes[0][0], 'b');
+  assert.strictEqual(pushes[0][1].data.createdAt, T0);
 
   // The rewrite comes back as an update: nothing more is written.
-  const again = fakeDb({ 'chats/a_b': chat({ lastMessage: { id: 'm1' } }) });
+  const again = fakeDb({ 'chats/a_b': chat({ lastMessage: { id: 'm1' }, changedAt: ts(T0) }) });
   await onMessageWritten(again, {
     chatId: 'a_b', messageId: 'm1', before: m, after: { ...m, expireAt: ts(T0 + 7 * DAY) },
   });
   assert.deepStrictEqual(again.writes, []);
 
-  // Cleared before the trigger ran: the message isn't recreated.
+  // Gone before the trigger ran: the message isn't recreated.
   const gone = fakeDb({ 'chats/a_b': chat() });
   await onMessageWritten(gone, { chatId: 'a_b', messageId: 'm1', before: null, after: m });
   assert.ok(!gone.writes.some(([p]) => p.includes('/messages/')));

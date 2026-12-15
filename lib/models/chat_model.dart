@@ -8,6 +8,9 @@ const defaultChatRetentionDays = 30;
 /// How long after sending a message can still be edited.
 const chatEditWindow = Duration(hours: 1);
 
+/// How long after sending a message can still be deleted for everyone.
+const chatDeleteWindow = Duration(days: 2);
+
 /// "0:07", "1:12": a voice note's length or position.
 String voiceClock(int ms) {
   final secs = (ms / 1000).round().clamp(0, 99 * 60);
@@ -17,7 +20,31 @@ String voiceClock(int ms) {
 /// "24 hours" / "7 days".
 String retentionLabel(int days) => days == 1 ? '24 hours' : '$days days';
 
-DateTime? _time(Object? v) => v is Timestamp ? v.toDate() : null;
+/// A stored time: a Firestore Timestamp, or milliseconds (the phone's own
+/// chat history keeps times as numbers).
+DateTime? _time(Object? v) => switch (v) {
+  Timestamp() => v.toDate(),
+  int() => DateTime.fromMillisecondsSinceEpoch(v),
+  _ => null,
+};
+
+/// [v] (a Firestore document or part of one) made storable as JSON: times
+/// become milliseconds, and values still waiting for the server (a pending
+/// server time) are left out.
+Object? chatJson(Object? v) => switch (v) {
+  Timestamp() => v.millisecondsSinceEpoch,
+  DateTime() => v.millisecondsSinceEpoch,
+  FieldValue() => null,
+  Map() => {
+    for (final e in v.entries)
+      if (e.value is! FieldValue) '${e.key}': chatJson(e.value),
+  },
+  List() => [for (final x in v) chatJson(x)],
+  _ => v,
+};
+
+/// Milliseconds of a time from [_time]'s inputs (null when not a time).
+int? chatMillis(Object? v) => _time(v)?.millisecondsSinceEpoch;
 
 /// A direct-message chat between two people: chats/{uidA_uidB}.
 class ChatThread {
@@ -28,19 +55,31 @@ class ChatThread {
   /// they still share).
   final String businessId;
   final int retentionDays;
-  final ChatPreview? lastMessage;
 
-  /// Someone's own preview, after they hid the latest message ("delete for
-  /// me"): the latest message they can still see, or null for none.
-  final Map<String, ChatPreview?> previewFor;
+  /// The latest message this phone shows (from its own history).
+  final ChatPreview? lastMessage;
   final DateTime? lastMessageAt;
   final DateTime? createdAt;
   final Map<String, DateTime> readAt;
+
+  /// "Delivered up to": the newest message each person's phone received
+  /// (server time). Two grey ticks.
+  final Map<String, DateTime> deliveredAt;
   final Map<String, int> unread;
   final List<String> mutedBy;
 
   /// When each person last sent a "typing" stamp (removed when they stop).
   final Map<String, DateTime> typing;
+
+  /// When a message in it last changed, and how many were ever sent (kept
+  /// by the server): phones fetch only what changed, and can tell when
+  /// messages disappeared before reaching them.
+  final DateTime? changedAt;
+  final int messageCount;
+
+  /// The two no longer share a business: the server closed the chat and
+  /// this phone keeps its history, read only.
+  final bool archived;
 
   const ChatThread({
     required this.id,
@@ -48,14 +87,41 @@ class ChatThread {
     required this.businessId,
     this.retentionDays = defaultChatRetentionDays,
     this.lastMessage,
-    this.previewFor = const {},
     this.lastMessageAt,
     this.createdAt,
     this.readAt = const {},
+    this.deliveredAt = const {},
     this.unread = const {},
     this.mutedBy = const [],
     this.typing = const {},
+    this.changedAt,
+    this.messageCount = 0,
+    this.archived = false,
   });
+
+  /// This chat with this phone's own latest message, or archived.
+  ChatThread copyWith({
+    ChatPreview? lastMessage,
+    DateTime? lastMessageAt,
+    bool clearLast = false,
+    bool? archived,
+  }) => ChatThread(
+    id: id,
+    members: members,
+    businessId: businessId,
+    retentionDays: retentionDays,
+    lastMessage: clearLast ? null : lastMessage ?? this.lastMessage,
+    lastMessageAt: clearLast ? null : lastMessageAt ?? this.lastMessageAt,
+    createdAt: createdAt,
+    readAt: readAt,
+    deliveredAt: deliveredAt,
+    unread: archived == true ? const {} : unread,
+    mutedBy: mutedBy,
+    typing: archived == true ? const {} : typing,
+    changedAt: changedAt,
+    messageCount: messageCount,
+    archived: archived ?? this.archived,
+  );
 
   /// One chat per pair: the two ids sorted, joined by '_'.
   static String idFor(String a, String b) {
@@ -77,25 +143,19 @@ class ChatThread {
   DateTime get activityAt =>
       lastMessageAt ?? createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// [me]'s preview: their own one if they hid the latest message.
-  ChatPreview? previewOf(String me) =>
-      previewFor.containsKey(me) ? previewFor[me] : lastMessage;
-
-  /// [me]'s preview, unless that message has already disappeared. Uses the
-  /// message's own expiry (set when it was sent), so changing how long
-  /// messages are kept doesn't hide or bring back older ones.
-  ChatPreview? visiblePreview(String me, DateTime now) {
-    final p = previewOf(me);
-    if (p == null) return null;
-    final at = p.at ?? lastMessageAt;
-    final expires =
-        p.expireAt ?? at?.add(Duration(days: defaultChatRetentionDays));
-    if (expires == null || !now.isBefore(expires)) return null;
-    return p;
+  /// The ticks on my message [m], WhatsApp style, from what [other]'s
+  /// phone has received and read.
+  ChatTick tickOf(ChatMessage m, String other) {
+    if (m.status == ChatSendStatus.failed) return ChatTick.failed;
+    if (m.status == ChatSendStatus.pending) return ChatTick.pending;
+    final at = m.createdAt;
+    if (at == null) return ChatTick.sent;
+    final read = readAt[other];
+    if (read != null && !at.isAfter(read)) return ChatTick.read;
+    final got = deliveredAt[other];
+    if (got != null && !at.isAfter(got)) return ChatTick.delivered;
+    return ChatTick.sent;
   }
-
-  /// When [me]'s preview was sent (for the time in the chat list).
-  DateTime? previewTimeFor(String me) => previewOf(me)?.at ?? lastMessageAt;
 
   factory ChatThread.fromMap(String id, Map<String, dynamic> map) {
     Map<String, DateTime> times(Object? raw) {
@@ -113,14 +173,6 @@ class ChatThread {
       if (v is num) unread['$k'] = v.toInt();
     });
     final last = map['lastMessage'];
-    final own = <String, ChatPreview?>{};
-    (map['previewFor'] as Map?)?.forEach((k, v) {
-      if (v is! Map) return;
-      // {} means they can't see any message.
-      own['$k'] = v.isEmpty
-          ? null
-          : ChatPreview.fromMap(Map<String, dynamic>.from(v));
-    });
     return ChatThread(
       id: id,
       members: List<String>.from(map['members'] ?? const []),
@@ -130,18 +182,27 @@ class ChatThread {
       lastMessage: last is Map
           ? ChatPreview.fromMap(Map<String, dynamic>.from(last))
           : null,
-      previewFor: own,
       lastMessageAt: _time(map['lastMessageAt']),
       createdAt: _time(map['createdAt']),
       readAt: read,
+      deliveredAt: times(map['deliveredAt']),
       unread: unread,
       mutedBy: List<String>.from(map['mutedBy'] ?? const []),
       typing: times(map['typing']),
+      changedAt: _time(map['changedAt']),
+      messageCount: (map['messageCount'] as num?)?.toInt() ?? 0,
     );
   }
 }
 
-/// The chat list's one-line summary of the latest message (server-written).
+/// The ticks on a message I sent: clock (waiting), error (refused), one
+/// grey (on the server), two grey (on their phone), two blue (read).
+enum ChatTick { pending, failed, sent, delivered, read }
+
+/// Where a message I wrote is: still on this phone, refused, or sent.
+enum ChatSendStatus { pending, failed, sent }
+
+/// The chat list's one-line summary of the latest message.
 class ChatPreview {
   final String id;
   final String type;
@@ -180,6 +241,36 @@ class ChatPreview {
     at: _time(map['at']),
     expireAt: _time(map['expireAt']),
   );
+
+  /// The summary of message [m] from this phone's history.
+  factory ChatPreview.of(ChatMessage m) => ChatPreview(
+    id: m.id,
+    type: m.type,
+    text: m.snippet.replaceAll(RegExp(r'\s+'), ' ').trim(),
+    senderId: m.senderId,
+    deleted: m.isDeleted,
+    event: m.event,
+    days: m.event == ChatEvent.missed ? m.missed : m.days,
+    at: m.time,
+    expireAt: m.expireAt,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatPreview &&
+      other.id == id &&
+      other.type == type &&
+      other.text == text &&
+      other.senderId == senderId &&
+      other.deleted == deleted &&
+      other.event == event &&
+      other.days == days &&
+      other.at == at &&
+      other.expireAt == expireAt;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, type, text, senderId, deleted, event, days, at, expireAt);
 }
 
 abstract final class ChatMessageType {
@@ -197,7 +288,10 @@ abstract final class ChatMessageType {
 /// What a system note is about.
 abstract final class ChatEvent {
   static const retention = 'retention';
-  static const cleared = 'cleared';
+
+  /// Only on this phone: messages that disappeared before reaching it
+  /// (it was offline longer than they were kept).
+  static const missed = 'missed';
 }
 
 /// The loaded messages, oldest first. [fromCache]: read from this phone
@@ -253,14 +347,18 @@ class ChatMessage {
   final DateTime? expireAt;
   final DateTime? editedAt;
   final DateTime? deletedAt;
-  final List<String> hiddenFor;
 
-  /// System notes ([ChatEvent]): 'retention' with [days], or 'cleared'.
+  /// Server time of its last change (phones sync from it).
+  final DateTime? updatedAt;
+
+  /// System notes ([ChatEvent]): 'retention' with [days], or 'missed'
+  /// with how many [missed].
   final String? event;
   final int? days;
+  final int? missed;
 
-  /// Written on this phone but not yet confirmed by the server.
-  final bool isPending;
+  /// Mine: still on this phone, refused by the server, or sent.
+  final ChatSendStatus status;
 
   const ChatMessage({
     required this.id,
@@ -280,10 +378,11 @@ class ChatMessage {
     this.expireAt,
     this.editedAt,
     this.deletedAt,
-    this.hiddenFor = const [],
+    this.updatedAt,
     this.event,
     this.days,
-    this.isPending = false,
+    this.missed,
+    this.status = ChatSendStatus.sent,
   });
 
   DateTime get time => createdAt ?? sentAt;
@@ -291,10 +390,28 @@ class ChatMessage {
   bool get isEdited => editedAt != null && !isDeleted;
   bool get isSystem => type == ChatMessageType.system;
 
-  /// Past its disappearing time. The server deletes it, but that can run up
-  /// to a day late, so the app hides it from this moment.
-  bool isExpiredAt(DateTime now) =>
-      expireAt != null && !now.isBefore(expireAt!);
+  /// Not yet on the server.
+  bool get isPending => status == ChatSendStatus.pending;
+
+  /// How many days it was sent to last (1, 7 or 30): its expiry minus when
+  /// it was sent, both by the sender's clock, snapped to the choices.
+  int get retentionDays {
+    final e = expireAt;
+    if (e == null) return defaultChatRetentionDays;
+    final days = e.difference(sentAt).inMinutes / (24 * 60);
+    return chatRetentionOptions.reduce(
+      (best, d) => (d - days).abs() < (best - days).abs() ? d : best,
+    );
+  }
+
+  /// A disappearing message (24 hours or 7 days). Messages kept the
+  /// longest stay in this phone's history after the server lets them go.
+  bool get disappears => retentionDays < defaultChatRetentionDays;
+
+  /// Gone from this phone: a disappearing message past its time. The
+  /// server deletes it too, but that can run up to a day late.
+  bool isGoneAt(DateTime now) =>
+      disappears && expireAt != null && !now.isBefore(expireAt!);
 
   bool isMine(String me) => senderId == me;
 
@@ -302,10 +419,17 @@ class ChatMessage {
   bool canEdit(String me, DateTime now) =>
       isMine(me) &&
       !isDeleted &&
+      !isPending &&
       type == ChatMessageType.text &&
       now.difference(time) < chatEditWindow;
 
-  bool canDeleteForEveryone(String me) => isMine(me) && !isDeleted;
+  /// Only the sender, only within [chatDeleteWindow] (a little less, so
+  /// the server's clock still agrees).
+  bool canDeleteForEveryone(String me, DateTime now) =>
+      isMine(me) &&
+      !isDeleted &&
+      status == ChatSendStatus.sent &&
+      now.difference(time) < chatDeleteWindow - const Duration(minutes: 1);
 
   /// Short text for reply quotes.
   String get snippet {
@@ -328,8 +452,24 @@ class ChatMessage {
     return text;
   }
 
-  factory ChatMessage.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final map = doc.data() ?? const {};
+  /// A message as Firestore has it ([status] pending while it waits to
+  /// upload).
+  factory ChatMessage.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      ChatMessage.fromMap(
+        doc.id,
+        doc.data() ?? const {},
+        status: doc.metadata.hasPendingWrites
+            ? ChatSendStatus.pending
+            : ChatSendStatus.sent,
+      );
+
+  /// A message from its document: Firestore's, or this phone's stored copy
+  /// ([chatJson], times in milliseconds).
+  factory ChatMessage.fromMap(
+    String id,
+    Map<String, dynamic> map, {
+    ChatSendStatus status = ChatSendStatus.sent,
+  }) {
     final product = map['product'];
     final image = map['image'];
     final voice = map['voice'];
@@ -337,7 +477,7 @@ class ChatMessage {
     final file = map['file'];
     final reply = map['replyTo'];
     return ChatMessage(
-      id: doc.id,
+      id: id,
       senderId: map['senderId'] ?? '',
       type: map['type'] ?? ChatMessageType.text,
       text: map['text'] ?? '',
@@ -366,10 +506,11 @@ class ChatMessage {
       expireAt: _time(map['expireAt']),
       editedAt: _time(map['editedAt']),
       deletedAt: _time(map['deletedAt']),
-      hiddenFor: List<String>.from(map['hiddenFor'] ?? const []),
+      updatedAt: _time(map['updatedAt']),
       event: map['event'],
       days: (map['days'] as num?)?.toInt(),
-      isPending: doc.metadata.hasPendingWrites,
+      missed: (map['missed'] as num?)?.toInt(),
+      status: status,
     );
   }
 
@@ -405,6 +546,7 @@ class ChatMessage {
     'event': ?event,
     'days': ?days,
     'createdAt': FieldValue.serverTimestamp(),
+    'updatedAt': FieldValue.serverTimestamp(),
     'sentAt': Timestamp.fromDate(now),
     'expireAt': Timestamp.fromDate(now.add(Duration(days: retentionDays))),
   };

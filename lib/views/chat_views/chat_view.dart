@@ -13,6 +13,7 @@ import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_file_service.dart';
 import 'package:digital_munshi/services/chat_photo_service.dart';
 import 'package:digital_munshi/services/chat_service.dart';
+import 'package:digital_munshi/services/chat_sync.dart';
 import 'package:digital_munshi/services/chat_video_service.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
@@ -86,8 +87,7 @@ class _PendingFileRow extends _Row {
 /// uploading.
 class _AlbumRow extends _Row {
   final List<_Entry> photos;
-  final bool seen;
-  _AlbumRow(this.photos, {required this.seen});
+  _AlbumRow(this.photos);
 
   /// The row is found (and flashed) by its first photo's id.
   String get id => photos.first.id;
@@ -112,22 +112,17 @@ class _MessageRow extends _Row {
   final ChatMessage message;
   final bool first;
   final bool last;
-  final bool seen;
-  _MessageRow(
-    this.message, {
-    required this.first,
-    required this.last,
-    required this.seen,
-  });
+  _MessageRow(this.message, {required this.first, required this.last});
 }
 
 class _ChatViewState extends ConsumerState<ChatView>
     with WidgetsBindingObserver {
   static const _pageSize = 40;
 
-  /// Loads the messages a page at a time; [_page] is what's loaded (null
-  /// until the first answer).
-  late final ChatMessagePager _pager;
+  /// Loads the messages from this phone's history a page at a time; [_page]
+  /// is what's loaded (null until the first answer).
+  late final ChatSync _sync;
+  late final ChatHistoryPager _pager;
   StreamSubscription<ChatMessages>? _pagerSub;
   ChatMessages? _page;
 
@@ -254,7 +249,9 @@ class _ChatViewState extends ConsumerState<ChatView>
     _videos.addListener(_onUploads);
     _files = ChatFileSender.instance.pendingFor(widget.chatId);
     _files.addListener(_onUploads);
-    _pager = _service.pager(widget.chatId, pageSize: _pageSize);
+    _sync = ref.read(chatSyncProvider)!;
+    _sync.watch(widget.chatId);
+    _pager = _sync.pager(widget.chatId, pageSize: _pageSize);
     _page = _pager.current;
     _pagerSub = _pager.stream.listen((page) {
       if (mounted) setState(() => _page = page);
@@ -317,6 +314,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     _expiryTimer?.cancel();
     _pagerSub?.cancel();
     _pager.dispose();
+    _sync.unwatch(widget.chatId);
     _uploads.removeListener(_onUploads);
     _voices.removeListener(_onUploads);
     _videos.removeListener(_onUploads);
@@ -360,26 +358,11 @@ class _ChatViewState extends ConsumerState<ChatView>
     ref.read(chatServiceProvider).markRead(chat.id, me).catchError((_) {});
   }
 
-  List<_Row> _rows(ChatThread chat, List<ChatMessage> all) {
+  List<_Row> _rows(ChatThread chat, List<ChatMessage> messages) {
     final me = _me;
-    final messages = all.where((m) => !m.hiddenFor.contains(me)).toList();
-
-    // Instagram-style seen: the latest message the other person has read,
-    // when it's one of mine.
-    final otherRead = chat.seenBy(widget.otherId);
-    String? seenId;
-    if (otherRead != null) {
-      for (final m in messages.reversed) {
-        if (m.isSystem || m.isPending || m.createdAt == null) continue;
-        if (!m.createdAt!.isAfter(otherRead)) {
-          if (m.isMine(me)) seenId = m.id;
-          break;
-        }
-      }
-    }
 
     // Messages, then my photos on their way (until their messages show).
-    final shown = {for (final m in all) m.id};
+    final shown = {for (final m in messages) m.id};
     final entries = [
       for (final m in messages) _Entry.message(m),
       for (final p in _uploads.value)
@@ -430,7 +413,7 @@ class _ChatViewState extends ConsumerState<ChatView>
         if (photos.any((p) => p.id == _unreadAnchorId)) {
           rows.add(_UnreadRow(_unreadCount));
         }
-        final row = _AlbumRow(photos, seen: photos.any((p) => p.id == seenId));
+        final row = _AlbumRow(photos);
         for (final p in photos.skip(1)) {
           _albumOf[p.id] = row.id;
         }
@@ -457,14 +440,7 @@ class _ChatViewState extends ConsumerState<ChatView>
       final prev = i > 0 ? entries[i - 1] : null;
       final next = i < entries.length - 1 ? entries[i + 1] : null;
       if (m.id == _unreadAnchorId) rows.add(_UnreadRow(_unreadCount));
-      rows.add(
-        _MessageRow(
-          m,
-          first: !sameRun(prev),
-          last: !sameRun(next),
-          seen: m.id == seenId,
-        ),
-      );
+      rows.add(_MessageRow(m, first: !sameRun(prev), last: !sameRun(next)));
       i++;
     }
     // Still on their way, in the order they were sent.
@@ -489,7 +465,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     final present = <String>{};
     for (final m in items) {
       final image = m.image;
-      if (image == null || m.isExpiredAt(now)) continue;
+      if (image == null || m.isGoneAt(now)) continue;
       _photoUrls[m.id] = image.url;
       present.add(m.id);
     }
@@ -501,7 +477,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     final heard = <String>{};
     for (final m in items) {
       final voice = m.voice;
-      if (voice == null || m.isExpiredAt(now)) continue;
+      if (voice == null || m.isGoneAt(now)) continue;
       _voiceUrls[m.id] = voice.url;
       heard.add(m.id);
     }
@@ -512,7 +488,7 @@ class _ChatViewState extends ConsumerState<ChatView>
 
     final documents = {
       for (final m in items)
-        if (m.file != null && !m.isExpiredAt(now)) m.id,
+        if (m.file != null && !m.isGoneAt(now)) m.id,
     };
     for (final id in _fileIds.difference(documents).toList()) {
       _fileIds.remove(id);
@@ -527,7 +503,8 @@ class _ChatViewState extends ConsumerState<ChatView>
     DateTime? next;
     for (final m in messages) {
       final e = m.expireAt;
-      if (e != null && (next == null || e.isBefore(next))) next = e;
+      if (!m.disappears || e == null) continue;
+      if (next == null || e.isBefore(next)) next = e;
     }
     if (next == _nextExpiry) return;
     _nextExpiry = next;
@@ -597,9 +574,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     final me = _me;
     final count = chat.unreadFor(me);
     final readAt = chat.seenBy(me);
-    final visible = page.items
-        .where((m) => !m.isSystem && !m.hiddenFor.contains(me))
-        .toList();
+    final visible = page.items.where((m) => !m.isSystem).toList();
     final unread = unreadSince(visible, me: me, readAt: readAt, count: count);
     final theirs = visible.where((m) => !m.isMine(me)).length;
     final ready =
@@ -709,12 +684,12 @@ class _ChatViewState extends ConsumerState<ChatView>
     final action = await showMessageActions(
       context,
       message: m,
-      canReply: !m.isDeleted,
+      canReply: !m.isDeleted && !chat.archived,
       canCopy: !m.isDeleted && m.text.isNotEmpty,
-      canEdit: m.canEdit(me, now),
+      canEdit: !chat.archived && m.canEdit(me, now),
       editMinutesLeft:
           chatEditWindow.inMinutes - now.difference(m.time).inMinutes,
-      canDeleteForEveryone: m.canDeleteForEveryone(me),
+      canDeleteForEveryone: !chat.archived && m.canDeleteForEveryone(me, now),
     );
     if (!mounted || action == null) return;
     final service = ref.read(chatServiceProvider);
@@ -735,9 +710,11 @@ class _ChatViewState extends ConsumerState<ChatView>
           ChatVoicePlayer.instance.stop(chatId: chat.id);
           ChatVoiceCache.evict(voiceUrl);
         }
-        service
-            .deleteForMe(chat.id, m.id, me)
-            .catchError((_) => AppToast.error("Couldn't delete it."));
+        // Refused by the server: it never left this phone.
+        final delete = m.status == ChatSendStatus.failed
+            ? service.forgetFailed(chat.id, m.id)
+            : service.deleteForMe(chat.id, [m.id]);
+        delete.catchError((_) => AppToast.error("Couldn't delete it."));
       case MessageAction.deleteForEveryone:
         final ok = await confirmDeleteForEveryone(context);
         if (ok != true) return;
@@ -747,6 +724,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     }
   }
 
+  /// Empties the chat on this phone (the other person keeps theirs).
   Future<void> _clearChat(ChatThread chat) async {
     final ok = await confirmClearChat(context);
     if (ok != true || !mounted) return;
@@ -759,9 +737,19 @@ class _ChatViewState extends ConsumerState<ChatView>
       });
       AppToast.success('Chat cleared');
     } catch (_) {
-      AppToast.error(
-        "Couldn't clear the chat. Check your connection and try again.",
-      );
+      AppToast.error("Couldn't clear the chat.");
+    }
+  }
+
+  /// An archived chat: removes it and its history from this phone.
+  Future<void> _deleteFromPhone(ChatThread chat) async {
+    final ok = await confirmDeleteArchivedChat(context);
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(chatServiceProvider).deleteFromPhone(chat.id);
+      if (mounted) Navigator.of(context).maybePop();
+    } catch (_) {
+      AppToast.error("Couldn't delete the chat.");
     }
   }
 
@@ -1041,12 +1029,23 @@ class _ChatViewState extends ConsumerState<ChatView>
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  if (chat != null)
+                  if (chat != null && chat.archived)
+                    Text(
+                      'Archived',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.6,
+                        ),
+                      ),
+                    )
+                  else if (chat != null)
                     _HeaderStatus(
                       otherId: widget.otherId,
                       fallback: [
                         ?businessName,
-                        retentionLabel(chat.retentionDays),
+                        if (chat.retentionDays < defaultChatRetentionDays)
+                          retentionLabel(chat.retentionDays),
                       ].join('  •  '),
                     ),
                 ],
@@ -1055,7 +1054,16 @@ class _ChatViewState extends ConsumerState<ChatView>
           ],
         ),
         actions: [
-          if (chat != null)
+          if (chat != null && chat.archived)
+            IconButton(
+              tooltip: 'Delete from this phone',
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: theme.colorScheme.error,
+              ),
+              onPressed: () => _deleteFromPhone(chat),
+            )
+          else if (chat != null)
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert_rounded),
               shape: RoundedRectangleBorder(
@@ -1139,7 +1147,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     final loaded = _page ?? ChatMessages.empty;
     // Disappeared messages go now; the server's delete can run a day late.
     final now = DateTime.now();
-    final messages = loaded.items.where((m) => !m.isExpiredAt(now)).toList();
+    final messages = loaded.items.where((m) => !m.isGoneAt(now)).toList();
     _scheduleExpiry(messages, now);
     if (_page != null) _forgetGonePhotos(loaded.items, now);
     final page = ChatMessages(
@@ -1153,7 +1161,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     _fixUnread(chat, page);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_unreadFixed) _markReadIfNeeded(chat, messages);
+      if (_unreadFixed && !chat.archived) _markReadIfNeeded(chat, messages);
       _afterBuild(page);
     });
     final rows = _rows(chat, messages).reversed.toList();
@@ -1163,11 +1171,7 @@ class _ChatViewState extends ConsumerState<ChatView>
         ? 0
         : messages
               .where(
-                (m) =>
-                    !m.isMine(me) &&
-                    !m.isSystem &&
-                    !m.hiddenFor.contains(me) &&
-                    m.time.isAfter(since),
+                (m) => !m.isMine(me) && !m.isSystem && m.time.isAfter(since),
               )
               .length;
 
@@ -1230,9 +1234,7 @@ class _ChatViewState extends ConsumerState<ChatView>
                                     )
                                   : SystemNote(
                                       icon: Icons.lock_clock_outlined,
-                                      text:
-                                          'Messages disappear ${retentionLabel(chat.retentionDays)} '
-                                          'after they are sent. Either of you can change this.',
+                                      text: retentionNote(chat),
                                     ),
                             );
                           }
@@ -1272,19 +1274,36 @@ class _ChatViewState extends ConsumerState<ChatView>
             ],
           ),
         ),
-        ChatComposer(
-          controller: _composer,
-          nameOf: nameOf,
-          onSend: () => _send(chat),
-          onAttach: () => _attach(chat),
-          onVoice: (recording) => _sendVoice(chat, recording),
-          onRecordStart: () {
-            ChatVoicePlayer.instance.stop();
-            _stopTyping();
-          },
-        ),
+        if (chat.archived)
+          const _ArchivedBar()
+        else
+          ChatComposer(
+            controller: _composer,
+            nameOf: nameOf,
+            onSend: () => _send(chat),
+            onAttach: () => _attach(chat),
+            onVoice: (recording) => _sendVoice(chat, recording),
+            onRecordStart: () {
+              ChatVoicePlayer.instance.stop();
+              _stopTyping();
+            },
+          ),
       ],
     );
+  }
+
+  /// The note at the top of the chat: how long messages are kept.
+  static String retentionNote(ChatThread chat) {
+    if (chat.archived) {
+      return 'You no longer share a business. This chat is kept on this '
+          'phone; new messages can\'t be sent.';
+    }
+    if (chat.retentionDays >= defaultChatRetentionDays) {
+      return 'Messages are kept on your phones. Either of you can turn on '
+          'disappearing messages.';
+    }
+    return 'Messages disappear ${retentionLabel(chat.retentionDays)} after '
+        'they are sent. Either of you can change this.';
   }
 
   Widget _buildMessage(
@@ -1295,13 +1314,16 @@ class _ChatViewState extends ConsumerState<ChatView>
     final m = row.message;
     final me = _me;
     if (m.isSystem) {
-      final who = m.isMine(me) ? 'You' : nameOf(m.senderId);
-      if (m.event == ChatEvent.cleared) {
+      if (m.event == ChatEvent.missed) {
+        final n = m.missed ?? 0;
         return SystemNote(
-          icon: Icons.delete_sweep_outlined,
-          text: '$who cleared the chat',
+          icon: Icons.history_toggle_off_rounded,
+          text:
+              '$n ${n == 1 ? 'message' : 'messages'} disappeared before '
+              'reaching this phone',
         );
       }
+      final who = m.isMine(me) ? 'You' : nameOf(m.senderId);
       return SystemNote(
         text:
             '$who set messages to disappear after ${retentionLabel(m.days ?? defaultChatRetentionDays)}',
@@ -1326,7 +1348,7 @@ class _ChatViewState extends ConsumerState<ChatView>
             : Colors.transparent,
       ),
       child: SwipeToReply(
-        enabled: !m.isDeleted,
+        enabled: !m.isDeleted && !chat.archived,
         onReply: () => _reply(m),
         child: Column(
           crossAxisAlignment: mine
@@ -1367,14 +1389,44 @@ class _ChatViewState extends ConsumerState<ChatView>
                         context,
                         m.product!,
                       );
-                      if (ask == true) _reply(m);
+                      if (ask == true && !chat.archived) _reply(m);
                     },
+              tick: mine ? chat.tickOf(m, widget.otherId) : null,
             ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              child: row.seen
-                  ? SeenAvatar(uid: widget.otherId)
-                  : const SizedBox(width: 0, height: 0),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// In place of the composer in an archived chat.
+class _ArchivedBar extends StatelessWidget {
+  const _ArchivedBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.archive_outlined,
+              size: 18,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                "Archived: you can't send messages in this chat.",
+                style: TextStyle(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
             ),
           ],
         ),
@@ -1430,11 +1482,13 @@ extension on _ChatViewState {
       context,
       message: sent.first,
       preview: '${sent.length} photos',
-      canReply: true,
+      canReply: !chat.archived,
       canCopy: false,
       canEdit: false,
       editMinutesLeft: 0,
-      canDeleteForEveryone: sent.every((m) => m.canDeleteForEveryone(me)),
+      canDeleteForEveryone:
+          !chat.archived &&
+          sent.every((m) => m.canDeleteForEveryone(me, DateTime.now())),
     );
     if (!mounted || action == null) return;
     final service = ref.read(chatServiceProvider);
@@ -1447,10 +1501,10 @@ extension on _ChatViewState {
         for (final m in sent) {
           final url = m.image?.url;
           if (url != null) ChatImageCache.evict(url);
-          service
-              .deleteForMe(chat.id, m.id, me)
-              .catchError((_) => AppToast.error("Couldn't delete it."));
         }
+        service
+            .deleteForMe(chat.id, [for (final m in sent) m.id])
+            .catchError((_) => AppToast.error("Couldn't delete it."));
       case MessageAction.deleteForEveryone:
         final ok = await confirmDeleteForEveryone(context);
         if (ok != true) return;
@@ -1472,9 +1526,14 @@ extension on _ChatViewState {
     final sent = row.sent;
     final first = row.photos.first;
     final mine = first.pending != null || first.message!.isMine(_me);
-    final waiting = row.photos.any(
-      (p) => p.pending != null || p.message!.isPending,
-    );
+    // The album's ticks: those of its least far along photo.
+    final tick = row.photos
+        .map(
+          (p) => p.message == null
+              ? ChatTick.pending
+              : chat.tickOf(p.message!, widget.otherId),
+        )
+        .reduce((a, b) => a.index <= b.index ? a : b);
     final meta = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1488,10 +1547,10 @@ extension on _ChatViewState {
         ),
         if (mine) ...[
           const SizedBox(width: 3),
-          Icon(
-            waiting ? Icons.schedule_rounded : Icons.check_rounded,
-            size: 13,
+          MessageTicks(
+            tick: tick,
             color: Colors.white,
+            readColor: ChatColors.readOnPhoto,
           ),
         ],
       ],
@@ -1514,7 +1573,7 @@ extension on _ChatViewState {
             : Colors.transparent,
       ),
       child: SwipeToReply(
-        enabled: sent.isNotEmpty,
+        enabled: sent.isNotEmpty && !chat.archived,
         onReply: () => _replyToAlbum(sent),
         child: Column(
           crossAxisAlignment: mine
@@ -1551,12 +1610,6 @@ extension on _ChatViewState {
                 HapticFeedback.mediumImpact();
                 _albumActions(chat, sent);
               },
-            ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              child: row.seen
-                  ? SeenAvatar(uid: widget.otherId)
-                  : const SizedBox(width: 0, height: 0),
             ),
           ],
         ),

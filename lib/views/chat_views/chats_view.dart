@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
@@ -46,6 +47,10 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
               chatNameOf(ref, c.otherId(me)).toLowerCase().contains(q),
         )
         .toList();
+    // Messages on this phone containing the search.
+    final hits = q.length < 2
+        ? const <ChatSearchHit>[]
+        : ref.watch(chatSearchProvider(q)).value ?? const <ChatSearchHit>[];
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -99,21 +104,41 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
               hasScrollBody: false,
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (chats.isEmpty)
+          else if (chats.isEmpty && hits.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
               child: _query.isEmpty
                   ? _EmptyChats(onNewChat: _newChat)
                   : const Center(child: Text('No chats match your search')),
             )
-          else
+          else ...[
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 110),
+              padding: EdgeInsets.fromLTRB(8, 4, 8, hits.isEmpty ? 110 : 4),
               sliver: SliverList.builder(
                 itemCount: chats.length,
                 itemBuilder: (context, i) => _ChatTile(chat: chats[i], me: me),
               ),
             ),
+            if (hits.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(24, 12, 24, 4),
+                  child: Text(
+                    'Messages',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 110),
+                sliver: SliverList.builder(
+                  itemCount: hits.length,
+                  itemBuilder: (context, i) =>
+                      _MessageHit(hit: hits[i], me: me, query: _query),
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -132,8 +157,8 @@ class _ChatTile extends ConsumerWidget {
     final name = chatNameOf(ref, other);
     final unread = chat.unreadFor(me);
     final muted = chat.isMutedFor(me);
-    final preview = chat.visiblePreview(me, DateTime.now());
-    final previewAt = chat.previewTimeFor(me);
+    final preview = chat.lastMessage;
+    final previewAt = chat.lastMessageAt;
     final accent = isGlass(theme)
         ? const Color(0xFF0A84FF)
         : theme.colorScheme.primary;
@@ -145,13 +170,20 @@ class _ChatTile extends ConsumerWidget {
     String previewText;
     IconData? previewIcon;
     if (preview == null) {
-      previewText = via == null ? 'Say hello' : 'Say hello • ${via.name}';
+      previewText = chat.archived
+          ? 'Archived'
+          : via == null
+          ? 'Say hello'
+          : 'Say hello • ${via.name}';
     } else if (preview.type == ChatMessageType.system) {
       // Worded here, so my own notes read "You ...".
       final who = preview.senderId == me ? 'You' : name;
-      if (preview.event == ChatEvent.cleared) {
-        previewText = '$who cleared the chat';
-        previewIcon = Icons.delete_sweep_outlined;
+      if (preview.event == ChatEvent.missed) {
+        final n = preview.days ?? 0;
+        previewText =
+            '$n ${n == 1 ? 'message' : 'messages'} disappeared before '
+            'reaching this phone';
+        previewIcon = Icons.history_toggle_off_rounded;
       } else if (preview.event == ChatEvent.retention && preview.days != null) {
         previewText =
             '$who set messages to disappear after '
@@ -285,7 +317,11 @@ class _ChatTile extends ConsumerWidget {
                                 ),
                         ),
                       ),
-                      if (muted) ...[
+                      if (chat.archived) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.archive_outlined, size: 16, color: faint),
+                      ],
+                      if (muted && !chat.archived) ...[
                         const SizedBox(width: 6),
                         Icon(
                           Icons.notifications_off_outlined,
@@ -310,6 +346,15 @@ class _ChatTile extends ConsumerWidget {
 
   Future<void> _showTileMenu(BuildContext context, WidgetRef ref) async {
     final service = ref.read(chatServiceProvider);
+    if (chat.archived) {
+      final ok = await confirmDeleteArchivedChat(context);
+      if (ok == true) {
+        service
+            .deleteFromPhone(chat.id)
+            .catchError((_) => AppToast.error("Couldn't delete the chat."));
+      }
+      return;
+    }
     final muted = chat.isMutedFor(me);
     final choice = await showAppSheet<String>(
       context: context,
@@ -352,6 +397,110 @@ class _ChatTile extends ConsumerWidget {
           .setRetention(chat, me, days)
           .catchError((_) => AppToast.error("Couldn't change that."));
     }
+  }
+}
+
+/// A message found by the search: who, what, when; opens the chat at it.
+class _MessageHit extends ConsumerWidget {
+  final ChatSearchHit hit;
+  final String me;
+  final String query;
+  const _MessageHit({required this.hit, required this.me, required this.query});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final m = hit.message;
+    final other = hit.chatId
+        .split('_')
+        .firstWhere((id) => id != me, orElse: () => me);
+    final name = chatNameOf(ref, other);
+    final faint = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+    final text = m.snippet.replaceAll(RegExp(r'\s+'), ' ').trim();
+    // The match in bold.
+    final at = text.toLowerCase().indexOf(query.toLowerCase());
+    final from = at > 40 ? at - 30 : 0;
+    final shown = from > 0 ? '…${text.substring(from)}' : text;
+    final start = at < 0 ? -1 : at - from + (from > 0 ? 1 : 0);
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ChatView(
+            chatId: hit.chatId,
+            otherId: other,
+            focusMessageId: m.id,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            ChatAvatar(uid: other, size: 44),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          name.isEmpty ? '…' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        chatListTime(m.time),
+                        style: TextStyle(fontSize: 12, color: faint),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text.rich(
+                    TextSpan(
+                      style: TextStyle(fontSize: 14, color: faint),
+                      children: [
+                        if (m.isMine(me)) const TextSpan(text: 'You: '),
+                        if (start < 0)
+                          TextSpan(text: shown)
+                        else ...[
+                          TextSpan(text: shown.substring(0, start)),
+                          TextSpan(
+                            text: shown.substring(
+                              start,
+                              (start + query.length).clamp(0, shown.length),
+                            ),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                          TextSpan(
+                            text: shown.substring(
+                              (start + query.length).clamp(0, shown.length),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

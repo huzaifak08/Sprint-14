@@ -769,8 +769,8 @@ Future<bool?> confirmClearChat(BuildContext context) {
     builder: (ctx) => AlertDialog(
       title: const Text('Clear this chat?'),
       content: const Text(
-        'Every message is deleted for both of you, right now, to free up '
-        'space. This can’t be undone.',
+        'Every message is deleted from this phone. The other person keeps '
+        'theirs. This can’t be undone.',
       ),
       actions: [
         TextButton(
@@ -783,6 +783,32 @@ Future<bool?> confirmClearChat(BuildContext context) {
             foregroundColor: Theme.of(ctx).colorScheme.error,
           ),
           child: const Text('Clear chat'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<bool?> confirmDeleteArchivedChat(BuildContext context) {
+  return showAppDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Delete this chat?'),
+      content: const Text(
+        'The chat and all its messages are deleted from this phone. This '
+        'can’t be undone.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(ctx).colorScheme.error,
+          ),
+          child: const Text('Delete'),
         ),
       ],
     ),

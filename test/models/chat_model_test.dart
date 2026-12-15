@@ -41,7 +41,29 @@ void main() {
     final m = _msg(deletedAt: DateTime(2026, 12, 13));
     expect(m.snippet, 'Message deleted');
     expect(m.isEdited, isFalse);
-    expect(m.canDeleteForEveryone('me'), isFalse);
+    expect(m.canDeleteForEveryone('me', DateTime(2026, 12, 13)), isFalse);
+  });
+
+  test('delete for everyone: my sent message, within 2 days', () {
+    final sent = DateTime(2026, 12, 13, 10);
+    final m = _msg(at: sent);
+    expect(
+      m.canDeleteForEveryone('me', sent.add(const Duration(days: 1))),
+      isTrue,
+    );
+    expect(
+      m.canDeleteForEveryone('me', sent.add(const Duration(hours: 48))),
+      isFalse,
+    );
+    expect(m.canDeleteForEveryone('you', sent), isFalse);
+    final waiting = ChatMessage(
+      id: 'p',
+      senderId: 'me',
+      type: ChatMessageType.text,
+      sentAt: sent,
+      status: ChatSendStatus.pending,
+    );
+    expect(waiting.canDeleteForEveryone('me', sent), isFalse);
   });
 
   test('new messages expire after the chat\'s retention', () {
@@ -61,99 +83,100 @@ void main() {
     expect(doc.containsKey('product'), isFalse);
     expect(doc.containsKey('replyTo'), isFalse);
     expect(doc['createdAt'], isA<FieldValue>());
+    expect(doc['updatedAt'], isA<FieldValue>());
   });
 
-  test('the chat list hides a preview whose message has disappeared', () {
-    final at = DateTime(2026, 12, 1);
-    final chat = ChatThread(
+  test('ticks: clock, error, one grey, two grey, two blue', () {
+    final t = DateTime(2026, 12, 14, 10);
+    ChatMessage mine({DateTime? at, ChatSendStatus s = ChatSendStatus.sent}) =>
+        ChatMessage(
+          id: 'm',
+          senderId: 'a',
+          type: ChatMessageType.text,
+          sentAt: t,
+          createdAt: at,
+          status: s,
+        );
+    ChatThread chat({DateTime? delivered, DateTime? read}) => ChatThread(
       id: 'a_b',
       members: const ['a', 'b'],
       businessId: 'shop',
-      retentionDays: 7,
-      lastMessage: const ChatPreview(
-        id: 'm',
-        type: 'text',
-        text: 'hi',
-        senderId: 'a',
-      ),
-      lastMessageAt: at,
-      unread: const {'b': 3},
-    );
-    // No expiry stored: the longest retention.
-    expect(
-      chat.visiblePreview('b', at.add(const Duration(days: 29))),
-      isNotNull,
-    );
-    expect(chat.visiblePreview('b', at.add(const Duration(days: 31))), isNull);
-    expect(chat.otherId('a'), 'b');
-    expect(chat.unreadFor('b'), 3);
-    expect(chat.unreadFor('a'), 0);
-  });
-
-  test('the preview follows its message\'s own expiry, not the setting', () {
-    final at = DateTime(2026, 12, 1);
-    final chat = ChatThread(
-      id: 'a_b',
-      members: const ['a', 'b'],
-      businessId: 'shop',
-      retentionDays: 30, // changed after the message was sent with 1 day
-      lastMessage: ChatPreview(
-        id: 'm',
-        type: 'text',
-        text: 'hi',
-        senderId: 'a',
-        at: at,
-        expireAt: at.add(const Duration(days: 1)),
-      ),
-      lastMessageAt: at,
+      deliveredAt: {'b': ?delivered},
+      readAt: {'b': ?read},
     );
     expect(
-      chat.visiblePreview('b', at.add(const Duration(hours: 23))),
-      isNotNull,
+      chat().tickOf(mine(s: ChatSendStatus.pending), 'b'),
+      ChatTick.pending,
     );
-    expect(chat.visiblePreview('b', at.add(const Duration(hours: 25))), isNull);
+    expect(chat().tickOf(mine(s: ChatSendStatus.failed), 'b'), ChatTick.failed);
+    // Accepted by the server, time not back yet.
+    expect(chat().tickOf(mine(), 'b'), ChatTick.sent);
+    expect(chat().tickOf(mine(at: t), 'b'), ChatTick.sent);
+    final later = t.add(const Duration(seconds: 5));
+    expect(chat(delivered: t).tickOf(mine(at: t), 'b'), ChatTick.delivered);
+    expect(chat(delivered: t).tickOf(mine(at: later), 'b'), ChatTick.sent);
+    // Read implies delivered.
+    expect(chat(read: later).tickOf(mine(at: t), 'b'), ChatTick.read);
+    expect(
+      chat(delivered: later, read: t).tickOf(mine(at: later), 'b'),
+      ChatTick.delivered,
+    );
   });
 
-  test('someone who hid the latest message sees their own preview', () {
-    final chat = ChatThread.fromMap('a_b', {
-      'members': ['a', 'b'],
-      'lastMessage': {
-        'id': 'm2',
-        'type': 'text',
-        'text': 'new',
-        'senderId': 'a',
-      },
-      'previewFor': {
-        'b': {'id': 'm1', 'type': 'text', 'text': 'old', 'senderId': 'a'},
-        'a': <String, dynamic>{},
-      },
-    });
-    expect(chat.previewOf('b')!.text, 'old');
-    expect(chat.previewOf('a'), isNull);
-    final other = ChatThread.fromMap('a_c', {
-      'members': ['a', 'c'],
-      'lastMessage': {
-        'id': 'm2',
-        'type': 'text',
-        'text': 'new',
-        'senderId': 'a',
-      },
-    });
-    expect(other.previewOf('c')!.text, 'new');
-  });
-
-  test('a message past its expiry is hidden before the server deletes it', () {
-    final now = DateTime(2026, 12, 14, 12);
-    final m = ChatMessage(
+  test('only disappearing messages go; the longest-kept stay here', () {
+    final sent = DateTime(2026, 12, 1);
+    ChatMessage kept(int days, {int driftSecs = 0}) => ChatMessage(
       id: 'm',
       senderId: 'a',
       type: ChatMessageType.text,
-      sentAt: now.subtract(const Duration(days: 2)),
-      expireAt: now.subtract(const Duration(minutes: 1)),
+      sentAt: sent,
+      expireAt: sent.add(Duration(days: days, seconds: driftSecs)),
     );
-    expect(m.isExpiredAt(now), isTrue);
-    expect(m.isExpiredAt(now.subtract(const Duration(hours: 1))), isFalse);
+    expect(kept(1).retentionDays, 1);
+    expect(kept(7, driftSecs: -3).retentionDays, 7);
+    expect(kept(30).retentionDays, 30);
+    final later = sent.add(const Duration(days: 40));
+    expect(kept(1).isGoneAt(sent.add(const Duration(hours: 23))), isFalse);
+    expect(kept(1).isGoneAt(sent.add(const Duration(hours: 25))), isTrue);
+    expect(kept(7).isGoneAt(later), isTrue);
+    expect(kept(30).isGoneAt(later), isFalse);
+    expect(kept(30).disappears, isFalse);
   });
+
+  test(
+    'stored copies: times as milliseconds, pending server values left out',
+    () {
+      final at = DateTime(2026, 12, 14, 10);
+      final doc = ChatMessage.newDoc(
+        id: 'm1',
+        senderId: 'a',
+        type: ChatMessageType.text,
+        text: 'hi',
+        retentionDays: 7,
+        now: at,
+      );
+      final json =
+          chatJson({...doc, 'createdAt': Timestamp.fromDate(at)})
+              as Map<String, dynamic>;
+      expect(json['createdAt'], at.millisecondsSinceEpoch);
+      expect(json.containsKey('updatedAt'), isFalse); // still a FieldValue
+      final back = ChatMessage.fromMap('m1', json);
+      expect(back.createdAt, at);
+      expect(back.sentAt, at);
+      expect(back.expireAt, at.add(const Duration(days: 7)));
+      expect(back.retentionDays, 7);
+      final chat = ChatThread.fromMap('a_b', {
+        'members': ['a', 'b'],
+        'deliveredAt': {'b': at.millisecondsSinceEpoch},
+        'changedAt': Timestamp.fromDate(at),
+        'messageCount': 4,
+      });
+      expect(chat.deliveredAt['b'], at);
+      expect(chat.changedAt, at);
+      expect(chat.messageCount, 4);
+      expect(ChatPreview.of(back).text, 'hi');
+    },
+  );
 
   test('photo messages: stored shape, snippet and reply preview', () {
     const image = ChatImage(

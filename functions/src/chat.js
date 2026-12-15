@@ -1,11 +1,12 @@
 /**
  * Direct messages: chats/{uidA_uidB}/messages/{id}.
  *
- * Phones write messages; this keeps the chat's last-message preview and the
- * other person's unread count, sends the push, clears chats on request, and
- * removes chats between people who no longer share a business.
+ * Phones write messages and keep the history; Firestore only holds them for
+ * delivery (up to 30 days). This keeps the chat's last-message preview, the
+ * other person's unread count and the sync markers (changedAt,
+ * messageCount), sends the push, and closes chats between people who no
+ * longer share a business.
  */
-const { randomUUID } = require('node:crypto');
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { logger } = require('firebase-functions/v2');
@@ -41,9 +42,6 @@ function previewOf(m, senderName = '') {
   if (m.type === 'system' && m.event === 'retention') {
     const who = senderName || 'Someone';
     return `${who} set messages to disappear after ${retentionLabel(m.days)}`;
-  }
-  if (m.type === 'system' && m.event === 'cleared') {
-    return `${senderName || 'Someone'} cleared the chat`;
   }
   const text = (m.text || '').replace(/\s+/g, ' ').trim();
   return text.length > 140 ? `${text.slice(0, 139)}…` : text;
@@ -200,9 +198,8 @@ async function deleteChatsOf(db, uid) {
 const RECENT_COUNTED = 20;
 
 /**
- * The chat list's summary of message [m]. [at] and [expireAt] let the app
- * hide it once the message has disappeared; [event] and [days] let it word
- * system notes itself ("You cleared the chat").
+ * The chat's summary of message [m] (the push text; phones build their own
+ * chat list from their local history).
  */
 function previewDoc(messageId, m, senderName = '') {
   const p = {
@@ -219,30 +216,39 @@ function previewDoc(messageId, m, senderName = '') {
   return p;
 }
 
+/** When a message last changed: its updatedAt, or createdAt for old ones. */
+function changedAtOf(m) {
+  return (m && (m.updatedAt || m.createdAt)) || null;
+}
+
 /**
  * What a message write changes on its chat. Pure, for tests.
  * @returns {{preview: object|null, countFor: string|null, pushTo: string|null,
- *   resetUnread: boolean, counted: string[]|null, clearPreviewFor: boolean,
- *   previewFor: Object<string, object>, refindFor: string[]}}
+ *   counted: string[]|null, newMessage: boolean, changedAt: object|null}}
  *   preview: new lastMessage, or null to leave it;
  *   countFor: whose unread count goes up; pushTo: who gets a push;
- *   resetUnread: the chat was cleared, so nothing is unread any more;
- *   counted: the chat's new list of recently counted message ids;
- *   clearPreviewFor: a newer message replaces everyone's own preview;
- *   previewFor: per-person previews to rewrite (an edit of one of them);
- *   refindFor: people who hid their preview's message and need another.
+ *   counted: the chat's new list of recently seen message ids (retry guard);
+ *   newMessage: a message not seen before (messageCount goes up, so phones
+ *     can tell when messages expired before they arrived);
+ *   changedAt: the chat's new changedAt (phones fetch what changed since
+ *     their last sync), or null to leave it.
  */
 function messageEffects(chat, messageId, before, after, senderName = '') {
   const none = {
-    preview: null, countFor: null, pushTo: null, resetUnread: false,
-    counted: null, clearPreviewFor: false, previewFor: {}, refindFor: [],
+    preview: null, countFor: null, pushTo: null, counted: null,
+    newMessage: false, changedAt: null,
   };
-  if (!after || !chat) return none; // expired (TTL), cleared or chat gone
+  if (!after || !chat) return none; // expired (TTL) or chat gone
 
+  // Phones sync by updatedAt: move the chat's changedAt up to it.
+  const at = changedAtOf(after);
+  const changedAt = at != null
+    && (millisOf(chat.changedAt) == null || millisOf(at) > millisOf(chat.changedAt))
+    ? at : null;
   const preview = previewDoc(messageId, after, senderName);
 
   if (!before) {
-    // A retried trigger finds this message already counted: count once.
+    // A retried trigger finds this message already seen: count once.
     const counted = chat.counted || [];
     const already = counted.includes(messageId)
       || (chat.lastMessage && chat.lastMessage.id === messageId);
@@ -261,39 +267,27 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
     return {
       ...none,
       preview: newest ? preview : null,
-      clearPreviewFor: newest,
       countFor: counts ? to : null,
       pushTo: counts && !muted ? to : null,
-      counted: counts ? [...counted, messageId].slice(-RECENT_COUNTED) : null,
-      resetUnread: after.type === 'system' && after.event === 'cleared',
+      counted: already ? null : [...counted, messageId].slice(-RECENT_COUNTED),
+      newMessage: !already,
+      changedAt,
     };
   }
 
-  // Edited, deleted or hidden: only previews showing this message move.
+  // Edited, deleted or played: the last message moves only if it's this one.
   const isLatest = !!(chat.lastMessage && chat.lastMessage.id === messageId);
   const textChanged = before.text !== after.text || !!before.deletedAt !== !!after.deletedAt;
-  const own = chat.previewFor || {};
-  const shows = (uid) => !!(own[uid] && own[uid].id === messageId);
-
-  const previewFor = {};
-  if (textChanged) {
-    for (const uid of Object.keys(own)) if (shows(uid)) previewFor[uid] = preview;
-  }
-  const hiddenBefore = before.hiddenFor || [];
-  const refindFor = (after.hiddenFor || [])
-    .filter((uid) => !hiddenBefore.includes(uid))
-    .filter((uid) => (isLatest && !(uid in own)) || shows(uid));
   return {
     ...none,
     preview: isLatest && textChanged ? preview : null,
-    previewFor,
-    refindFor,
+    changedAt,
   };
 }
 
 /**
  * Applies [messageEffects] for one message write, and deletes the photo or
- * voice note of a message that's gone (disappeared, cleared, deleted for
+ * voice note of a message that's gone (disappeared, closed, deleted for
  * everyone). A new message's expiry is reset by the server's clock (the
  * phone's may be wrong), and its preview carries the corrected time.
  */
@@ -312,7 +306,7 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
   // each other's preview or counts.
   const fx = await db.runTransaction(async (tx) => {
     const chatSnap = await tx.get(chatRef);
-    // Read before any write; the message may be gone already (cleared).
+    // Read before any write; the message may be gone already.
     const messageSnap = expireAt ? await tx.get(messageRef) : null;
     if (!chatSnap.exists) return null;
     const chat = chatSnap.data();
@@ -323,23 +317,10 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
       update.lastMessage = effects.preview;
       if (!before) update.lastMessageAt = after.createdAt || FieldValue.serverTimestamp();
     }
-    if (effects.clearPreviewFor && chat.previewFor) update.previewFor = FieldValue.delete();
-    for (const [uid, p] of Object.entries(effects.previewFor)) {
-      update[`previewFor.${uid}`] = p;
-    }
-    if (effects.refindFor.length) {
-      // The latest message each of them can still see ({} for none).
-      const recent = await tx.get(
-        chatRef.collection('messages').orderBy('createdAt', 'desc').limit(30),
-      );
-      for (const uid of effects.refindFor) {
-        const m = recent.docs.find((d) => !(d.get('hiddenFor') || []).includes(uid));
-        update[`previewFor.${uid}`] = m ? previewDoc(m.id, m.data()) : {};
-      }
-    }
     if (effects.countFor) update[`unread.${effects.countFor}`] = FieldValue.increment(1);
     if (effects.counted) update.counted = effects.counted;
-    if (effects.resetUnread) update.unread = {};
+    if (effects.newMessage) update.messageCount = FieldValue.increment(1);
+    if (effects.changedAt) update.changedAt = effects.changedAt;
     if (Object.keys(update).length) tx.update(chatRef, update);
     // Rewriting the message runs this trigger again, as an update that
     // changes nothing on the chat.
@@ -353,40 +334,16 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
       kind: 'chat.message',
       title: senderName || 'New message',
       body: `${{ image: '📷 ', voice: '🎤 ', video: '🎥 ', file: '📄 ' }[after.type] || ''}${fx.preview ? fx.preview.text : previewOf(after, senderName)}`,
-      data: { chatId, messageId, senderId: after.senderId },
+      // createdAt: the receiving phone marks itself "delivered" up to this
+      // message straight from the push (two grey ticks), app open or not.
+      data: {
+        chatId, messageId, senderId: after.senderId,
+        createdAt: millisOf(after.createdAt) || '',
+      },
       tag: `chat_${chatId}`,
     });
   }
   return fx;
-}
-
-/**
- * Deletes every message and photo of [chatId] for both people and leaves a
- * "cleared the chat" note by [uid]. Run on the server: people can't delete messages
- * themselves. Safe to run again if it stops part way. False when [uid]
- * isn't in the chat.
- */
-async function clearChat(db, chatId, uid, bucket) {
-  const chatRef = db.collection('chats').doc(chatId);
-  const snap = await chatRef.get();
-  if (!snap.exists || !(snap.get('members') || []).includes(uid)) return false;
-  await db.recursiveDelete(chatRef.collection('messages'));
-  // Each deleted photo message removes its own file too; this also takes
-  // any upload that never became a message.
-  await deleteChatFiles(chatId, bucket);
-  const id = randomUUID();
-  const days = snap.get('retentionDays') || 30;
-  await chatRef.collection('messages').doc(id).set({
-    id,
-    senderId: uid,
-    type: 'system',
-    event: 'cleared',
-    text: '',
-    createdAt: FieldValue.serverTimestamp(),
-    sentAt: FieldValue.serverTimestamp(),
-    expireAt: Timestamp.fromMillis(Date.now() + days * 86400e3),
-  });
-  return true;
 }
 
 module.exports = {
@@ -401,7 +358,6 @@ module.exports = {
   correctedExpiry,
   messageEffects,
   onMessageWritten,
-  clearChat,
   cleanUpChatsAfterLeaving,
   deleteChatsOf,
 };

@@ -10,6 +10,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'dart:developer' as dev;
 
 import 'package:digital_munshi/cache/cache_owner.dart';
+import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/pending_sync.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
@@ -140,6 +141,7 @@ class AuthController extends _$AuthController {
   /// too, synced or not.
   Future<bool> deleteAccount({String? password}) async {
     final email = FirebaseAuth.instance.currentUser?.email;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
     _loggingOut = true;
     try {
       if (!await _authService.confirmIdentity(password: password)) {
@@ -163,6 +165,12 @@ class AuthController extends _$AuthController {
         await CacheOwner.clear();
       } catch (e) {
         dev.log("Cache wipe after delete failed: $e", name: "AuthController");
+      }
+      // The account's chat history on this phone goes too.
+      try {
+        if (uid != null) await ChatStore.deleteFor(uid);
+      } catch (e) {
+        dev.log("Chat history wipe failed: $e", name: "AuthController");
       }
       if (email != null) await RecentEmails.forget(email);
       return true;

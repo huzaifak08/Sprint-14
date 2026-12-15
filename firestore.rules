@@ -192,7 +192,7 @@ service cloud.firestore {
         .diff(resource.data.get(field, {})).affectedKeys().hasOnly([uid()]);
     }
 
-    // A list (mutedBy, hiddenFor) where only the user adds or removes themselves.
+    // A list (mutedBy) where only the user adds or removes themselves.
     function ownEntryOnly(field) {
       let after = request.resource.data.get(field, []).toSet();
       let before = resource.data.get(field, []).toSet();
@@ -429,10 +429,12 @@ service cloud.firestore {
 
     // ---------- direct messages ----------
     // chats/{uidA_uidB}: one chat per pair of people (ids sorted), opened
-    // through a business both belong to. Unread counts and the last-message
-    // preview are kept by the onChatMessageWritten function; each person
-    // only marks their own side read. The server deletes a chat when the
-    // two no longer share a business.
+    // through a business both belong to. The server is a 30-day delivery
+    // buffer: each phone keeps its own history. Unread counts, the last
+    // message, changedAt and messageCount are kept by onChatMessageWritten;
+    // each person only marks their own side delivered and read. The server
+    // deletes a chat when the two no longer share a business (phones keep it
+    // as a read-only archive).
     match /chats/{chatId} {
       allow get: if signedIn()
         && (resource == null || uid() in resource.data.members);
@@ -462,7 +464,15 @@ service cloud.firestore {
 
       function chatUpdateAllowed(changed) {
         let d = request.resource.data;
-        return changed.hasOnly(['readAt', 'unread', 'retentionDays', 'mutedBy', 'typing'])
+        return changed.hasOnly(['readAt', 'deliveredAt', 'unread', 'retentionDays', 'mutedBy', 'typing'])
+          // "Delivered up to": the newest message my phone has received
+          // (its server time), only ever moving forward.
+          && (!changed.hasAny(['deliveredAt'])
+              || (ownKeyOnly('deliveredAt')
+                  && d.deliveredAt[uid()] is timestamp
+                  && d.deliveredAt[uid()] <= request.time
+                  && (!(uid() in resource.data.get('deliveredAt', {}))
+                      || d.deliveredAt[uid()] > resource.data.deliveredAt[uid()])))
           // "Typing" is a fresh stamp of my own, or removed.
           && (!changed.hasAny(['typing'])
               || (ownKeyOnly('typing')
@@ -477,9 +487,9 @@ service cloud.firestore {
       }
 
       // Messages expire on their own (TTL on expireAt). "Delete for
-      // everyone" blanks one message, "delete for me" adds the user to
-      // hiddenFor. "Clear chat" runs on the server (clearChat), so nobody
-      // can delete the other person's messages.
+      // everyone" blanks one message within 2 days of sending. "Delete for
+      // me" and "clear chat" happen on the phone only. Every write stamps
+      // updatedAt, which phones sync from.
       match /messages/{messageId} {
         allow read: if inChat(chatId);
 
@@ -494,8 +504,8 @@ service cloud.firestore {
           let d = request.resource.data;
           return d.keys().hasOnly([
               'id', 'senderId', 'type', 'text', 'product', 'image', 'album',
-              'voice', 'video', 'file', 'replyTo', 'createdAt', 'sentAt', 'expireAt',
-              'event', 'days'])
+              'voice', 'video', 'file', 'replyTo', 'createdAt', 'updatedAt', 'sentAt',
+              'expireAt', 'event', 'days'])
             // Photos sent together share an album id.
             && (d.get('album', null) == null
                 || (d.type == 'image' && d.album is string && d.album.size() <= 64))
@@ -503,6 +513,7 @@ service cloud.firestore {
             && isMessageId(messageId)
             && d.senderId == uid()
             && d.createdAt == request.time
+            && d.updatedAt == request.time
             // Expiry is measured from the sender's own clock (sentAt), so a
             // phone set a day or two fast still sends. The server then resets
             // it to createdAt + the same number of days (onChatMessageWritten).
@@ -622,17 +633,19 @@ service cloud.firestore {
           let before = resource.data;
           let d = request.resource.data;
           let mine = before.senderId == uid() && before.get('deletedAt', null) == null;
-          return
+          return d.get('updatedAt', null) == request.time && (
             // Edit: own text message, within an hour of sending.
             (mine && before.type == 'text'
-              && changed.hasOnly(['text', 'editedAt'])
+              && changed.hasOnly(['text', 'editedAt', 'updatedAt'])
               && d.editedAt == request.time
               && request.time < before.createdAt + duration.value(1, 'h')
               && d.text is string && d.text.size() > 0 && d.text.size() <= 4000)
-            // Delete for everyone: own message, any time; content is blanked.
+            // Delete for everyone: own message, within 2 days of sending;
+            // content is blanked.
             || (mine
+              && request.time < before.createdAt + duration.value(2, 'd')
               && changed.hasOnly(['deletedAt', 'text', 'product', 'image', 'voice',
-                                  'video', 'file', 'replyTo', 'editedAt'])
+                                  'video', 'file', 'replyTo', 'editedAt', 'updatedAt'])
               && d.deletedAt == request.time
               && d.get('text', '') == ''
               && d.get('product', null) == null
@@ -641,13 +654,11 @@ service cloud.firestore {
               && d.get('video', null) == null
               && d.get('file', null) == null
               && d.get('replyTo', null) == null)
-            // Delete for me.
-            || (changed.hasOnly(['hiddenFor']) && ownEntryOnly('hiddenFor'))
             // The other person played my voice note (once).
             || (before.senderId != uid() && before.type == 'voice'
               && before.get('deletedAt', null) == null
               && before.get('playedAt', null) == null
-              && changed.hasOnly(['playedAt']) && d.playedAt == request.time);
+              && changed.hasOnly(['playedAt', 'updatedAt']) && d.playedAt == request.time));
         }
       }
     }
