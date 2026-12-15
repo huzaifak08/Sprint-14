@@ -57,6 +57,38 @@ function millisOf(t) {
   return typeof t === 'number' ? t : null;
 }
 
+/** How long messages can be kept, in days (the app's choices). */
+const RETENTION_DAYS = [1, 7, 30];
+
+/**
+ * How many days message [m] was sent to last: its expireAt minus its sentAt.
+ * Both come from the sender's clock, so a phone set wrong doesn't matter.
+ * Snapped to the nearest of [RETENTION_DAYS]; 30 when unknown.
+ */
+function retentionOf(m) {
+  const sent = millisOf(m && m.sentAt);
+  const expires = millisOf(m && m.expireAt);
+  if (sent == null || expires == null) return 30;
+  const days = (expires - sent) / 86400e3;
+  return RETENTION_DAYS.reduce(
+    (best, d) => (Math.abs(d - days) < Math.abs(best - days) ? d : best),
+  );
+}
+
+/**
+ * When new message [m] should disappear by the server's clock: its
+ * createdAt plus [retentionOf] days. Null when that's already its expireAt
+ * (within a second), or there's no server time to go by. Pure, for tests.
+ */
+function correctedExpiry(m) {
+  const at = millisOf(m && m.createdAt);
+  if (at == null) return null;
+  const target = at + retentionOf(m) * 86400e3;
+  const current = millisOf(m.expireAt);
+  if (current != null && Math.abs(current - target) < 1000) return null;
+  return Timestamp.fromMillis(target);
+}
+
 /** The file a message carries (photo, voice note, video or document). */
 function filePathOf(m) {
   if (!m) return undefined;
@@ -262,13 +294,17 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
 /**
  * Applies [messageEffects] for one message write, and deletes the photo or
  * voice note of a message that's gone (disappeared, cleared, deleted for
- * everyone).
+ * everyone). A new message's expiry is reset by the server's clock (the
+ * phone's may be wrong), and its preview carries the corrected time.
  */
 async function onMessageWritten(db, { chatId, messageId, before, after, push, deleteFile }) {
   const gone = fileToDelete(chatId, before, after);
   if (gone && deleteFile) await deleteFile(gone);
   if (!after) return null; // deleted: nothing on the chat moves
+  const expireAt = before ? null : correctedExpiry(after);
+  if (expireAt) after = { ...after, expireAt };
   const chatRef = db.collection('chats').doc(chatId);
+  const messageRef = chatRef.collection('messages').doc(messageId);
   const sender = await db.collection('users').doc(after.senderId).get();
   const senderName = (sender.exists && (sender.get('name') || sender.get('email'))) || '';
 
@@ -276,6 +312,8 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
   // each other's preview or counts.
   const fx = await db.runTransaction(async (tx) => {
     const chatSnap = await tx.get(chatRef);
+    // Read before any write; the message may be gone already (cleared).
+    const messageSnap = expireAt ? await tx.get(messageRef) : null;
     if (!chatSnap.exists) return null;
     const chat = chatSnap.data();
     const effects = messageEffects(chat, messageId, before, after, senderName);
@@ -303,6 +341,9 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
     if (effects.counted) update.counted = effects.counted;
     if (effects.resetUnread) update.unread = {};
     if (Object.keys(update).length) tx.update(chatRef, update);
+    // Rewriting the message runs this trigger again, as an update that
+    // changes nothing on the chat.
+    if (messageSnap && messageSnap.exists) tx.update(messageRef, { expireAt });
     return effects;
   });
 
@@ -356,6 +397,8 @@ module.exports = {
   deleteChatFiles,
   deleteOldChatFiles,
   previewDoc,
+  retentionOf,
+  correctedExpiry,
   messageEffects,
   onMessageWritten,
   clearChat,

@@ -500,15 +500,22 @@ service cloud.firestore {
             && (d.get('album', null) == null
                 || (d.type == 'image' && d.album is string && d.album.size() <= 64))
             && d.id == messageId
+            && isMessageId(messageId)
             && d.senderId == uid()
             && d.createdAt == request.time
+            // Expiry is measured from the sender's own clock (sentAt), so a
+            // phone set a day or two fast still sends. The server then resets
+            // it to createdAt + the same number of days (onChatMessageWritten).
+            && d.sentAt is timestamp
+            && d.sentAt <= request.time + duration.value(30, 'd')
             && d.expireAt is timestamp
-            && d.expireAt <= request.time + duration.value(31, 'd')
+            && d.expireAt > d.sentAt
+            && d.expireAt <= d.sentAt + duration.value(31, 'd')
             && d.get('text', '') is string
             && d.get('text', '').size() <= 4000
-            && (d.get('replyTo', null) == null || d.replyTo is map)
+            && (d.get('replyTo', null) == null || isReplyRef(d.replyTo))
             && ((d.type == 'text' && d.text.size() > 0)
-                || (d.type == 'product' && d.product is map)
+                || (d.type == 'product' && isSharedProduct(d.get('product', null)))
                 || (d.type == 'image' && isChatImage(d.get('image', null), messageId))
                 || (d.type == 'voice' && isChatVoice(d.get('voice', null), messageId))
                 || (d.type == 'video' && isChatVideo(d.get('video', null), messageId))
@@ -516,12 +523,60 @@ service cloud.firestore {
                 || (d.type == 'system' && d.event == 'retention' && d.days in [1, 7, 30]));
         }
 
+        // Message ids are UUIDs: also safe to put inside a pattern below.
+        function isMessageId(id) {
+          return id is string && id.matches('[A-Za-z0-9-]{1,64}');
+        }
+
+        // The download address Firebase Storage gives for this chat's file
+        // chats/{chatId}/{messageId}, in this project's bucket, and nothing
+        // else: the other phone loads it, so it must never point elsewhere.
+        // (Chat ids are two Firebase uids joined by '_'.)
+        function isChatFileUrl(url, messageId) {
+          return url is string && url.size() < 2048
+            && isMessageId(messageId)
+            && chatId.matches('[A-Za-z0-9_]+')
+            && url.matches(
+                 'https://firebasestorage[.]googleapis[.]com/v0/b/sprint14-d3ab2[.]firebasestorage[.]app/o/chats%2F'
+                 + chatId + '%2F' + messageId + '[?]alt=media&token=[0-9a-f-]+');
+        }
+
+        // The quoted message of a reply: a copy of its sender, kind and
+        // snippet, with a small preview and, for a photo, its address.
+        function isReplyRef(r) {
+          return r is map
+            && r.keys().hasAll(['messageId', 'senderId', 'type', 'text'])
+            && r.keys().hasOnly(['messageId', 'senderId', 'type', 'text', 'thumb', 'url'])
+            && isMessageId(r.messageId)
+            && r.senderId in chatOf(chatId).members
+            && r.type in ['text', 'product', 'image', 'voice', 'video', 'file']
+            && r.text is string && r.text.size() <= 200
+            && r.get('thumb', '') is string && r.get('thumb', '').size() < 40000
+            && (r.get('url', '') == '' || isChatFileUrl(r.url, r.messageId));
+        }
+
+        // A shared product: what the sender saw, never its cost.
+        function isSharedProduct(p) {
+          return p is map
+            && p.keys().hasAll(['productId', 'businessId', 'title', 'price'])
+            && p.keys().hasOnly(['productId', 'businessId', 'businessName', 'title',
+                                 'price', 'currency', 'unitType', 'classification'])
+            && p.productId is string && p.productId.size() > 0 && p.productId.size() <= 128
+            && p.businessId is string && p.businessId.size() > 0 && p.businessId.size() <= 128
+            && p.title is string && p.title.size() > 0 && p.title.size() <= 300
+            && p.price is number
+            && p.get('businessName', '') is string && p.get('businessName', '').size() <= 200
+            && p.get('currency', '') is string && p.get('currency', '').size() <= 16
+            && p.get('unitType', '') is string && p.get('unitType', '').size() <= 40
+            && p.get('classification', '') is string && p.get('classification', '').size() <= 100;
+        }
+
         // A photo uploaded to this message's own file (chats/{chat}/{id}).
         function isChatImage(img, messageId) {
           return img is map
             && img.keys().hasOnly(['path', 'url', 'width', 'height', 'thumb'])
             && img.path == 'chats/' + chatId + '/' + messageId
-            && img.url is string && img.url.size() < 2048
+            && isChatFileUrl(img.url, messageId)
             && img.width is int && img.width > 0
             && img.height is int && img.height > 0
             && img.thumb is string && img.thumb.size() < 8000;
@@ -533,7 +588,7 @@ service cloud.firestore {
           return v is map
             && v.keys().hasOnly(['path', 'url', 'durationMs', 'waveform'])
             && v.path == 'chats/' + chatId + '/' + messageId
-            && v.url is string && v.url.size() < 2048
+            && isChatFileUrl(v.url, messageId)
             && v.durationMs is int && v.durationMs > 0 && v.durationMs <= 600000
             && v.waveform is list && v.waveform.size() <= 64;
         }
@@ -544,7 +599,7 @@ service cloud.firestore {
           return v is map
             && v.keys().hasOnly(['path', 'url', 'width', 'height', 'durationMs', 'poster'])
             && v.path == 'chats/' + chatId + '/' + messageId
-            && v.url is string && v.url.size() < 2048
+            && isChatFileUrl(v.url, messageId)
             && v.width is int && v.width > 0
             && v.height is int && v.height > 0
             && v.durationMs is int && v.durationMs > 0 && v.durationMs <= 600000
@@ -557,7 +612,7 @@ service cloud.firestore {
           return f is map
             && f.keys().hasOnly(['path', 'url', 'name', 'size'])
             && f.path == 'chats/' + chatId + '/' + messageId
-            && f.url is string && f.url.size() < 2048
+            && isChatFileUrl(f.url, messageId)
             && f.name is string && f.name.size() > 0 && f.name.size() <= 200
             && f.name.lower().matches('.+[.](pdf|docx?|xlsx?|pptx?|txt|csv|rtf|od[tsp]|zip)')
             && f.size is int && f.size > 0 && f.size <= 25 * 1024 * 1024;

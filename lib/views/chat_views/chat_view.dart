@@ -208,6 +208,25 @@ class _ChatViewState extends ConsumerState<ChatView>
   Timer? _typingStop;
   String _lastText = '';
 
+  /// The chat has shown on this screen: if it goes from the list now, it
+  /// was removed (the two no longer share a business).
+  bool _chatSeen = false;
+
+  /// A chat that isn't in the list yet (just created, or the list hasn't
+  /// caught up) is looked up once before saying it's gone.
+  bool _askedExists = false;
+  bool? _chatExists;
+
+  Future<void> _checkExists() async {
+    bool exists;
+    try {
+      exists = await _service.chatExists(widget.chatId);
+    } catch (_) {
+      exists = false;
+    }
+    if (mounted) setState(() => _chatExists = exists);
+  }
+
   // Kept from initState: "stopped typing" is also sent from dispose, where
   // `ref` can no longer be used.
   late final ChatService _service;
@@ -979,6 +998,14 @@ class _ChatViewState extends ConsumerState<ChatView>
     final me = ref.watch(myUidProvider);
     final chat = ref.watch(chatThreadProvider(widget.chatId));
     final chatsLoaded = ref.watch(chatsProvider.select((c) => c.hasValue));
+    if (chat != null) {
+      _chatSeen = true;
+    } else if (chatsLoaded && !_chatSeen && !_askedExists) {
+      _askedExists = true;
+      _checkExists();
+    }
+    final gone =
+        chat == null && chatsLoaded && (_chatSeen || _chatExists == false);
 
     // On top unless another screen or sheet covers it (this rebuilds when
     // that changes). Coming back to it re-checks what's unread.
@@ -1099,11 +1126,11 @@ class _ChatViewState extends ConsumerState<ChatView>
             ),
         ],
       ),
-      body: chat == null
-          ? (chatsLoaded
-                ? const _ChatGone()
-                : const Center(child: CircularProgressIndicator()))
-          : _buildBody(theme, chat),
+      body: chat != null
+          ? _buildBody(theme, chat)
+          : gone
+          ? const _ChatGone()
+          : const Center(child: CircularProgressIndicator()),
     );
   }
 

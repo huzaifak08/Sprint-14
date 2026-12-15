@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const { Timestamp } = require('firebase-admin/firestore');
 const {
   previewOf, messageEffects, otherMember, fileToDelete, deleteOldChatFiles,
+  retentionOf, correctedExpiry, onMessageWritten,
 } = require('../src/chat');
 
 const chat = (extra = {}) => ({ members: ['a', 'b'], lastMessage: null, ...extra });
@@ -184,6 +186,72 @@ test('documents: preview text and file clean-up', () => {
   assert.strictEqual(previewOf(file()), 'Invoice March.pdf');
   assert.strictEqual(fileToDelete('a_b', file(), null), 'chats/a_b/d1');
   assert.strictEqual(fileToDelete('a_b', file(), msg({ type: 'file', text: '', deletedAt: new Date() })), 'chats/a_b/d1');
+});
+
+const DAY = 86400e3;
+const T0 = Date.parse('2026-12-14T10:00:00Z');
+const ts = (ms) => Timestamp.fromMillis(ms);
+
+test('expiry: the sender\'s days, by the server\'s clock', () => {
+  // A phone 3 days fast: sentAt and expireAt both run ahead; the days don't.
+  const fast = { sentAt: ts(T0 + 3 * DAY), expireAt: ts(T0 + 33 * DAY), createdAt: ts(T0) };
+  assert.strictEqual(retentionOf(fast), 30);
+  assert.strictEqual(correctedExpiry(fast).toMillis(), T0 + 30 * DAY);
+  // Days are snapped to the choices (a second of drift either way).
+  assert.strictEqual(retentionOf({ sentAt: ts(T0), expireAt: ts(T0 + DAY - 1000) }), 1);
+  assert.strictEqual(retentionOf({ sentAt: ts(T0), expireAt: ts(T0 + 7 * DAY + 1000) }), 7);
+  assert.strictEqual(retentionOf({}), 30);
+  // Already right: nothing to write. No server time yet: nothing either.
+  assert.strictEqual(correctedExpiry({ sentAt: ts(T0), expireAt: ts(T0 + 7 * DAY), createdAt: ts(T0 + 300) }), null);
+  assert.strictEqual(correctedExpiry({ sentAt: ts(T0), expireAt: ts(T0 + DAY) }), null);
+});
+
+/** Just enough Firestore for onMessageWritten: docs by path, transactions. */
+function fakeDb(docs) {
+  const writes = [];
+  const ref = (path) => ({
+    path,
+    collection: (name) => ({ doc: (id) => ref(`${path}/${name}/${id}`) }),
+    get: async () => snap(path),
+  });
+  const snap = (path) => ({
+    exists: path in docs,
+    data: () => docs[path],
+    get: (f) => (docs[path] || {})[f],
+  });
+  return {
+    writes,
+    collection: (name) => ({ doc: (id) => ref(`${name}/${id}`) }),
+    runTransaction: async (fn) => fn({
+      get: async (r) => snap(r.path),
+      update: (r, data) => writes.push([r.path, data]),
+    }),
+  };
+}
+
+test('a new message from a wrong clock is re-timed, and so is its preview', async () => {
+  const m = {
+    senderId: 'a', type: 'text', text: 'hi',
+    sentAt: ts(T0 + 2 * DAY), expireAt: ts(T0 + 9 * DAY), createdAt: ts(T0),
+  };
+  const db = fakeDb({ 'chats/a_b': chat(), 'chats/a_b/messages/m1': m });
+  await onMessageWritten(db, { chatId: 'a_b', messageId: 'm1', before: null, after: m });
+  const msgWrite = db.writes.find(([p]) => p === 'chats/a_b/messages/m1');
+  assert.strictEqual(msgWrite[1].expireAt.toMillis(), T0 + 7 * DAY);
+  const chatWrite = db.writes.find(([p]) => p === 'chats/a_b');
+  assert.strictEqual(chatWrite[1].lastMessage.expireAt.toMillis(), T0 + 7 * DAY);
+
+  // The rewrite comes back as an update: nothing more is written.
+  const again = fakeDb({ 'chats/a_b': chat({ lastMessage: { id: 'm1' } }) });
+  await onMessageWritten(again, {
+    chatId: 'a_b', messageId: 'm1', before: m, after: { ...m, expireAt: ts(T0 + 7 * DAY) },
+  });
+  assert.deepStrictEqual(again.writes, []);
+
+  // Cleared before the trigger ran: the message isn't recreated.
+  const gone = fakeDb({ 'chats/a_b': chat() });
+  await onMessageWritten(gone, { chatId: 'a_b', messageId: 'm1', before: null, after: m });
+  assert.ok(!gone.writes.some(([p]) => p.includes('/messages/')));
 });
 
 test('voice notes: preview text and file clean-up', () => {

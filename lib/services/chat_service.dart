@@ -73,6 +73,10 @@ class ChatService {
     return id;
   }
 
+  /// Whether the chat [chatId] exists (asked from the server when online).
+  Future<bool> chatExists(String chatId) async =>
+      (await _chats.doc(chatId).get()).exists;
+
   Future<void> _write(Future<void> Function() write, String what) async {
     try {
       await write();

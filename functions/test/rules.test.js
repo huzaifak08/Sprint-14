@@ -454,6 +454,10 @@ const textMsg = (id, by, extra = {}) => ({
   id, senderId: by, type: 'text', text: 'hi', createdAt: serverTimestamp(),
   sentAt: Timestamp.now(), expireAt: inDays(30), ...extra,
 });
+// What Firebase Storage gives for chats/{chat}/{id} in this project's bucket.
+const BUCKET_URL = 'https://firebasestorage.googleapis.com/v0/b/sprint14-d3ab2.firebasestorage.app/o/';
+const fileUrl = (id, chat = CHAT) =>
+  `${BUCKET_URL}chats%2F${chat}%2F${id}?alt=media&token=0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0`;
 async function seedChat() {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
@@ -522,7 +526,7 @@ test('messages: a photo points at its own file in this chat', async () => {
   const col = `chats/${CHAT}/messages`;
   const photo = (id, extra = {}) => ({
     ...textMsg(id, 'owner'), type: 'image', text: '',
-    image: { path: `chats/${CHAT}/${id}`, url: 'https://x', width: 1280, height: 960, thumb: 'abc', ...extra },
+    image: { path: `chats/${CHAT}/${id}`, url: fileUrl(id), width: 1280, height: 960, thumb: 'abc', ...extra },
   });
   await assertSucceeds(setDoc(doc(as('owner'), col, 'p1'), photo('p1')));
   await assertSucceeds(setDoc(doc(as('owner'), col, 'p2'), { ...photo('p2'), text: 'a caption' }));
@@ -563,7 +567,7 @@ test('voice notes: own file, bounded length, played once by the other', async ()
   const col = `chats/${CHAT}/messages`;
   const voice = (id, extra = {}) => ({
     ...textMsg(id, 'owner'), type: 'voice', text: '',
-    voice: { path: `chats/${CHAT}/${id}`, url: 'https://x', durationMs: 4200, waveform: [3, 9, 20], ...extra },
+    voice: { path: `chats/${CHAT}/${id}`, url: fileUrl(id), durationMs: 4200, waveform: [3, 9, 20], ...extra },
   });
   await assertSucceeds(setDoc(doc(as('owner'), col, 'v1'), voice('v1')));
   await assertFails(setDoc(doc(as('owner'), col, 'v2'), voice('v2', { durationMs: 700000 })));
@@ -586,7 +590,7 @@ test('videos: own file, bounded length and poster', async () => {
   const video = (id, extra = {}) => ({
     ...textMsg(id, 'owner'), type: 'video', text: 'Look',
     video: {
-      path: `chats/${CHAT}/${id}`, url: 'https://x', width: 960, height: 540,
+      path: `chats/${CHAT}/${id}`, url: fileUrl(id), width: 960, height: 540,
       durationMs: 42000, poster: 'abc', ...extra,
     },
   });
@@ -610,7 +614,7 @@ test('documents: own file, known kinds, at most 25 MB', async () => {
   const col = `chats/${CHAT}/messages`;
   const file = (id, extra = {}) => ({
     ...textMsg(id, 'owner'), type: 'file', text: '',
-    file: { path: `chats/${CHAT}/${id}`, url: 'https://x', name: 'Price list.XLSX', size: 2048, ...extra },
+    file: { path: `chats/${CHAT}/${id}`, url: fileUrl(id), name: 'Price list.XLSX', size: 2048, ...extra },
   });
   await assertSucceeds(setDoc(doc(as('owner'), col, 'd1'), file('d1')));
   await assertFails(setDoc(doc(as('owner'), col, 'd2'), file('d2', { name: 'setup.apk' })));
@@ -621,6 +625,80 @@ test('documents: own file, known kinds, at most 25 MB', async () => {
   await assertSucceeds(updateDoc(doc(as('owner'), col, 'd1'), {
     deletedAt: serverTimestamp(), text: '', file: deleteField(),
   }));
+});
+
+test('media addresses: only this chat\'s own file in this project\'s bucket', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  const photo = (id, url) => ({
+    ...textMsg(id, 'owner'), type: 'image', text: '',
+    image: { path: `chats/${CHAT}/${id}`, url, width: 4, height: 3, thumb: '' },
+  });
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'u1'), photo('u1', fileUrl('u1'))));
+  // Anywhere else, another message's file, another chat, another bucket.
+  await assertFails(setDoc(doc(as('owner'), col, 'u2'), photo('u2', 'https://tracker.example/p.gif')));
+  await assertFails(setDoc(doc(as('owner'), col, 'u3'), photo('u3', fileUrl('u1'))));
+  await assertFails(setDoc(doc(as('owner'), col, 'u4'), photo('u4', fileUrl('u4', 'a_b'))));
+  await assertFails(setDoc(doc(as('owner'), col, 'u5'), photo('u5', fileUrl('u5').replace('sprint14-d3ab2', 'evil'))));
+  await assertFails(setDoc(doc(as('owner'), col, 'u6'), photo('u6', `${fileUrl('u6')}&x=1`)));
+  // Message ids are plain (no pattern characters).
+  await assertFails(setDoc(doc(as('owner'), col, 'u.*'), textMsg('u.*', 'owner')));
+});
+
+test('replies: a checked copy of the quoted message', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  const reply = (id, replyTo) => textMsg(id, 'owner', { replyTo });
+  const quote = { messageId: 'new', senderId: 'sam', type: 'text', text: 'hi' };
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'r1'), reply('r1', quote)));
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'r2'), reply('r2', {
+    ...quote, messageId: 'p9', type: 'image', text: 'Photo', thumb: 'abc', url: fileUrl('p9'),
+  })));
+  // A quoted photo's address follows the same rule as a photo's.
+  await assertFails(setDoc(doc(as('owner'), col, 'r3'), reply('r3', {
+    ...quote, type: 'image', url: 'https://tracker.example/p.gif',
+  })));
+  await assertFails(setDoc(doc(as('owner'), col, 'r4'), reply('r4', { ...quote, senderId: 'sara' })));
+  await assertFails(setDoc(doc(as('owner'), col, 'r5'), reply('r5', { ...quote, text: 'x'.repeat(201) })));
+  await assertFails(setDoc(doc(as('owner'), col, 'r6'), reply('r6', { ...quote, extra: 1 })));
+  await assertFails(setDoc(doc(as('owner'), col, 'r7'), reply('r7', { messageId: 'new' })));
+  await assertFails(setDoc(doc(as('owner'), col, 'r8'), reply('r8', { ...quote, thumb: 'x'.repeat(40000) })));
+});
+
+test('products: only the shared fields, bounded', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  const shared = (id, product) => ({ ...textMsg(id, 'owner'), type: 'product', text: '', product });
+  const full = {
+    productId: 'p1', businessId: BID, businessName: 'Shop', title: 'Shirt', price: 12.5,
+    currency: 'PKR', unitType: 'pcs', classification: 'Clothes',
+  };
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'g1'), shared('g1', full)));
+  await assertFails(setDoc(doc(as('owner'), col, 'g2'), shared('g2', { ...full, cost: 5 })));
+  await assertFails(setDoc(doc(as('owner'), col, 'g3'), shared('g3', { ...full, title: '' })));
+  await assertFails(setDoc(doc(as('owner'), col, 'g4'), shared('g4', { ...full, price: '12' })));
+  await assertFails(setDoc(doc(as('owner'), col, 'g5'), shared('g5', { ...full, unitType: 'x'.repeat(41) })));
+  await assertFails(setDoc(doc(as('owner'), col, 'g6'), shared('g6', null)));
+});
+
+test('expiry: measured from the sender\'s own clock', async () => {
+  await seedChat();
+  const col = `chats/${CHAT}/messages`;
+  // A phone 3 days fast still sends a 30-day message.
+  await assertSucceeds(setDoc(doc(as('owner'), col, 'e1'), textMsg('e1', 'owner', {
+    sentAt: inDays(3), expireAt: inDays(33),
+  })));
+  // Longer than 31 days after sending, before sending, or a far-future clock.
+  await assertFails(setDoc(doc(as('owner'), col, 'e2'), textMsg('e2', 'owner', {
+    sentAt: inDays(0), expireAt: inDays(32),
+  })));
+  await assertFails(setDoc(doc(as('owner'), col, 'e3'), textMsg('e3', 'owner', {
+    sentAt: inDays(0), expireAt: inDays(-1),
+  })));
+  await assertFails(setDoc(doc(as('owner'), col, 'e4'), textMsg('e4', 'owner', {
+    sentAt: inDays(40), expireAt: inDays(41),
+  })));
+  await assertFails(setDoc(doc(as('owner'), col, 'e5'), textMsg('e5', 'owner', { sentAt: null })));
 });
 
 test('typing stamps: my own, fresh, or removed', async () => {
