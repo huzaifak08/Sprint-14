@@ -85,7 +85,7 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
                   if (unread > 0) _CountPill(count: unread),
                   const Spacer(),
                   IconButton(
-                    tooltip: 'Chat storage',
+                    tooltip: 'Chat storage and backup',
                     icon: const Icon(Icons.data_usage_rounded),
                     onPressed: () => Navigator.push(
                       context,

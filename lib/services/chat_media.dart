@@ -221,16 +221,17 @@ class ChatMedia {
   DateTime _linksAt = DateTime(2000);
   static const _linksFor = Duration(seconds: 5);
 
-  static Future<Directory> _rootFor(
-    String uid,
-    Future<Directory> Function() base,
-  ) async => Directory('${(await base()).path}/chat_media/$uid');
+  /// [uid]'s media folder (it may not exist yet).
+  static Future<Directory> rootFor(
+    String uid, [
+    Future<Directory> Function() base = getApplicationSupportDirectory,
+  ]) async => Directory('${(await base()).path}/chat_media/$uid');
 
   /// Deletes [uid]'s chat media from this phone (account deleted).
   static Future<void> deleteFor(String uid) async {
     if (instance._uid == uid) instance.unbind();
     try {
-      final dir = await _rootFor(uid, getApplicationSupportDirectory);
+      final dir = await rootFor(uid);
       if (await dir.exists()) await dir.delete(recursive: true);
     } catch (e) {
       dev.log('Chat media not deleted: $e', name: 'ChatMedia');
@@ -284,7 +285,7 @@ class ChatMedia {
 
   Future<void> _scan(String uid) async {
     try {
-      final root = await _rootFor(uid, _base);
+      final root = await rootFor(uid, _base);
       if (_uid != uid) return;
       _root = root;
       if (!await root.exists()) return;

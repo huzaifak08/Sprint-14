@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:workmanager/workmanager.dart';
 import 'package:digital_munshi/cache/cache_owner.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
@@ -12,6 +14,7 @@ import 'package:digital_munshi/helpers/theme.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/settings_provider/settings_provider.dart';
+import 'package:digital_munshi/services/chat_backup/backup_task.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/routes_service.dart';
 import 'package:digital_munshi/views/auth/sign_in_view.dart';
@@ -37,6 +40,13 @@ void main() async {
 
   // Notifications:
   FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
+
+  // Chat backups in the background (Android; iPhone backs up when opened).
+  if (Platform.isAndroid) {
+    try {
+      await Workmanager().initialize(chatBackupDispatcher);
+    } catch (_) {}
+  }
 
   // A single provider container for the whole app. Non-widget code
   // (e.g. background handlers) reads the same instance.

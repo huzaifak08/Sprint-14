@@ -1,3 +1,4 @@
+import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
 import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/services/presence_service.dart';
@@ -170,6 +171,7 @@ class AuthController extends _$AuthController {
         if (uid != null) {
           await ChatStore.deleteFor(uid);
           await ChatMedia.deleteFor(uid);
+          await ChatBackup.instance.forget(uid);
         }
       } catch (e) {
         dev.log("Chat history wipe failed: $e", name: "AuthController");

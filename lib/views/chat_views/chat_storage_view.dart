@@ -4,8 +4,10 @@ import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
 import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
+import 'package:digital_munshi/views/chat_views/chat_backup_view.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 
 /// Chat storage: when media downloads by itself, how much space each chat's
@@ -151,10 +153,28 @@ class _ChatStorageViewState extends ConsumerState<ChatStorageView> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Chat storage')),
+      appBar: AppBar(title: const Text('Chat storage and backup')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          header('Backup'),
+          ValueListenableBuilder<ChatBackupSettings>(
+            valueListenable: ChatBackup.instance.settings,
+            builder: (context, b, _) => ListTile(
+              leading: const Icon(Icons.backup_outlined),
+              title: const Text('Chat backup'),
+              subtitle: Text(
+                !b.isSetUp
+                    ? 'Off'
+                    : 'Last backup: ${backupWhenLabel(b.lastAt)}',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ChatBackupView()),
+              ),
+            ),
+          ),
           header('Download automatically'),
           ValueListenableBuilder<Map<ChatMediaKind, AutoDownload>>(
             valueListenable: ChatAutoDownloadSettings.instance.value,

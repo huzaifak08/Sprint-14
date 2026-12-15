@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:path/path.dart' as p;
@@ -577,6 +578,53 @@ class ChatStore {
       for (final r in rows)
         (chatId: r['chat_id'] as String, message: _message(r)),
     ];
+  }
+
+  // ------------------------------------------------------------ backup
+
+  /// The version of [dump]'s format.
+  static const dumpVersion = 1;
+
+  /// Writes this account's whole history to [to] for a backup: gzipped
+  /// JSON lines, a header then every chat and message row as stored. Read
+  /// in one transaction, so it's a consistent snapshot. Returns how many
+  /// messages it holds.
+  Future<int> dump(File to) async {
+    final db = await _db;
+    final sink = to.openWrite();
+    final gz = gzip.encoder.startChunkedConversion(sink);
+    var messages = 0;
+    void line(Map<String, Object?> row) =>
+        gz.add(utf8.encode('${jsonEncode(row)}\n'));
+    try {
+      await db.transaction((tx) async {
+        line({'t': 'header', 'v': dumpVersion, 'uid': uid});
+        for (final r in await tx.query('chats')) {
+          line({'t': 'chat', ...r});
+        }
+        // In pages, so a long history doesn't sit in memory at once.
+        var after = 0;
+        while (true) {
+          final rows = await tx.query(
+            'messages',
+            where: 'seq > ?',
+            whereArgs: [after],
+            orderBy: 'seq',
+            limit: 500,
+          );
+          if (rows.isEmpty) break;
+          for (final r in rows) {
+            line({'t': 'message', ...r}..remove('seq'));
+          }
+          messages += rows.length;
+          after = rows.last['seq'] as int;
+        }
+      });
+    } finally {
+      gz.close();
+      await sink.close();
+    }
+    return messages;
   }
 
   /// A local note in [chatId]: [count] messages disappeared before they

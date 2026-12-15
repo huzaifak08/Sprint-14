@@ -1,6 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:digital_munshi/helpers/constants.dart';
+import 'package:digital_munshi/services/google_client.dart';
 import 'package:digital_munshi/models/user_model.dart';
 import 'dart:developer' as dev;
 
@@ -46,20 +46,7 @@ class AuthService {
       false;
 
   // GoogleSignIn must be initialized exactly once before any other call.
-  static Future<void>? _googleInit;
-
-  Future<GoogleSignIn> _google() async {
-    _googleInit ??= GoogleSignIn.instance.initialize(
-      serverClientId: googleServerClientId,
-    );
-    try {
-      await _googleInit;
-    } catch (_) {
-      _googleInit = null; // let the next attempt try again
-      rethrow;
-    }
-    return GoogleSignIn.instance;
-  }
+  Future<GoogleSignIn> _google() => googleSignIn();
 
   /// Shows the Google account picker and returns a Firebase credential for
   /// the chosen account, or null when the user backs out.
