@@ -4,160 +4,27 @@ import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_video_service.dart';
 
-/// Chat documents kept on this phone, in the app's cache folder:
-/// chat_files/{messageId}/{name}. A document is downloaded only when it's
-/// opened, dropped when its message goes, and the folder is kept under
-/// [maxBytes] and [maxAge] (least recently opened go first).
-abstract final class ChatFileStore {
-  static const maxBytes = 150 * 1024 * 1024;
-  static const maxAge = Duration(days: 7);
-
-  static Future<Directory> _root() async =>
-      Directory('${(await getTemporaryDirectory()).path}/chat_files');
-
-  /// A name safe to use as a file name (keeps the ending, so the phone
-  /// knows which app opens it).
-  static String _safe(String name) {
-    final cleaned = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '_');
-    return cleaned.isEmpty ? 'document' : cleaned;
-  }
-
-  static Future<File> fileFor(String messageId, String name) async =>
-      File('${(await _root()).path}/$messageId/${_safe(name)}');
-
-  /// The downloaded copy, or null.
-  static Future<File?> existing(String messageId, String name) async {
-    final f = await fileFor(messageId, name);
-    return await f.exists() ? f : null;
-  }
-
-  /// Forgets one document (deleted, cleared or disappeared).
-  static Future<void> evict(String messageId) async {
+/// Opens chat documents, downloading them into [ChatMedia] first.
+abstract final class ChatFileOpener {
+  /// Opens [media]'s document. Returns an error in words, or null.
+  static Future<String?> open(ChatMediaRef media) async {
+    File local;
     try {
-      final dir = Directory('${(await _root()).path}/$messageId');
-      if (await dir.exists()) await dir.delete(recursive: true);
-    } catch (_) {}
-  }
-
-  /// Forgets every chat document (sign-out).
-  static Future<void> clear() async {
-    try {
-      final root = await _root();
-      if (await root.exists()) await root.delete(recursive: true);
-    } catch (_) {}
-  }
-
-  /// Drops documents not opened for [maxAge], then the least recently
-  /// opened ones until the folder is under [maxBytes].
-  static Future<void> prune() async {
-    try {
-      final root = await _root();
-      if (!await root.exists()) return;
-      final now = DateTime.now();
-      final kept = <({Directory dir, DateTime used, int bytes})>[];
-      await for (final e in root.list()) {
-        if (e is! Directory) continue;
-        var bytes = 0;
-        var used = DateTime(2000);
-        await for (final f in e.list()) {
-          if (f is! File) continue;
-          final stat = await f.stat();
-          bytes += stat.size;
-          final at = stat.accessed.isAfter(stat.modified)
-              ? stat.accessed
-              : stat.modified;
-          if (at.isAfter(used)) used = at;
-        }
-        if (now.difference(used) > maxAge) {
-          await e.delete(recursive: true);
-        } else {
-          kept.add((dir: e, used: used, bytes: bytes));
-        }
-      }
-      kept.sort((a, b) => a.used.compareTo(b.used));
-      var total = kept.fold<int>(0, (s, k) => s + k.bytes);
-      for (final k in kept) {
-        if (total <= maxBytes) break;
-        await k.dir.delete(recursive: true);
-        total -= k.bytes;
-      }
+      local = await ChatMedia.instance.fetch(media);
+    } on ChatMediaGone {
+      return 'This document is no longer available.';
     } catch (e) {
-      dev.log('Chat files not pruned: $e', name: 'ChatFileStore');
+      if (ChatMedia.isCancel(e)) return null;
+      return "The document couldn't be downloaded.";
     }
-  }
-}
-
-/// Downloads and opens chat documents. [progress] holds the documents on
-/// their way (message id → 0-1), so every bubble can show its own.
-class ChatFileOpener {
-  ChatFileOpener._();
-  static final instance = ChatFileOpener._();
-
-  final progress = ValueNotifier<Map<String, double>>(const {});
-  final _tasks = <String, DownloadTask>{};
-
-  void _set(String id, double? p) {
-    final next = Map.of(progress.value);
-    if (p == null) {
-      next.remove(id);
-    } else {
-      next[id] = p;
-    }
-    progress.value = next;
-  }
-
-  /// Opens the document, downloading it first if needed. Returns an error
-  /// in words, or null.
-  Future<String?> open(String messageId, ChatFile file) async {
-    if (_tasks.containsKey(messageId)) return null; // already on its way
-    var local = await ChatFileStore.existing(messageId, file.name);
-    if (local == null) {
-      final target = await ChatFileStore.fileFor(messageId, file.name);
-      final part = File('${target.path}.part');
-      try {
-        await part.parent.create(recursive: true);
-        _set(messageId, 0);
-        final task = FirebaseStorage.instance.ref(file.path).writeToFile(part);
-        _tasks[messageId] = task;
-        final sub = task.snapshotEvents.listen((s) {
-          if (s.totalBytes > 0) {
-            _set(messageId, s.bytesTransferred / s.totalBytes);
-          }
-        }, onError: (_) {});
-        try {
-          await task;
-        } finally {
-          await sub.cancel();
-        }
-        local = await part.rename(target.path);
-      } catch (e) {
-        dev.log('Chat file not downloaded: $e', name: 'ChatFileOpener');
-        part.delete().catchError((_) => part);
-        final cancelled = e is FirebaseException && e.code == 'canceled';
-        return cancelled ? null : "The document couldn't be downloaded.";
-      } finally {
-        _tasks.remove(messageId);
-        _set(messageId, null);
-      }
-      unawaited(ChatFileStore.prune());
-    }
-    return _launch(local);
-  }
-
-  /// Stops a download.
-  void cancel(String messageId) {
-    _tasks[messageId]?.cancel().catchError((_) => false);
-  }
-
-  Future<String?> _launch(File f) async {
     try {
-      final r = await OpenFilex.open(f.path);
+      final r = await OpenFilex.open(local.path);
       return switch (r.type) {
         ResultType.done => null,
         ResultType.noAppToOpen => 'No app on this phone opens this document.',
@@ -305,12 +172,13 @@ class ChatFileSender {
       }
       final url = f._url ??= await ref.getDownloadURL();
       if (!_isPending(f)) return; // cancelled
-      // My own copy opens without downloading it again.
-      try {
-        final local = await ChatFileStore.fileFor(f.id, f.pick.name);
-        await local.parent.create(recursive: true);
-        await File(f.pick.path).copy(local.path);
-      } catch (_) {}
+      // My own copy opens without downloading it.
+      await ChatMedia.instance.keep(
+        chatId: f.chatId,
+        messageId: f.id,
+        name: f.pick.name,
+        from: f.pick.path,
+      );
       service.sendFile(
         chatId: f.chatId,
         id: f.id,

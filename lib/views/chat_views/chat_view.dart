@@ -11,6 +11,7 @@ import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_file_service.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_photo_service.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_sync.dart';
@@ -141,15 +142,6 @@ class _ChatViewState extends ConsumerState<ChatView>
 
   /// My documents of this chat still uploading.
   late final ValueListenable<List<PendingFile>> _files;
-
-  /// Documents seen in this chat, so a downloaded copy is dropped once its
-  /// message is gone.
-  final Set<String> _fileIds = {};
-
-  /// Photos and voice notes seen in this chat (message id → url), so each
-  /// is dropped from the phone's cache once its message is gone.
-  final Map<String, String> _photoUrls = {};
-  final Map<String, String> _voiceUrls = {};
 
   /// Redraws when the next loaded message disappears.
   Timer? _expiryTimer;
@@ -459,44 +451,6 @@ class _ChatViewState extends ConsumerState<ChatView>
     return rows;
   }
 
-  /// Drops photos from the phone's cache once their message is gone
-  /// (deleted for everyone, cleared, or disappeared).
-  void _forgetGonePhotos(List<ChatMessage> items, DateTime now) {
-    final present = <String>{};
-    for (final m in items) {
-      final image = m.image;
-      if (image == null || m.isGoneAt(now)) continue;
-      _photoUrls[m.id] = image.url;
-      present.add(m.id);
-    }
-    final gone = _photoUrls.keys.where((id) => !present.contains(id)).toList();
-    for (final id in gone) {
-      ChatImageCache.evict(_photoUrls.remove(id)!);
-    }
-
-    final heard = <String>{};
-    for (final m in items) {
-      final voice = m.voice;
-      if (voice == null || m.isGoneAt(now)) continue;
-      _voiceUrls[m.id] = voice.url;
-      heard.add(m.id);
-    }
-    final silent = _voiceUrls.keys.where((id) => !heard.contains(id)).toList();
-    for (final id in silent) {
-      ChatVoiceCache.evict(_voiceUrls.remove(id)!);
-    }
-
-    final documents = {
-      for (final m in items)
-        if (m.file != null && !m.isGoneAt(now)) m.id,
-    };
-    for (final id in _fileIds.difference(documents).toList()) {
-      _fileIds.remove(id);
-      ChatFileStore.evict(id);
-    }
-    _fileIds.addAll(documents);
-  }
-
   /// Redraws when the next of [messages] disappears, so it goes on time
   /// even if nothing else changes.
   void _scheduleExpiry(List<ChatMessage> messages, DateTime now) {
@@ -702,14 +656,8 @@ class _ChatViewState extends ConsumerState<ChatView>
       case MessageAction.edit:
         _composer.startEdit(m);
       case MessageAction.deleteForMe:
-        final url = m.image?.url;
-        if (url != null) ChatImageCache.evict(url);
-        if (m.file != null) ChatFileStore.evict(m.id);
-        final voiceUrl = m.voice?.url;
-        if (voiceUrl != null) {
-          ChatVoicePlayer.instance.stop(chatId: chat.id);
-          ChatVoiceCache.evict(voiceUrl);
-        }
+        // Its photo, voice note, video or document leaves the phone with it.
+        if (m.voice != null) ChatVoicePlayer.instance.stop(chatId: chat.id);
         // Refused by the server: it never left this phone.
         final delete = m.status == ChatSendStatus.failed
             ? service.forgetFailed(chat.id, m.id)
@@ -1149,7 +1097,6 @@ class _ChatViewState extends ConsumerState<ChatView>
     final now = DateTime.now();
     final messages = loaded.items.where((m) => !m.isGoneAt(now)).toList();
     _scheduleExpiry(messages, now);
-    if (_page != null) _forgetGonePhotos(loaded.items, now);
     final page = ChatMessages(
       messages,
       fromCache: loaded.fromCache,
@@ -1374,6 +1321,7 @@ class _ChatViewState extends ConsumerState<ChatView>
                   ? null
                   : () => openChatVideo(
                       context,
+                      file: ChatMedia.instance.fileOf(m.id)!,
                       video: m.video!,
                       title: mine ? 'You' : nameOf(m.senderId),
                       subtitle: '${chatDayLabel(m.time)}, ${chatClock(m.time)}',
@@ -1451,6 +1399,7 @@ extension on _ChatViewState {
       photos: [
         for (final m in photos)
           (
+            media: ChatMediaRef.of(widget.chatId, m)!,
             image: m.image!,
             heroTag: MessageBubble.photoHeroTag(m.id),
             subtitle: '${chatDayLabel(m.time)}, ${chatClock(m.time)}',
@@ -1498,10 +1447,6 @@ extension on _ChatViewState {
       case MessageAction.copy || MessageAction.edit:
         break;
       case MessageAction.deleteForMe:
-        for (final m in sent) {
-          final url = m.image?.url;
-          if (url != null) ChatImageCache.evict(url);
-        }
         service
             .deleteForMe(chat.id, [for (final m in sent) m.id])
             .catchError((_) => AppToast.error("Couldn't delete it."));
@@ -1587,6 +1532,7 @@ extension on _ChatViewState {
                       ? AlbumTile.uploading(p.pending!)
                       : AlbumTile.sent(
                           p.message!.image!,
+                          ChatMediaRef.of(chat.id, p.message!)!,
                           MessageBubble.photoHeroTag(p.id),
                         ),
               ],

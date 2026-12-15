@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:video_compress/video_compress.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 
 /// Limits for chat videos: what can be picked, and what can be uploaded
@@ -357,6 +358,13 @@ class ChatVideoSender {
     }
     final url = v._url ??= await ref.getDownloadURL();
     if (!_isPending(v)) return; // cancelled (the file is swept later)
+    // My own video plays from the shrunk copy: never downloaded.
+    await ChatMedia.instance.keep(
+      chatId: v.chatId,
+      messageId: v.id,
+      name: ChatMediaRef.videoName,
+      from: prepared.path,
+    );
     service.sendVideo(
       chatId: v.chatId,
       id: v.id,

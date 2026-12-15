@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_video_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
 
@@ -79,11 +81,15 @@ class VideoPlayBadge extends StatelessWidget {
   }
 }
 
-/// A sent video in a bubble: its poster, a play button and its length.
-/// Nothing is downloaded until it's opened.
+/// A sent video in a bubble: its poster, its length, and a play button
+/// once it's on the phone (a download button, its progress or "No longer
+/// available" before).
 class ChatVideoTile extends StatelessWidget {
+  final ChatMediaRef media;
   final ChatVideo video;
   final BorderRadius borderRadius;
+
+  /// Opens it (only once it's on the phone).
   final VoidCallback? onTap;
 
   /// Drawn in the bottom-right corner (the time, when there's no caption).
@@ -91,6 +97,7 @@ class ChatVideoTile extends StatelessWidget {
 
   const ChatVideoTile({
     super.key,
+    required this.media,
     required this.video,
     required this.borderRadius,
     this.onTap,
@@ -101,38 +108,52 @@ class ChatVideoTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final size = chatPhotoSize(context, video.aspectRatio);
     final poster = posterBytes(video.poster);
-    return GestureDetector(
-      onTap: onTap,
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: SizedBox.fromSize(
-          size: size,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (poster != null)
-                Image.memory(poster, fit: BoxFit.cover, gaplessPlayback: true)
-              else
-                const ColoredBox(color: Color(0xFF1C1C1E)),
-              // A soft shade at the bottom so the pills read on light frames.
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.center,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Color(0x55000000)],
+    return AutoFetchMedia(
+      media: media,
+      child: ValueListenableBuilder<ChatMediaState>(
+        valueListenable: ChatMedia.instance.stateOf(media),
+        builder: (context, state, _) => GestureDetector(
+          onTap: () => tapChatMedia(media, state, onTap),
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: SizedBox.fromSize(
+              size: size,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (poster != null)
+                    Image.memory(
+                      poster,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    )
+                  else
+                    const ColoredBox(color: Color(0xFF1C1C1E)),
+                  // A soft shade at the bottom so the pills read on light
+                  // frames.
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.center,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0x55000000)],
+                      ),
+                    ),
                   ),
-                ),
+                  if (state.isReady)
+                    const Center(child: VideoPlayBadge())
+                  else
+                    MediaStatusOverlay(state: state),
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: VideoLengthPill(duration: video.duration),
+                  ),
+                  if (overlay != null)
+                    Positioned(right: 6, bottom: 6, child: overlay!),
+                ],
               ),
-              const Center(child: VideoPlayBadge()),
-              Positioned(
-                left: 6,
-                bottom: 6,
-                child: VideoLengthPill(duration: video.duration),
-              ),
-              if (overlay != null)
-                Positioned(right: 6, bottom: 6, child: overlay!),
-            ],
+            ),
           ),
         ),
       ),
@@ -454,9 +475,10 @@ class _VideoSendViewState extends State<_VideoSendView> {
   }
 }
 
-/// Plays a chat video full screen, streamed (nothing is kept on the phone).
+/// Plays a chat video full screen, from [file] on the phone.
 Future<void> openChatVideo(
   BuildContext context, {
+  required File file,
   required ChatVideo video,
   required String title,
   String subtitle = '',
@@ -469,6 +491,7 @@ Future<void> openChatVideo(
       transitionDuration: const Duration(milliseconds: 240),
       reverseTransitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (_, _, _) => _VideoViewer(
+        file: file,
         video: video,
         title: title,
         subtitle: subtitle,
@@ -481,11 +504,13 @@ Future<void> openChatVideo(
 }
 
 class _VideoViewer extends StatefulWidget {
+  final File file;
   final ChatVideo video;
   final String title;
   final String subtitle;
   final String caption;
   const _VideoViewer({
+    required this.file,
     required this.video,
     required this.title,
     required this.subtitle,
@@ -505,7 +530,7 @@ class _VideoViewerState extends State<_VideoViewer> {
   @override
   void initState() {
     super.initState();
-    _c = VideoPlayerController.networkUrl(Uri.parse(widget.video.url));
+    _c = VideoPlayerController.file(widget.file);
     _c
         .initialize()
         .then((_) {

@@ -638,8 +638,8 @@ class ChatImage {
 
 /// A video in a chat: an MP4 at chats/{chatId}/{messageId} (shrunk to
 /// about 960x540 before upload), its size and length, and [poster], a small
-/// base64 JPEG of its first frame shown until it plays. Videos stream when
-/// played, so they aren't kept on the phone.
+/// base64 JPEG of its first frame shown until it's downloaded. Kept on the
+/// phone once downloaded (see ChatMedia).
 class ChatVideo {
   final String path;
   final String url;

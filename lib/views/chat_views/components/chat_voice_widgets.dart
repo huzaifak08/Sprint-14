@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 
@@ -93,6 +94,8 @@ class VoiceMessageBody extends StatelessWidget {
 
   ChatVoice get _voice => message.voice!;
 
+  ChatMediaRef get _media => ChatMediaRef.of(chatId, message)!;
+
   Future<void> _play(BuildContext context, {double? fraction}) async {
     final player = ChatVoicePlayer.instance;
     final s = player.state.value;
@@ -106,8 +109,11 @@ class VoiceMessageBody extends StatelessWidget {
         chatId: chatId,
         messageId: message.id,
         voice: _voice,
+        media: _media,
         fraction: fraction,
       );
+    } on ChatMediaGone {
+      AppToast.error('This voice message is no longer available.');
     } catch (_) {
       AppToast.error("This voice message can't be played.");
     }
@@ -127,120 +133,135 @@ class VoiceMessageBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final played = message.playedAt != null;
     final width = voiceBubbleWidth(context);
-    return ValueListenableBuilder<VoicePlayback>(
-      valueListenable: ChatVoicePlayer.instance.state,
-      builder: (context, s, _) {
-        final current = s.messageId == message.id;
-        final playing = current && s.playing;
-        final loading = current && s.loading;
-        final progress = current ? s.fraction : 0.0;
-        final shown = current && (s.playing || s.position > Duration.zero)
-            ? s.position
-            : _voice.duration;
+    return ValueListenableBuilder<ChatMediaState>(
+      valueListenable: ChatMedia.instance.stateOf(_media),
+      builder: (context, media, _) => ValueListenableBuilder<VoicePlayback>(
+        valueListenable: ChatVoicePlayer.instance.state,
+        builder: (context, s, _) {
+          final gone = media.gone;
+          final current = s.messageId == message.id;
+          final playing = current && s.playing;
+          final loading = current && s.loading;
+          final progress = current ? s.fraction : 0.0;
+          final shown = current && (s.playing || s.position > Duration.zero)
+              ? s.position
+              : _voice.duration;
 
-        final avatar = current
-            ? _SpeedPill(color: accent, onColor: foreground)
-            : _VoiceAvatar(
-                uid: message.senderId,
-                badge: played
-                    ? voicePlayedBlue
-                    : foreground.withValues(alpha: 0.55),
-              );
+          final avatar = current
+              ? _SpeedPill(color: accent, onColor: foreground)
+              : _VoiceAvatar(
+                  uid: message.senderId,
+                  badge: played
+                      ? voicePlayedBlue
+                      : foreground.withValues(alpha: 0.55),
+                );
 
-        final button = SizedBox(
-          width: 40,
-          height: 40,
-          child: loading
-              ? Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
+          final button = SizedBox(
+            width: 40,
+            height: 40,
+            child: gone
+                ? Tooltip(
+                    message: 'No longer available',
+                    child: Icon(
+                      Icons.cloud_off_rounded,
+                      size: 24,
+                      color: foreground.withValues(alpha: 0.5),
+                    ),
+                  )
+                : loading || media.isDownloading
+                ? Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: accent,
+                    ),
+                  )
+                : IconButton(
+                    padding: EdgeInsets.zero,
+                    iconSize: 34,
                     color: accent,
+                    tooltip: playing ? 'Pause' : 'Play',
+                    icon: Icon(
+                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    ),
+                    onPressed: () => _play(context),
                   ),
-                )
-              : IconButton(
-                  padding: EdgeInsets.zero,
-                  iconSize: 34,
-                  color: accent,
-                  tooltip: playing ? 'Pause' : 'Play',
-                  icon: Icon(
-                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  ),
-                  onPressed: () => _play(context),
-                ),
-        );
+          );
 
-        final wave = Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              LayoutBuilder(
-                builder: (context, box) => GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (d) =>
-                      _seekTo(context, d.localPosition.dx, box.maxWidth),
-                  onHorizontalDragStart: (d) =>
-                      _seekTo(context, d.localPosition.dx, box.maxWidth),
-                  onHorizontalDragUpdate: (d) =>
-                      _seekTo(context, d.localPosition.dx, box.maxWidth),
-                  child: SizedBox(
-                    height: 28,
-                    width: box.maxWidth,
-                    child: CustomPaint(
-                      painter: VoiceWaveformPainter(
-                        bars: _voice.waveform,
-                        progress: progress,
-                        played: accent,
-                        unplayed: foreground.withValues(alpha: 0.32),
+          final wave = Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                LayoutBuilder(
+                  builder: (context, box) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (d) =>
+                        _seekTo(context, d.localPosition.dx, box.maxWidth),
+                    onHorizontalDragStart: (d) =>
+                        _seekTo(context, d.localPosition.dx, box.maxWidth),
+                    onHorizontalDragUpdate: (d) =>
+                        _seekTo(context, d.localPosition.dx, box.maxWidth),
+                    child: SizedBox(
+                      height: 28,
+                      width: box.maxWidth,
+                      child: CustomPaint(
+                        painter: VoiceWaveformPainter(
+                          bars: _voice.waveform,
+                          progress: progress,
+                          played: accent,
+                          unplayed: foreground.withValues(alpha: 0.32),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Text(
-                    voiceClock(shown.inMilliseconds),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: foreground.withValues(alpha: 0.65),
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Text(
+                      gone
+                          ? 'No longer available'
+                          : voiceClock(shown.inMilliseconds),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: foreground.withValues(alpha: 0.65),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  meta,
-                ],
-              ),
-            ],
-          ),
-        );
-
-        return SizedBox(
-          width: width,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: mine
-                ? [
-                    button,
-                    const SizedBox(width: 2),
-                    wave,
-                    const SizedBox(width: 10),
-                    avatar,
-                  ]
-                : [
-                    avatar,
-                    const SizedBox(width: 8),
-                    button,
-                    const SizedBox(width: 2),
-                    wave,
+                    const Spacer(),
+                    meta,
                   ],
-          ),
-        );
-      },
+                ),
+              ],
+            ),
+          );
+
+          return SizedBox(
+            width: width,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: mine
+                  ? [
+                      button,
+                      const SizedBox(width: 2),
+                      wave,
+                      const SizedBox(width: 10),
+                      avatar,
+                    ]
+                  : [
+                      avatar,
+                      const SizedBox(width: 8),
+                      button,
+                      const SizedBox(width: 2),
+                      wave,
+                    ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

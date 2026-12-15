@@ -4,38 +4,13 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
-
-/// Voice notes kept on this phone: their own small cache, dropped after a
-/// week unplayed.
-abstract final class ChatVoiceCache {
-  static final manager = CacheManager(
-    Config(
-      'chat_voice',
-      stalePeriod: const Duration(days: 7),
-      maxNrOfCacheObjects: 100,
-    ),
-  );
-
-  static Future<void> evict(String url) async {
-    if (url.isEmpty) return;
-    try {
-      await manager.removeFile(url);
-    } catch (_) {}
-  }
-
-  static Future<void> clear() async {
-    try {
-      await manager.emptyCache();
-    } catch (_) {}
-  }
-}
 
 /// A finished recording, still on this phone.
 class VoiceRecording {
@@ -286,10 +261,13 @@ class ChatVoiceSender {
         v._uploaded = true;
       }
       final url = v._url ??= await ref.getDownloadURL();
-      // My own voice note plays from this copy: never downloaded again.
-      try {
-        await ChatVoiceCache.manager.putFile(url, bytes, fileExtension: 'm4a');
-      } catch (_) {}
+      // My own voice note plays from this copy: never downloaded.
+      await ChatMedia.instance.keep(
+        chatId: v.chatId,
+        messageId: v.id,
+        name: ChatMediaRef.voiceName,
+        bytes: bytes,
+      );
       service.sendVoice(
         chatId: v.chatId,
         id: v.id,
@@ -410,6 +388,7 @@ class ChatVoicePlayer {
     required String chatId,
     required String messageId,
     required ChatVoice voice,
+    required ChatMediaRef media,
     double? fraction,
   }) async {
     final p = _ensure();
@@ -429,7 +408,7 @@ class ChatVoicePlayer {
       duration: voice.duration,
     );
     try {
-      final file = await ChatVoiceCache.manager.getSingleFile(voice.url);
+      final file = await ChatMedia.instance.fetch(media);
       if (state.value.messageId != messageId) return; // another took over
       final length = await p.setFilePath(file.path) ?? voice.duration;
       await p.setSpeed(speed.value);

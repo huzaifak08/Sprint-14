@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_sync.dart';
 import 'package:digital_munshi/services/presence_service.dart';
@@ -18,7 +19,12 @@ final chatStoreProvider = Provider<ChatStore?>((ref) {
   final me = ref.watch(myUidProvider);
   if (me.isEmpty) return null;
   final store = ChatStore(me);
-  ref.onDispose(store.close);
+  // Photos, voice notes, videos and documents kept with the history.
+  ChatMedia.instance.bind(me, store: store);
+  ref.onDispose(() {
+    ChatMedia.instance.unbind();
+    store.close();
+  });
   return store;
 });
 

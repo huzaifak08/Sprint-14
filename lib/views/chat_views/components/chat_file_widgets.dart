@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_file_service.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 
 /// The colour and icon of a kind of document.
 ({Color color, IconData icon}) documentKind(String extension) =>
@@ -66,7 +67,7 @@ class DocumentBadge extends StatelessWidget {
 /// A document in a bubble: its badge, name and size, and whether it's on
 /// the phone. Tap to download (once) and open it.
 class DocumentMessageBody extends StatefulWidget {
-  final String messageId;
+  final ChatMediaRef media;
   final ChatFile file;
   final bool mine;
   final Color foreground;
@@ -76,7 +77,7 @@ class DocumentMessageBody extends StatefulWidget {
 
   const DocumentMessageBody({
     super.key,
-    required this.messageId,
+    required this.media,
     required this.file,
     required this.mine,
     required this.foreground,
@@ -88,34 +89,15 @@ class DocumentMessageBody extends StatefulWidget {
 }
 
 class _DocumentMessageBodyState extends State<DocumentMessageBody> {
-  bool _onPhone = false;
-
   @override
   void initState() {
     super.initState();
-    _check();
-  }
-
-  @override
-  void didUpdateWidget(DocumentMessageBody old) {
-    super.didUpdateWidget(old);
-    if (old.messageId != widget.messageId) _check();
-  }
-
-  Future<void> _check() async {
-    final f = await ChatFileStore.existing(widget.messageId, widget.file.name);
-    if (mounted && _onPhone != (f != null)) {
-      setState(() => _onPhone = f != null);
-    }
+    ChatMedia.instance.autoFetch(widget.media);
   }
 
   Future<void> _open() async {
-    final error = await ChatFileOpener.instance.open(
-      widget.messageId,
-      widget.file,
-    );
+    final error = await ChatFileOpener.open(widget.media);
     if (error != null) AppToast.error(error);
-    _check();
   }
 
   @override
@@ -124,14 +106,14 @@ class _DocumentMessageBodyState extends State<DocumentMessageBody> {
     final file = widget.file;
     final ext = file.extension;
     final width = MediaQuery.sizeOf(context).width * 0.66;
-    return ValueListenableBuilder<Map<String, double>>(
-      valueListenable: ChatFileOpener.instance.progress,
-      builder: (context, downloads, _) {
-        final progress = downloads[widget.messageId];
+    return ValueListenableBuilder<ChatMediaState>(
+      valueListenable: ChatMedia.instance.stateOf(widget.media),
+      builder: (context, state, _) {
+        final progress = state.progress;
         Widget action;
         if (progress != null) {
           action = GestureDetector(
-            onTap: () => ChatFileOpener.instance.cancel(widget.messageId),
+            onTap: () => ChatMedia.instance.cancel(widget.media.messageId),
             child: SizedBox(
               width: 30,
               height: 30,
@@ -151,7 +133,13 @@ class _DocumentMessageBodyState extends State<DocumentMessageBody> {
               ),
             ),
           );
-        } else if (!_onPhone) {
+        } else if (state.gone) {
+          action = Icon(
+            Icons.cloud_off_rounded,
+            size: 20,
+            color: fg.withValues(alpha: 0.5),
+          );
+        } else if (!state.isReady) {
           action = Container(
             width: 30,
             height: 30,
@@ -175,7 +163,7 @@ class _DocumentMessageBodyState extends State<DocumentMessageBody> {
                 borderRadius: BorderRadius.circular(14),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(14),
-                  onTap: progress == null ? _open : null,
+                  onTap: progress == null && !state.gone ? _open : null,
                   child: Padding(
                     padding: const EdgeInsets.all(8),
                     child: Row(
@@ -199,10 +187,12 @@ class _DocumentMessageBodyState extends State<DocumentMessageBody> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                [
-                                  if (ext.isNotEmpty) ext.toUpperCase(),
-                                  fileSizeLabel(file.size),
-                                ].join(' · '),
+                                state.gone
+                                    ? 'No longer available'
+                                    : [
+                                        if (ext.isNotEmpty) ext.toUpperCase(),
+                                        fileSizeLabel(file.size),
+                                      ].join(' · '),
                                 style: TextStyle(
                                   color: fg.withValues(alpha: 0.65),
                                   fontSize: 12,

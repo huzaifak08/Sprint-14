@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_photo_service.dart';
 
 /// The size a photo takes in a bubble: as wide as a bubble allows, its own
@@ -108,19 +108,215 @@ class ReplyThumb extends StatelessWidget {
       child: SizedBox(
         width: size,
         height: size,
-        child: reply.url.isEmpty
-            ? fallback
-            : CachedNetworkImage(
-                imageUrl: reply.url,
-                cacheManager: ChatImageCache.manager,
-                // Wide enough that a landscape photo's height still fills
-                // the square (cover crops the sides), so it stays sharp.
-                memCacheWidth: (size * dpr * 3).round(),
-                fit: BoxFit.cover,
-                fadeInDuration: const Duration(milliseconds: 120),
-                placeholder: (_, _) => fallback,
-                errorWidget: (_, _, _) => fallback,
+        child: ValueListenableBuilder<int>(
+          valueListenable: ChatMedia.instance.revision,
+          builder: (_, _, _) {
+            final file = ChatMedia.instance.fileOf(reply.messageId);
+            if (file == null) return fallback;
+            return Image.file(
+              file,
+              // Wide enough that a landscape photo's height still fills
+              // the square (cover crops the sides), so it stays sharp.
+              cacheWidth: (size * dpr * 3).round(),
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => fallback,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks for [media] to download by itself (as the settings allow) when
+/// it's first shown.
+class AutoFetchMedia extends StatefulWidget {
+  final ChatMediaRef media;
+  final Widget child;
+  const AutoFetchMedia({super.key, required this.media, required this.child});
+
+  @override
+  State<AutoFetchMedia> createState() => _AutoFetchMediaState();
+}
+
+class _AutoFetchMediaState extends State<AutoFetchMedia> {
+  @override
+  void initState() {
+    super.initState();
+    ChatMedia.instance.autoFetch(widget.media);
+  }
+
+  @override
+  void didUpdateWidget(AutoFetchMedia old) {
+    super.didUpdateWidget(old);
+    if (old.media.messageId != widget.media.messageId) {
+      ChatMedia.instance.autoFetch(widget.media);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// A tap on media: opens it when it's on the phone ([open]), stops it
+/// while it downloads, and downloads it otherwise.
+void tapChatMedia(
+  ChatMediaRef media,
+  ChatMediaState state,
+  VoidCallback? open,
+) {
+  if (state.isReady) {
+    open?.call();
+  } else if (state.isDownloading) {
+    ChatMedia.instance.cancel(media.messageId);
+  } else if (!state.gone) {
+    ChatMedia.instance.fetch(media).then((_) {}, onError: (_) {});
+  }
+}
+
+/// Over a photo or video that isn't on the phone: a download button, its
+/// progress (tap to stop), or "No longer available".
+class MediaStatusOverlay extends StatelessWidget {
+  final ChatMediaState state;
+  final bool compact;
+  const MediaStatusOverlay({
+    super.key,
+    required this.state,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final side = compact ? 36.0 : 48.0;
+    if (state.gone) {
+      return ColoredBox(
+        color: Colors.black.withValues(alpha: 0.35),
+        child: Center(
+          child: compact
+              ? const Icon(Icons.cloud_off_rounded, color: Colors.white70)
+              : const PhotoMetaPill(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.cloud_off_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'No longer available',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      );
+    }
+    final progress = state.progress;
+    return Center(
+      child: Container(
+        width: side,
+        height: side,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.black.withValues(alpha: 0.45),
+        ),
+        child: progress == null
+            ? Icon(
+                Icons.arrow_downward_rounded,
+                color: Colors.white,
+                size: side * 0.55,
+              )
+            : Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: SizedBox.expand(
+                      child: CircularProgressIndicator(
+                        value: progress > 0.02 ? progress : null,
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                        backgroundColor: Colors.white24,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: side * 0.45,
+                  ),
+                ],
               ),
+      ),
+    );
+  }
+}
+
+/// A chat photo from the phone, decoded [cacheWidth] px wide, over its
+/// blurred preview; or the preview with [MediaStatusOverlay] until it's
+/// downloaded. Tapping opens it ([onOpen]) or downloads it.
+class ChatMediaPhoto extends StatelessWidget {
+  final ChatMediaRef media;
+  final ChatImage image;
+  final String heroTag;
+  final int cacheWidth;
+  final bool compact;
+  final VoidCallback? onOpen;
+
+  const ChatMediaPhoto({
+    super.key,
+    required this.media,
+    required this.image,
+    required this.heroTag,
+    required this.cacheWidth,
+    this.compact = false,
+    this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AutoFetchMedia(
+      media: media,
+      child: ValueListenableBuilder<ChatMediaState>(
+        valueListenable: ChatMedia.instance.stateOf(media),
+        builder: (context, state, _) {
+          final file = state.file;
+          return GestureDetector(
+            onTap: () => tapChatMedia(media, state, onOpen),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ChatThumb(thumb: image.thumb),
+                if (file != null)
+                  Hero(
+                    tag: heroTag,
+                    child: Image.file(
+                      file,
+                      cacheWidth: cacheWidth,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  MediaStatusOverlay(state: state, compact: compact),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -129,6 +325,7 @@ class ReplyThumb extends StatelessWidget {
 /// A sent photo in a bubble. Decoded only as big as it's drawn, so a long
 /// chat of photos stays light on memory.
 class ChatPhoto extends StatelessWidget {
+  final ChatMediaRef media;
   final ChatImage image;
   final String heroTag;
   final BorderRadius borderRadius;
@@ -139,6 +336,7 @@ class ChatPhoto extends StatelessWidget {
 
   const ChatPhoto({
     super.key,
+    required this.media,
     required this.image,
     required this.heroTag,
     required this.borderRadius,
@@ -150,37 +348,23 @@ class ChatPhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final size = chatPhotoSize(context, image.aspectRatio);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    return GestureDetector(
-      onTap: onTap,
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: SizedBox.fromSize(
-          size: size,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ChatThumb(thumb: image.thumb),
-              Hero(
-                tag: heroTag,
-                child: CachedNetworkImage(
-                  imageUrl: image.url,
-                  cacheManager: ChatImageCache.manager,
-                  memCacheWidth: (size.width * dpr).round(),
-                  fit: BoxFit.cover,
-                  fadeInDuration: const Duration(milliseconds: 180),
-                  placeholder: (_, _) => const SizedBox.shrink(),
-                  errorWidget: (_, _, _) => const Center(
-                    child: Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ),
-              ),
-              if (overlay != null)
-                Positioned(right: 6, bottom: 6, child: overlay!),
-            ],
-          ),
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: SizedBox.fromSize(
+        size: size,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ChatMediaPhoto(
+              media: media,
+              image: image,
+              heroTag: heroTag,
+              cacheWidth: (size.width * dpr).round(),
+              onOpen: onTap,
+            ),
+            if (overlay != null)
+              Positioned(right: 6, bottom: 6, child: overlay!),
+          ],
         ),
       ),
     );
@@ -344,7 +528,12 @@ class PendingPhotoBubble extends StatelessWidget {
 }
 
 /// One photo of a full-screen gallery.
-typedef GalleryPhoto = ({ChatImage image, String heroTag, String subtitle});
+typedef GalleryPhoto = ({
+  ChatMediaRef media,
+  ChatImage image,
+  String heroTag,
+  String subtitle,
+});
 
 /// Opens photos full screen at [initialIndex]: swipe between them, pinch
 /// or double-tap to zoom.
@@ -461,6 +650,13 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> {
   TapDownDetails? _doubleTap;
 
   @override
+  void initState() {
+    super.initState();
+    // Opened to look at it: download it whatever the settings say.
+    ChatMedia.instance.fetch(widget.photo.media).then((_) {}, onError: (_) {});
+  }
+
+  @override
   void dispose() {
     _zoom.dispose();
     super.dispose();
@@ -491,25 +687,43 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> {
         maxScale: 5,
         onInteractionEnd: (_) => widget.onZoomChanged(_isZoomed),
         child: SizedBox.expand(
-          child: Hero(
-            tag: widget.photo.heroTag,
-            child: CachedNetworkImage(
-              imageUrl: image.url,
-              cacheManager: ChatImageCache.manager,
-              fit: BoxFit.contain,
-              placeholder: (_, _) => Center(
+          child: ValueListenableBuilder<ChatMediaState>(
+            valueListenable: ChatMedia.instance.stateOf(widget.photo.media),
+            builder: (context, state, _) {
+              final file = state.file;
+              final preview = Center(
                 child: AspectRatio(
                   aspectRatio: image.aspectRatio,
                   child: ChatThumb(thumb: image.thumb, fit: BoxFit.contain),
                 ),
-              ),
-              errorWidget: (_, _, _) => const Center(
-                child: Text(
-                  'This photo is no longer available',
-                  style: TextStyle(color: Colors.white70),
+              );
+              if (file == null) {
+                return GestureDetector(
+                  onTap: () => tapChatMedia(widget.photo.media, state, null),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      preview,
+                      MediaStatusOverlay(state: state),
+                    ],
+                  ),
+                );
+              }
+              return Hero(
+                tag: widget.photo.heroTag,
+                child: Image.file(
+                  file,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => const Center(
+                    child: Text(
+                      "This photo can't be shown",
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -525,11 +739,17 @@ const chatAlbumMin = 4;
 /// One tile of an album: a sent photo, or mine still uploading.
 class AlbumTile {
   final ChatImage? image;
+  final ChatMediaRef? media;
   final PendingPhoto? pending;
   final String heroTag;
-  const AlbumTile.sent(ChatImage this.image, this.heroTag) : pending = null;
+  const AlbumTile.sent(
+    ChatImage this.image,
+    ChatMediaRef this.media,
+    this.heroTag,
+  ) : pending = null;
   const AlbumTile.uploading(PendingPhoto this.pending)
     : image = null,
+      media = null,
       heroTag = '';
 }
 
@@ -614,36 +834,20 @@ class PhotoAlbumBubble extends StatelessWidget {
           ],
         );
       } else {
-        final image = t.image!;
-        picture = Stack(
-          fit: StackFit.expand,
-          children: [
-            ChatThumb(thumb: image.thumb),
-            Hero(
-              tag: t.heroTag,
-              child: CachedNetworkImage(
-                imageUrl: image.url,
-                cacheManager: ChatImageCache.manager,
-                memCacheWidth: (side * dpr).round(),
-                fit: BoxFit.cover,
-                fadeInDuration: const Duration(milliseconds: 180),
-                placeholder: (_, _) => const SizedBox.shrink(),
-                errorWidget: (_, _, _) => const Center(
-                  child: Icon(
-                    Icons.broken_image_outlined,
-                    color: Colors.white70,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        picture = ChatMediaPhoto(
+          media: t.media!,
+          image: t.image!,
+          heroTag: t.heroTag,
+          cacheWidth: (side * dpr).round(),
+          compact: true,
+          onOpen: () => onTap(i),
         );
       }
       final last = i == 3 && more > 0;
       return GestureDetector(
         onTap: pending != null
             ? (pending.failed ? () => onRetry(pending) : null)
-            : () => onTap(i),
+            : (last ? () => onTap(i) : null),
         child: SizedBox(
           width: side,
           height: side,

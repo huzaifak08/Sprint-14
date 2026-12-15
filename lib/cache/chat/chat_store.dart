@@ -68,6 +68,12 @@ class StoredChat {
 /// A message found by [ChatStore.search].
 typedef ChatSearchHit = ({String chatId, ChatMessage message});
 
+/// A message that arrived from the server for the first time.
+typedef ChatArrival = ({String chatId, ChatMessage message});
+
+/// Messages gone from this phone ([ids] null: the whole chat).
+typedef ChatRemoval = ({String chatId, List<String>? ids});
+
 /// This account's chat history on this phone: one SQLite database per
 /// account (`chat_<uid>.db`), apart from the app's cache, so it survives
 /// signing out and other accounts never see it.
@@ -88,6 +94,19 @@ class ChatStore {
   /// Chat ids whose messages or details changed on this phone.
   final _changes = StreamController<String>.broadcast();
   Stream<String> get changes => _changes.stream;
+
+  /// Messages new to this phone, from the server (for auto-download).
+  final _arrivals = StreamController<List<ChatArrival>>.broadcast();
+  Stream<List<ChatArrival>> get arrivals => _arrivals.stream;
+
+  /// Messages deleted, hidden or cleared here (their media can go).
+  final _removals = StreamController<ChatRemoval>.broadcast();
+  Stream<ChatRemoval> get removals => _removals.stream;
+
+  void _removed(String chatId, List<String>? ids) {
+    if (_closed || (ids != null && ids.isEmpty)) return;
+    _removals.add((chatId: chatId, ids: ids));
+  }
 
   static const _version = 1;
 
@@ -156,6 +175,8 @@ class ChatStore {
   Future<void> close() async {
     _closed = true;
     await _changes.close();
+    await _arrivals.close();
+    await _removals.close();
     final open = _open;
     _open = null;
     if (open != null) await (await open).close();
@@ -250,6 +271,7 @@ class ChatStore {
       await tx.delete('chats', where: 'id = ?', whereArgs: [id]);
     });
     _changed(id);
+    _removed(id, null);
   }
 
   // ---------------------------------------------------------- messages
@@ -296,6 +318,8 @@ class ChatStore {
     if (docs.isEmpty) return 0;
     final db = await _db;
     var fresh = 0;
+    final arrived = <ChatArrival>[];
+    final deleted = <String>[];
     await db.transaction((tx) async {
       final chat = await tx.query(
         'chats',
@@ -314,6 +338,7 @@ class ChatStore {
           whereArgs: [d.id],
         );
         if (existing.isEmpty || existing.first['server'] != 1) fresh++;
+        if (json['deletedAt'] != null) deleted.add(d.id);
         if (existing.isNotEmpty) {
           await tx.update(
             'messages',
@@ -326,9 +351,17 @@ class ChatStore {
         final created = row['created_at'] as int?;
         if (created != null && created <= clearedAt) continue;
         await tx.insert('messages', {...row, 'server': 1});
+        if (json['deletedAt'] == null) {
+          arrived.add((
+            chatId: chatId,
+            message: ChatMessage.fromMap(d.id, json),
+          ));
+        }
       }
     });
     _changed(chatId);
+    _removed(chatId, deleted);
+    if (arrived.isNotEmpty && !_closed) _arrivals.add(arrived);
     return fresh;
   }
 
@@ -408,6 +441,7 @@ class ChatStore {
       whereArgs: [id, chatId],
     );
     _changed(chatId);
+    _removed(chatId, [id]);
   }
 
   /// "Delete for me": hidden on this phone only.
@@ -424,12 +458,14 @@ class ChatStore {
     }
     await batch.commit(noResult: true);
     _changed(chatId);
+    _removed(chatId, ids.toList());
   }
 
   /// "Clear chat": empties it on this phone. Messages still on the server
   /// don't come back; my messages still on their way stay.
   Future<void> clear(String chatId) async {
     final db = await _db;
+    final ids = <String>[];
     await db.transaction((tx) async {
       // By the server's clock (the newest message's time), so a phone
       // clock set wrong can't hide messages sent after.
@@ -444,6 +480,13 @@ class ChatStore {
           [t, chatId],
         );
       }
+      final rows = await tx.query(
+        'messages',
+        columns: ['id'],
+        where: "chat_id = ? AND status != 'pending'",
+        whereArgs: [chatId],
+      );
+      ids.addAll(rows.map((r) => r['id'] as String));
       await tx.delete(
         'messages',
         where: "chat_id = ? AND status != 'pending'",
@@ -451,6 +494,7 @@ class ChatStore {
       );
     });
     _changed(chatId);
+    _removed(chatId, ids);
   }
 
   /// Removes disappearing messages past their time.
@@ -458,8 +502,7 @@ class ChatStore {
     final db = await _db;
     final gone = await db.query(
       'messages',
-      distinct: true,
-      columns: ['chat_id'],
+      columns: ['id', 'chat_id'],
       where: 'keep = 0 AND expire_at <= ?',
       whereArgs: [now.millisecondsSinceEpoch],
     );
@@ -469,9 +512,14 @@ class ChatStore {
       where: 'keep = 0 AND expire_at <= ?',
       whereArgs: [now.millisecondsSinceEpoch],
     );
+    final byChat = <String, List<String>>{};
     for (final r in gone) {
-      _changed(r['chat_id'] as String);
+      (byChat[r['chat_id'] as String] ??= []).add(r['id'] as String);
     }
+    byChat.forEach((chatId, ids) {
+      _changed(chatId);
+      _removed(chatId, ids);
+    });
   }
 
   static const _newestFirst =

@@ -205,4 +205,48 @@ void main() {
     expect(heard, [_chat, _chat]);
     await sub.cancel();
   });
+
+  test('new arrivals and removals are announced (for media)', () async {
+    final arrived = <String>[];
+    final removed = <String>[];
+    final subs = [
+      store.arrivals.listen((a) => arrived.addAll(a.map((x) => x.message.id))),
+      store.removals.listen((r) => removed.add('${r.chatId}:${r.ids}')),
+    ];
+    await store.ingest(_chat, [_server('m1'), _server('m2', min: 1)]);
+    // Known already: not new.
+    await store.ingest(_chat, [_server('m1', text: 'edited')]);
+    await store.addPending(_chat, {
+      'id': 'mine',
+      'senderId': 'a',
+      'type': ChatMessageType.text,
+      'text': 'x',
+      'sentAt': _t0.millisecondsSinceEpoch,
+    });
+    await store.ingest(_chat, [_server('mine', by: 'a', min: 2)]);
+    await store.hide(_chat, ['m1']);
+    await store.ingest(_chat, [
+      _server('m2', min: 1, extra: {'deletedAt': Timestamp.fromDate(_t0)}),
+    ]);
+    await store.ingest(_chat, [_server('m3', min: 3, days: 1)]);
+    await store.purgeGone(_t0.add(const Duration(days: 2)));
+    await store.ingest(_chat, [_server('m4', min: 4)]);
+    await store.clear(_chat);
+    await store.deleteChat(_chat);
+    await Future<void>.delayed(Duration.zero);
+    expect(arrived, ['m1', 'm2', 'm3', 'm4']);
+    expect(removed, [
+      '$_chat:[m1]',
+      '$_chat:[m2]',
+      '$_chat:[m3]',
+      // Cleared: everything left (hidden m1 included).
+      predicate<String>(
+        (s) => s.startsWith('$_chat:[') && s.contains('m4') && s.contains('m1'),
+      ),
+      '$_chat:null',
+    ]);
+    for (final s in subs) {
+      await s.cancel();
+    }
+  });
 }

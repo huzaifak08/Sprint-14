@@ -1,5 +1,4 @@
-import 'package:digital_munshi/services/chat_file_service.dart';
-import 'package:digital_munshi/services/chat_photo_service.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/services/presence_service.dart';
 import 'package:digital_munshi/services/savings_reminder_service.dart';
@@ -168,7 +167,10 @@ class AuthController extends _$AuthController {
       }
       // The account's chat history on this phone goes too.
       try {
-        if (uid != null) await ChatStore.deleteFor(uid);
+        if (uid != null) {
+          await ChatStore.deleteFor(uid);
+          await ChatMedia.deleteFor(uid);
+        }
       } catch (e) {
         dev.log("Chat history wipe failed: $e", name: "AuthController");
       }
@@ -209,12 +211,9 @@ class AuthController extends _$AuthController {
     // Show this account as offline before signing out.
     PresenceService.instance.goOffline();
 
-    // This account's chat photos, voice notes and documents don't stay on
-    // the phone.
+    // This account's chat history and media stay on the phone, apart from
+    // other accounts', for the next sign-in.
     await ChatVoicePlayer.instance.stop();
-    await ChatImageCache.clear();
-    await ChatVoiceCache.clear();
-    await ChatFileStore.clear();
 
     try {
       if (!await LocalCacheManager.hasUnsyncedData()) {

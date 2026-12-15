@@ -7,6 +7,7 @@ import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/views/chat_views/chat_storage_view.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
@@ -82,6 +83,17 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
                   ),
                   const SizedBox(width: 10),
                   if (unread > 0) _CountPill(count: unread),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Chat storage',
+                    icon: const Icon(Icons.data_usage_rounded),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ChatStorageView(),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

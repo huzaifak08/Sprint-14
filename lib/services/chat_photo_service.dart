@@ -4,38 +4,11 @@ import 'dart:developer' as dev;
 import 'dart:ui' as ui;
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:uuid/uuid.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
-
-/// Chat photos kept on this phone: their own small cache, so they can't
-/// crowd out other images, and a photo not looked at for a week is dropped.
-abstract final class ChatImageCache {
-  static final manager = CacheManager(
-    Config(
-      'chat_images',
-      stalePeriod: const Duration(days: 7),
-      maxNrOfCacheObjects: 200,
-    ),
-  );
-
-  /// Forgets one photo (deleted, cleared or disappeared).
-  static Future<void> evict(String url) async {
-    if (url.isEmpty) return;
-    try {
-      await manager.removeFile(url);
-    } catch (_) {}
-  }
-
-  /// Forgets every chat photo (sign-out).
-  static Future<void> clear() async {
-    try {
-      await manager.emptyCache();
-    } catch (_) {}
-  }
-}
 
 /// A photo made ready to send: a JPEG at most [maxSide] px on its shorter
 /// side, with no location or other EXIF data, and a tiny preview.
@@ -234,14 +207,13 @@ class ChatPhotoSender {
         p._uploaded = true;
       }
       final url = p._url ??= await ref.getDownloadURL();
-      // My own photo shows from this copy: it's never downloaded again.
-      try {
-        await ChatImageCache.manager.putFile(
-          url,
-          p.photo.bytes,
-          fileExtension: 'jpg',
-        );
-      } catch (_) {}
+      // My own photo shows from this copy: it's never downloaded.
+      await ChatMedia.instance.keep(
+        chatId: p.chatId,
+        messageId: p.id,
+        name: ChatMediaRef.photoName,
+        bytes: p.photo.bytes,
+      );
       service.sendImage(
         chatId: p.chatId,
         id: p.id,

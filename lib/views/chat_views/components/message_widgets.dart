@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_file_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
@@ -207,6 +208,7 @@ class MessageBubble extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(bottom: hasText ? 6 : 0),
               child: ChatVideoTile(
+                media: ChatMediaRef.of(chatId, message)!,
                 video: message.video!,
                 borderRadius: BorderRadius.circular(16),
                 onTap: onVideoTap,
@@ -226,6 +228,7 @@ class MessageBubble extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(bottom: hasText ? 6 : 0),
               child: ChatPhoto(
+                media: ChatMediaRef.of(chatId, message)!,
                 image: message.image!,
                 heroTag: photoHeroTag(message.id),
                 borderRadius: BorderRadius.circular(16),
@@ -264,7 +267,7 @@ class MessageBubble extends StatelessWidget {
             )
           else if (isFile)
             DocumentMessageBody(
-              messageId: message.id,
+              media: ChatMediaRef.of(chatId, message)!,
               file: message.file!,
               mine: mine,
               foreground: fg,
