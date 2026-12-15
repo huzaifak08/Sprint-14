@@ -358,6 +358,11 @@ class ChatMedia {
     revision.value++;
   }
 
+  /// [uid]'s media file [f], put in place by a restore.
+  void adopt(String uid, String chatId, String messageId, File f) {
+    if (_uid == uid) _added(chatId, messageId, f);
+  }
+
   /// Keeps my sent copy of a message's media ([bytes], or a copy of the
   /// file at [from]), so it's never downloaded again.
   Future<File?> keep({

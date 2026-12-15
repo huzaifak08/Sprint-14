@@ -139,13 +139,29 @@ class AuthController extends _$AuthController {
   /// [AuthFailure] and changes nothing if confirming fails. The server then
   /// removes the account's cloud data, so everything on this device is wiped
   /// too, synced or not.
-  Future<bool> deleteAccount({String? password}) async {
+  ///
+  /// With [deleteChatBackup], the chat backup on Google Drive goes too:
+  /// once the identity is confirmed, before the account is deleted (that
+  /// revokes the app's Google access). Best effort: it never blocks the
+  /// deletion.
+  Future<bool> deleteAccount({
+    String? password,
+    bool deleteChatBackup = false,
+  }) async {
     final email = FirebaseAuth.instance.currentUser?.email;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     _loggingOut = true;
     try {
       if (!await _authService.confirmIdentity(password: password)) {
         return false;
+      }
+
+      if (deleteChatBackup && uid != null) {
+        try {
+          await ChatBackup.instance.turnOff(uid, deleteFromDrive: true);
+        } catch (e) {
+          dev.log("Chat backup not deleted: $e", name: "AuthController");
+        }
       }
 
       // Stop every screen's cloud listener while still signed in, then

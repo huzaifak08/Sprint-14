@@ -627,6 +627,120 @@ class ChatStore {
     return messages;
   }
 
+  /// Adds a backup's history (written by [dump], for this account) to the
+  /// phone's, without duplicates:
+  /// - a message already here stays as it is (the server's copy wins);
+  /// - a chat new to this phone comes in closed and not fetched yet, so if
+  ///   the server still has it, its last 30 days are fetched in full and
+  ///   replace the backup's copies;
+  /// - disappearing messages past their time, messages that never got
+  ///   sent, and ones from before a chat was cleared here are left out.
+  ///
+  /// Throws [FormatException] for a file that isn't this account's history.
+  Future<({int chats, int messages})> restore(
+    File from, {
+    DateTime? now,
+  }) async {
+    final at = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final db = await _db;
+    final touched = <String>{};
+    var chats = 0;
+    var messages = 0;
+    final lines = from
+        .openRead()
+        .transform(gzip.decoder)
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+    await db.transaction((tx) async {
+      final clearedAt = <String, int>{
+        for (final r in await tx.query('chats', columns: ['id', 'cleared_at']))
+          r['id'] as String: r['cleared_at'] as int,
+      };
+      final before = Sqflite.firstIntValue(
+        await tx.rawQuery('SELECT COUNT(*) FROM messages'),
+      )!;
+      var header = false;
+      var batch = tx.batch();
+      var pending = 0;
+      await for (final line in lines) {
+        if (line.isEmpty) continue;
+        final row = Map<String, Object?>.from(jsonDecode(line) as Map);
+        final kind = row.remove('t');
+        if (!header) {
+          if (kind != 'header' ||
+              row['uid'] != uid ||
+              (row['v'] as num? ?? 0) > dumpVersion) {
+            throw const FormatException('Not this account\'s chat history');
+          }
+          header = true;
+          continue;
+        }
+        if (kind == 'chat') {
+          final id = row['id'] as String;
+          touched.add(id);
+          if (clearedAt.containsKey(id)) continue; // the phone's stays
+          clearedAt[id] = (row['cleared_at'] as num? ?? 0).toInt();
+          await tx.insert('chats', {
+            'id': id,
+            'data': row['data'],
+            'cleared_at': clearedAt[id],
+            'archived': 1,
+          });
+          chats++;
+        } else if (kind == 'message') {
+          final chatId = row['chat_id'] as String?;
+          if (chatId == null || !clearedAt.containsKey(chatId)) continue;
+          if (row['status'] != ChatSendStatus.sent.name) continue;
+          final expireAt = (row['expire_at'] as num?)?.toInt();
+          if (row['keep'] == 0 && expireAt != null && expireAt <= at) {
+            continue;
+          }
+          final created = (row['created_at'] as num?)?.toInt();
+          if (created != null && created <= clearedAt[chatId]!) continue;
+          batch.insert(
+            'messages',
+            row,
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+          touched.add(chatId);
+          if (++pending >= 500) {
+            await batch.commit(noResult: true);
+            batch = tx.batch();
+            pending = 0;
+          }
+        }
+      }
+      if (!header) throw const FormatException('Empty chat history');
+      if (pending > 0) await batch.commit(noResult: true);
+      messages =
+          Sqflite.firstIntValue(
+            await tx.rawQuery('SELECT COUNT(*) FROM messages'),
+          )! -
+          before;
+    });
+    touched.forEach(_changed);
+    return (chats: chats, messages: messages);
+  }
+
+  /// Which of [ids] are stored and not hidden here.
+  Future<Set<String>> visible(Iterable<String> ids) async {
+    final out = <String>{};
+    final list = ids.toList();
+    final db = await _db;
+    for (var i = 0; i < list.length; i += 500) {
+      final part = list.sublist(i, math.min(i + 500, list.length));
+      final rows = await db.query(
+        'messages',
+        columns: ['id'],
+        where:
+            'hidden = 0 AND id IN (${List.filled(part.length, '?').join(',')})',
+        whereArgs: part,
+      );
+      out.addAll(rows.map((r) => r['id'] as String));
+    }
+    return out;
+  }
+
   /// A local note in [chatId]: [count] messages disappeared before they
   /// reached this phone. Placed at [at] (server time).
   Future<void> addMissedNote(String chatId, int count, DateTime at) async {

@@ -19,6 +19,7 @@ import 'package:digital_munshi/providers/current_user_provider/current_user_prov
 import 'package:digital_munshi/providers/event_ledger_provider/event_ledger_provider.dart';
 import 'package:digital_munshi/providers/ledger_provider/ledger_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
+import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
 import 'package:digital_munshi/services/password_vault_service.dart';
 import 'package:digital_munshi/views/auth/sign_in_view.dart';
 
@@ -721,6 +722,10 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
   final _password = TextEditingController();
   bool _obscure = true;
   bool _deleting = false;
+
+  /// Chats are backed up to Google Drive from this phone.
+  final bool _hasChatBackup = ChatBackup.instance.settings.value.isLinked;
+  bool _deleteChatBackup = true;
   String? _error;
 
   @override
@@ -743,7 +748,10 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
     try {
       final deleted = await ref
           .read(authControllerProvider.notifier)
-          .deleteAccount(password: _usePassword ? _password.text : null);
+          .deleteAccount(
+            password: _usePassword ? _password.text : null,
+            deleteChatBackup: _hasChatBackup && _deleteChatBackup,
+          );
       if (!mounted) return;
       if (deleted) {
         // Replace everything (this dialog included) in one step. Popping
@@ -785,6 +793,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
               '• Events you created\n'
               '• Businesses you own, with their products, sales, expenses '
               'and team\n'
+              '• Your chats and their photos and files on this phone\n'
               '• Your place in teams you joined',
             ),
             const SizedBox(height: 8),
@@ -793,6 +802,18 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
               'stay in their books.',
               style: TextStyle(fontSize: 12, color: cs.outline),
             ),
+            if (_hasChatBackup)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _deleteChatBackup,
+                onChanged: _deleting
+                    ? null
+                    : (v) => setState(() => _deleteChatBackup = v ?? true),
+                title: const Text(
+                  'Also delete my chat backup from Google Drive',
+                ),
+              ),
             const SizedBox(height: 16),
             if (!_usePassword) ...[
               const Text('Confirm with the Google account you sign in with.'),

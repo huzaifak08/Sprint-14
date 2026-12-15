@@ -416,3 +416,132 @@ class ChatBackupEngine {
   static String _last(String path) =>
       path.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).last;
 }
+
+/// There's no backup for this account on the linked Drive.
+class NoBackupFound implements Exception {
+  const NoBackupFound();
+}
+
+/// Brings a backup back: the history first (quick), then the media.
+class ChatRestoreEngine {
+  ChatRestoreEngine({
+    required this.uid,
+    required this.store,
+    required this.remote,
+    required this.dataKey,
+    required this.temp,
+  });
+
+  final String uid;
+  final ChatStore store;
+  final BackupRemote remote;
+  final List<int> dataKey;
+  final Directory temp;
+
+  List<RemoteFile>? _files;
+  Future<List<RemoteFile>> _list() async => _files ??= await remote.list();
+
+  /// The backup's manifest and index. Throws [NoBackupFound], or
+  /// [BackupKeyError] if [dataKey] doesn't open it (set up again since).
+  Future<(BackupManifest, BackupIndex)> read() async {
+    await temp.create(recursive: true);
+    final name = BackupManifest.fileName(uid);
+    final file = (await _list()).where((f) => f.name == name).firstOrNull;
+    if (file == null) throw const NoBackupFound();
+    final f = File('${temp.path}/manifest-in.json');
+    await remote.download(file.id, f);
+    final BackupManifest manifest;
+    try {
+      manifest = BackupManifest.fromJson(
+        jsonDecode(await f.readAsString()) as Map<String, dynamic>,
+      );
+    } finally {
+      await f.delete().catchError((_) => f);
+    }
+    final sealed = manifest.index;
+    final index = sealed == null
+        ? BackupIndex()
+        : await BackupIndex.open(uid, sealed, dataKey);
+    return (manifest, index);
+  }
+
+  /// Adds the backup's history to [store]. Returns what was added.
+  Future<({int chats, int messages})> restoreHistory(
+    BackupIndex index, {
+    DateTime? now,
+  }) async {
+    final history = index.history;
+    if (history == null) return (chats: 0, messages: 0);
+    await temp.create(recursive: true);
+    final sealed = File('${temp.path}/${history.name}');
+    final plain = File('${temp.path}/history-in.jsonl.gz');
+    try {
+      await remote.download(history.id, sealed);
+      await BackupCrypto.decryptFile(sealed, plain, dataKey, tag: history.name);
+      return await store.restore(plain, now: now);
+    } finally {
+      await sealed.delete().catchError((_) => sealed);
+      await plain.delete().catchError((_) => plain);
+    }
+  }
+
+  /// Puts the backup's media for messages on this phone into [mediaRoot]
+  /// (as the backup engine reads it), skipping files already there;
+  /// [onFile] hears of each one. Stops at the first failure to download
+  /// (no connection: run again later, it carries on); a file that won't
+  /// decrypt is skipped. Returns true once everything was tried.
+  Future<bool> restoreMedia(
+    BackupIndex index, {
+    required Directory mediaRoot,
+    void Function(String chatId, String messageId, File file)? onFile,
+    void Function(BackupProgress progress)? onProgress,
+  }) async {
+    await temp.create(recursive: true);
+    final live = {for (final f in await _list()) f.id};
+    final wanted = await store.visible(index.media.keys);
+    final todo = [
+      for (final e in index.media.entries)
+        if (live.contains(e.value.id) && wanted.contains(e.key)) e,
+    ];
+    final total = todo.fold(0, (s, e) => s + e.value.bytes);
+    var done = 0;
+    onProgress?.call((done: 0, total: total));
+    for (final e in todo) {
+      final m = e.value;
+      final dir = Directory('${mediaRoot.path}/${m.chatId}/${e.key}');
+      final target = File('${dir.path}/${m.fileName}');
+      if (!await _hasFile(dir)) {
+        final sealed = File('${temp.path}/${m.name}');
+        final part = File('${target.path}.part');
+        try {
+          await remote.download(m.id, sealed);
+          await dir.create(recursive: true);
+          await BackupCrypto.decryptFile(sealed, part, dataKey, tag: m.name);
+          await part.rename(target.path);
+          onFile?.call(m.chatId, e.key, target);
+        } catch (e) {
+          if (e is BackupKeyError || e is FormatException) {
+            await part.delete().catchError((_) => part); // damaged: skip it
+            done += m.bytes;
+            continue;
+          }
+          await part.delete().catchError((_) => part);
+          return false;
+        } finally {
+          await sealed.delete().catchError((_) => sealed);
+        }
+      }
+      done += m.bytes;
+      onProgress?.call((done: done, total: total));
+    }
+    return true;
+  }
+
+  static Future<bool> _hasFile(Directory dir) async {
+    if (!await dir.exists()) return false;
+    await for (final f in dir.list()) {
+      if (f is File && !f.path.endsWith('.part')) return true;
+    }
+    return false;
+  }
+}

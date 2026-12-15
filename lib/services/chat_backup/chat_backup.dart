@@ -29,6 +29,19 @@ enum BackupFrequency {
   const BackupFrequency(this.label, this.every);
 }
 
+/// Where bringing a backup back to this phone is.
+enum RestoreStage {
+  /// Nothing to restore (or done).
+  none,
+
+  /// A backup was unlocked but not restored yet: no backups until it is
+  /// restored or skipped, so it isn't replaced by this phone's history.
+  offered,
+
+  /// The history is back; media is still coming (carries on by itself).
+  media,
+}
+
 /// One account's backup settings on this phone.
 @immutable
 class ChatBackupSettings {
@@ -49,6 +62,8 @@ class ChatBackupSettings {
   /// Why the last try failed, in words (cleared by a good backup).
   final String? lastError;
 
+  final RestoreStage restore;
+
   const ChatBackupSettings({
     this.email,
     this.header,
@@ -59,6 +74,7 @@ class ChatBackupSettings {
     this.lastBytes = 0,
     this.lastMessages = 0,
     this.lastError,
+    this.restore = RestoreStage.none,
   });
 
   bool get isLinked => email != null;
@@ -77,6 +93,7 @@ class ChatBackupSettings {
     int? lastMessages,
     String? lastError,
     bool clearError = false,
+    RestoreStage? restore,
   }) => ChatBackupSettings(
     email: clearEmail ? null : (email ?? this.email),
     header: clearHeader ? null : (header ?? this.header),
@@ -87,6 +104,7 @@ class ChatBackupSettings {
     lastBytes: lastBytes ?? this.lastBytes,
     lastMessages: lastMessages ?? this.lastMessages,
     lastError: clearError ? null : (lastError ?? this.lastError),
+    restore: restore ?? this.restore,
   );
 
   Map<String, dynamic> toJson() => {
@@ -99,6 +117,7 @@ class ChatBackupSettings {
     'lastBytes': lastBytes,
     'lastMessages': lastMessages,
     'lastError': ?lastError,
+    'restore': restore.name,
   };
 
   factory ChatBackupSettings.fromJson(Map<String, dynamic> j) =>
@@ -116,6 +135,8 @@ class ChatBackupSettings {
         lastBytes: (j['lastBytes'] as num?)?.toInt() ?? 0,
         lastMessages: (j['lastMessages'] as num?)?.toInt() ?? 0,
         lastError: j['lastError'] as String?,
+        restore:
+            RestoreStage.values.asNameMap()[j['restore']] ?? RestoreStage.none,
       );
 }
 
@@ -162,7 +183,14 @@ class ChatBackup {
   /// A backup running now (null otherwise).
   final progress = ValueNotifier<BackupProgress?>(null);
 
+  /// A restore running now (null otherwise): total 0 while the history
+  /// comes back, then the media's bytes.
+  final restoring = ValueNotifier<BackupProgress?>(null);
+  bool _historyRunning = false;
+  bool _mediaRunning = false;
+
   static String _prefsKey(String uid) => 'chat_backup.$uid';
+  static String _offerKey(String uid) => 'chat_restore_offered.$uid';
   static String _secretKey(String uid) => 'chat_backup_key.$uid';
 
   /// Loads [uid]'s settings (signed in), and backs up if one is due.
@@ -171,8 +199,11 @@ class ChatBackup {
     settings.value = await _load(uid);
     if (store != null) {
       // After the app has settled.
-      Timer(const Duration(seconds: 20), () {
-        if (_uid == uid) unawaited(runIfDue(uid, store: store));
+      Timer(const Duration(seconds: 20), () async {
+        if (_uid != uid) return;
+        // Media still coming from a restore carries on first.
+        await _restoreMedia(uid, store, interactive: false);
+        if (_uid == uid) await runIfDue(uid, store: store);
       });
     }
   }
@@ -280,6 +311,7 @@ class ChatBackup {
         email: account.email,
         clearHeader: !same,
         clearError: true,
+        restore: same ? null : RestoreStage.none,
       );
     });
     if ((await _load(uid)).header == null) {
@@ -338,8 +370,172 @@ class ChatBackup {
       );
     }
     await _secure.write(key: _secretKey(uid), value: base64Encode(dataKey));
-    await _update(uid, (s) => s.copyWith(header: header, clearError: true));
+    await _update(
+      uid,
+      (s) => s.copyWith(
+        header: header,
+        clearError: true,
+        // An existing backup isn't replaced until it's restored or skipped.
+        restore: existing != null ? RestoreStage.offered : RestoreStage.none,
+      ),
+    );
     await reschedule(uid);
+  }
+
+  // ------------------------------------------------------------ restoring
+
+  /// Whether the Chats tab should offer to restore: backup was never set
+  /// up for [uid] on this phone, and the offer wasn't turned down.
+  Future<bool> shouldOfferRestore(String uid) async {
+    final s = await _load(uid);
+    if (s.restore == RestoreStage.offered) return true;
+    if (s.isLinked) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_offerKey(uid)) != true;
+  }
+
+  /// Don't offer the restore on the Chats tab again.
+  Future<void> dismissRestoreOffer(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_offerKey(uid), true);
+  }
+
+  /// Leaves the unlocked backup's chats where they are: the next backup
+  /// replaces them with this phone's.
+  Future<void> skipRestore(String uid) async {
+    await _update(uid, (s) => s.copyWith(restore: RestoreStage.none));
+    await dismissRestoreOffer(uid);
+  }
+
+  /// Brings the unlocked backup's chats back to [store]: the history now,
+  /// merged with what's here; the media carries on in the background.
+  /// Returns how many messages were added. Throws [ChatBackupError].
+  Future<int> restore(String uid, {required ChatStore store}) async {
+    final s = await _load(uid);
+    final email = s.email;
+    final dataKey = await _dataKey(uid);
+    if (email == null || s.header == null || dataKey == null) {
+      throw const ChatBackupError('Unlock your backup first.');
+    }
+    if (_historyRunning) {
+      throw const ChatBackupError('Your chats are already being restored.');
+    }
+    _historyRunning = true;
+    if (_uid == uid) restoring.value = (done: 0, total: 0);
+    final temp = Directory(
+      '${(await getTemporaryDirectory()).path}/chat_restore_$uid',
+    );
+    BackupRemote? remote;
+    var media = false;
+    try {
+      remote = await _remote(email, interactive: true);
+      final engine = ChatRestoreEngine(
+        uid: uid,
+        store: store,
+        remote: remote,
+        dataKey: dataKey,
+        temp: temp,
+      );
+      final (_, index) = await engine.read();
+      final added = await engine.restoreHistory(index);
+      media = index.media.isNotEmpty;
+      await _update(
+        uid,
+        (s) => s.copyWith(
+          restore: media ? RestoreStage.media : RestoreStage.none,
+          clearError: true,
+        ),
+      );
+      await dismissRestoreOffer(uid);
+      return added.messages;
+    } catch (e) {
+      dev.log('Restore failed: $e', name: 'ChatBackup');
+      if (e is BackupKeyError) {
+        // Set up again elsewhere since it was unlocked: unlock it again.
+        await _secure.delete(key: _secretKey(uid)).catchError((_) {});
+        await _update(
+          uid,
+          (s) => s.copyWith(clearHeader: true, restore: RestoreStage.none),
+        );
+      } else if (e is NoBackupFound) {
+        await _update(uid, (s) => s.copyWith(restore: RestoreStage.none));
+      }
+      throw ChatBackupError(_restoreMessage(e));
+    } finally {
+      remote?.close();
+      await temp.delete(recursive: true).catchError((_) => temp);
+      _historyRunning = false;
+      if (_uid == uid && !media) restoring.value = null;
+      if (media) unawaited(_restoreMedia(uid, store, interactive: true));
+    }
+  }
+
+  static String _restoreMessage(Object e) => switch (e) {
+    ChatBackupError() => e.message,
+    NoBackupFound() => "There's no chat backup on this Google Drive.",
+    BackupKeyError() =>
+      'This backup was set up again with another password or key. '
+          'Unlock it again to restore.',
+    FormatException() => "This backup can't be read.",
+    SocketException() ||
+    TimeoutException() => 'No connection. Try again when you are online.',
+    _ => "Your chats weren't restored. Try again.",
+  };
+
+  /// Downloads the backup's media for the restored messages. Carries on
+  /// where it stopped; done once every file was tried. Never throws.
+  Future<void> _restoreMedia(
+    String uid,
+    ChatStore store, {
+    required bool interactive,
+  }) async {
+    if (_mediaRunning) return;
+    _mediaRunning = true;
+    final temp = Directory(
+      '${(await getTemporaryDirectory()).path}/chat_restore_media_$uid',
+    );
+    BackupRemote? remote;
+    try {
+      final s = await _load(uid);
+      final email = s.email;
+      final dataKey = await _dataKey(uid);
+      if (s.restore != RestoreStage.media || email == null || dataKey == null) {
+        return;
+      }
+      if (!interactive && !await _connectionAllows(s.mobileData)) return;
+      remote = await _remote(email, interactive: interactive);
+      final engine = ChatRestoreEngine(
+        uid: uid,
+        store: store,
+        remote: remote,
+        dataKey: dataKey,
+        temp: temp,
+      );
+      final (_, index) = await engine.read();
+      final complete = await engine.restoreMedia(
+        index,
+        mediaRoot: await ChatMedia.rootFor(uid),
+        onFile: (chatId, messageId, file) =>
+            ChatMedia.instance.adopt(uid, chatId, messageId, file),
+        onProgress: (p) {
+          if (_uid == uid) restoring.value = p;
+        },
+      );
+      if (complete) {
+        await _update(uid, (s) => s.copyWith(restore: RestoreStage.none));
+      }
+    } catch (e) {
+      dev.log('Media restore paused: $e', name: 'ChatBackup');
+      // Nothing left to bring back from.
+      if (e is NoBackupFound || e is BackupKeyError) {
+        await _update(uid, (s) => s.copyWith(restore: RestoreStage.none));
+      }
+    } finally {
+      remote?.close();
+      await temp.delete(recursive: true).catchError((_) => temp);
+      _mediaRunning = false;
+      if (_uid == uid) restoring.value = null;
+    }
   }
 
   // ------------------------------------------------------------ backing up
@@ -431,6 +627,16 @@ class ChatBackup {
     final header = s.header;
     if (email == null || header == null) {
       throw const ChatBackupError('Set up chat backup first.');
+    }
+    // Backing up now would replace chats not restored yet.
+    if (s.restore != RestoreStage.none) {
+      if (!interactive) return;
+      throw ChatBackupError(
+        s.restore == RestoreStage.offered
+            ? 'Restore or skip the chats in your backup first.'
+            : 'Your chat media is still being restored. Back up once it '
+                  'is done.',
+      );
     }
     final dataKey = await _dataKey(uid);
     if (dataKey == null) {

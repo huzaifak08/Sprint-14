@@ -26,9 +26,12 @@ String backupWhenLabel(int? at) {
 }
 
 /// Chat backup: link Google Drive, protect the backup with a password or a
-/// 64-digit key, then back up now or on a schedule.
+/// 64-digit key, then back up now or on a schedule; or restore a backup.
 class ChatBackupView extends ConsumerStatefulWidget {
-  const ChatBackupView({super.key});
+  /// Opened to restore (from the Chats tab): starts straight away.
+  final bool restore;
+
+  const ChatBackupView({super.key, this.restore = false});
 
   @override
   ConsumerState<ChatBackupView> createState() => _ChatBackupViewState();
@@ -39,6 +42,24 @@ class _ChatBackupViewState extends ConsumerState<ChatBackupView> {
   final _backup = ChatBackup.instance;
 
   String get _uid => ref.read(myUidProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.restore) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final s = _backup.settings.value;
+        if (!s.isLinked) {
+          _link();
+        } else if (!s.isSetUp) {
+          _guard(_protect);
+        } else if (s.restore == RestoreStage.offered) {
+          _restore();
+        }
+      });
+    }
+  }
 
   Future<void> _guard(Future<void> Function() work) async {
     if (_busy) return;
@@ -75,14 +96,27 @@ class _ChatBackupViewState extends ConsumerState<ChatBackupView> {
           isRecoveryKey: !existing.usesPassword,
           existing: existing,
         );
-        AppToast.success('Backup unlocked');
       } on BackupKeyError {
+        // Nothing was changed: they can try again.
         AppToast.error(
           existing.usesPassword
               ? "That password doesn't open this backup."
               : "That key doesn't open this backup.",
         );
+        return;
       }
+      if (!mounted) return;
+      if (widget.restore || await _askRestore(existing)) {
+        await _doRestore();
+      } else {
+        AppToast.success('Backup unlocked');
+      }
+      return;
+    }
+    if (widget.restore) {
+      AppToast.error(
+        "There's no chat backup for your account on this Google Drive.",
+      );
       return;
     }
     final choice = await showAppSheet<bool>(
@@ -149,6 +183,75 @@ class _ChatBackupViewState extends ConsumerState<ChatBackupView> {
       barrierDismissible: false,
       builder: (_) => _NewKeyDialog(digits: key),
     );
+  }
+
+  /// After unlocking: bring the backup's chats back now?
+  Future<bool> _askRestore(ExistingBackup existing) async =>
+      await showAppDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Restore your chats?'),
+          content: Text(
+            'Bring back the chats in this backup '
+            '(${backupWhenLabel(existing.updatedAt)}) to this phone. Chats '
+            'already here stay as they are.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Later'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Restore'),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<void> _doRestore() async {
+    final store = ref.read(chatStoreProvider);
+    if (store == null) return;
+    final added = await _backup.restore(_uid, store: store);
+    final media = _backup.settings.value.restore == RestoreStage.media;
+    AppToast.success(
+      added == 0
+          ? 'Your chats are up to date'
+          : media
+          ? 'Chats restored. Photos and files are downloading.'
+          : 'Chats restored',
+    );
+  }
+
+  Future<void> _restore() => _guard(_doRestore);
+
+  Future<void> _skipRestore() async {
+    final skip = await showAppDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Skip restoring?'),
+        content: const Text(
+          "The chats in your backup won't come back to this phone, and the "
+          'next backup replaces them with the chats on this phone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            child: const Text('Skip'),
+          ),
+        ],
+      ),
+    );
+    if (skip == true) await _guard(() => _backup.skipRestore(_uid));
   }
 
   Future<String?> _askSecret(ExistingBackup existing) => showAppDialog<String>(
@@ -236,158 +339,262 @@ class _ChatBackupViewState extends ConsumerState<ChatBackupView> {
         valueListenable: _backup.settings,
         builder: (context, s, _) => ValueListenableBuilder<BackupProgress?>(
           valueListenable: _backup.progress,
-          builder: (context, progress, _) {
-            final running = progress != null;
-            final children = <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                child: Text(
-                  'Back up your chats, photos, voice messages and documents '
-                  "to your Google Drive. They're end-to-end encrypted: no "
-                  'one else, not Google and not us, can read them.',
-                  style: TextStyle(color: muted),
-                ),
-              ),
-            ];
-            if (!s.isLinked) {
-              children.add(
+          builder: (context, progress, _) => ValueListenableBuilder<BackupProgress?>(
+            valueListenable: _backup.restoring,
+            builder: (context, restoring, _) {
+              final running = progress != null;
+              final children = <Widget>[
                 Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _link,
-                    icon: const Icon(Icons.add_to_drive_rounded),
-                    label: const Text('Link Google Drive'),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                  child: Text(
+                    'Back up your chats, photos, voice messages and documents '
+                    "to your Google Drive. They're end-to-end encrypted: no "
+                    'one else, not Google and not us, can read them.',
+                    style: TextStyle(color: muted),
                   ),
                 ),
+              ];
+              if (!s.isLinked) {
+                children.add(
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: FilledButton.icon(
+                      onPressed: _busy ? null : _link,
+                      icon: const Icon(Icons.add_to_drive_rounded),
+                      label: const Text('Link Google Drive'),
+                    ),
+                  ),
+                );
+              } else if (!s.isSetUp) {
+                children.addAll([
+                  ListTile(
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: const Text('Google account'),
+                    subtitle: Text(s.email!),
+                    trailing: TextButton(
+                      onPressed: _busy ? null : _link,
+                      child: const Text('Change'),
+                    ),
+                  ),
+                  if (s.lastError != null) _ErrorNote(s.lastError!),
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: FilledButton.icon(
+                      onPressed: _busy ? null : () => _guard(_protect),
+                      icon: const Icon(Icons.lock_outline_rounded),
+                      label: const Text('Set up encryption'),
+                    ),
+                  ),
+                ]);
+              } else {
+                children.addAll([
+                  ListTile(
+                    leading: const Icon(Icons.cloud_done_outlined),
+                    title: Text('Last backup: ${backupWhenLabel(s.lastAt)}'),
+                    subtitle: s.lastAt == null
+                        ? null
+                        : Text(
+                            '${fileSizeLabel(s.lastBytes)} · '
+                            '${s.lastMessages} messages',
+                          ),
+                  ),
+                  if (s.lastError != null && !running) _ErrorNote(s.lastError!),
+                  if (s.restore == RestoreStage.offered)
+                    _RestoreCard(
+                      busy: _busy,
+                      onRestore: _restore,
+                      onSkip: _skipRestore,
+                    )
+                  else if (s.restore == RestoreStage.media || restoring != null)
+                    _RestoringNote(progress: restoring)
+                  else
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                      child: running
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                LinearProgressIndicator(
+                                  value: progress.total > 0
+                                      ? progress.done / progress.total
+                                      : null,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  progress.total > 0
+                                      ? 'Backing up… ${fileSizeLabel(progress.done)} of ${fileSizeLabel(progress.total)}'
+                                      : 'Preparing backup…',
+                                  style: TextStyle(color: muted),
+                                ),
+                              ],
+                            )
+                          : FilledButton.icon(
+                              onPressed: _busy ? null : _backUpNow,
+                              icon: const Icon(Icons.backup_outlined),
+                              label: const Text('Back up now'),
+                            ),
+                    ),
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: const Text('Google account'),
+                    subtitle: Text(s.email!),
+                    trailing: TextButton(
+                      onPressed: _busy || running ? null : _link,
+                      child: const Text('Change'),
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.schedule_rounded),
+                    title: const Text('Back up automatically'),
+                    subtitle: Text(s.frequency.label),
+                    onTap: () => _pickFrequency(s.frequency),
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.signal_cellular_alt_rounded),
+                    title: const Text('Back up using mobile data'),
+                    subtitle: const Text('Otherwise only on Wi-Fi'),
+                    value: s.mobileData,
+                    onChanged: (v) => _backup.setMobileData(_uid, v),
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.videocam_outlined),
+                    title: const Text('Include videos'),
+                    value: s.includeVideos,
+                    onChanged: (v) => _backup.setIncludeVideos(_uid, v),
+                  ),
+                  ListTile(
+                    leading: Icon(
+                      s.header!.kdf.isPassword
+                          ? Icons.password_rounded
+                          : Icons.key_rounded,
+                    ),
+                    title: const Text('End-to-end encrypted'),
+                    subtitle: Text(
+                      s.header!.kdf.isPassword
+                          ? 'Protected by your backup password'
+                          : 'Protected by your 64-digit key',
+                    ),
+                  ),
+                  ListTile(
+                    leading: Icon(
+                      Icons.cloud_off_outlined,
+                      color: theme.colorScheme.error,
+                    ),
+                    title: Text(
+                      'Turn off chat backup',
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                    onTap: _busy || running ? null : _turnOff,
+                  ),
+                ]);
+              }
+              return ListView(
+                padding: const EdgeInsets.only(bottom: 32),
+                children: [
+                  ...children,
+                  if (_busy && !running && restoring == null)
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                ],
               );
-            } else if (!s.isSetUp) {
-              children.addAll([
-                ListTile(
-                  leading: const Icon(Icons.account_circle_outlined),
-                  title: const Text('Google account'),
-                  subtitle: Text(s.email!),
-                  trailing: TextButton(
-                    onPressed: _busy ? null : _link,
-                    child: const Text('Change'),
-                  ),
-                ),
-                if (s.lastError != null) _ErrorNote(s.lastError!),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : () => _guard(_protect),
-                    icon: const Icon(Icons.lock_outline_rounded),
-                    label: const Text('Set up encryption'),
-                  ),
-                ),
-              ]);
-            } else {
-              children.addAll([
-                ListTile(
-                  leading: const Icon(Icons.cloud_done_outlined),
-                  title: Text('Last backup: ${backupWhenLabel(s.lastAt)}'),
-                  subtitle: s.lastAt == null
-                      ? null
-                      : Text(
-                          '${fileSizeLabel(s.lastBytes)} · '
-                          '${s.lastMessages} messages',
-                        ),
-                ),
-                if (s.lastError != null && !running) _ErrorNote(s.lastError!),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: running
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            LinearProgressIndicator(
-                              value: progress.total > 0
-                                  ? progress.done / progress.total
-                                  : null,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              progress.total > 0
-                                  ? 'Backing up… ${fileSizeLabel(progress.done)} of ${fileSizeLabel(progress.total)}'
-                                  : 'Preparing backup…',
-                              style: TextStyle(color: muted),
-                            ),
-                          ],
-                        )
-                      : FilledButton.icon(
-                          onPressed: _busy ? null : _backUpNow,
-                          icon: const Icon(Icons.backup_outlined),
-                          label: const Text('Back up now'),
-                        ),
-                ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.account_circle_outlined),
-                  title: const Text('Google account'),
-                  subtitle: Text(s.email!),
-                  trailing: TextButton(
-                    onPressed: _busy || running ? null : _link,
-                    child: const Text('Change'),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.schedule_rounded),
-                  title: const Text('Back up automatically'),
-                  subtitle: Text(s.frequency.label),
-                  onTap: () => _pickFrequency(s.frequency),
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.signal_cellular_alt_rounded),
-                  title: const Text('Back up using mobile data'),
-                  subtitle: const Text('Otherwise only on Wi-Fi'),
-                  value: s.mobileData,
-                  onChanged: (v) => _backup.setMobileData(_uid, v),
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.videocam_outlined),
-                  title: const Text('Include videos'),
-                  value: s.includeVideos,
-                  onChanged: (v) => _backup.setIncludeVideos(_uid, v),
-                ),
-                ListTile(
-                  leading: Icon(
-                    s.header!.kdf.isPassword
-                        ? Icons.password_rounded
-                        : Icons.key_rounded,
-                  ),
-                  title: const Text('End-to-end encrypted'),
-                  subtitle: Text(
-                    s.header!.kdf.isPassword
-                        ? 'Protected by your backup password'
-                        : 'Protected by your 64-digit key',
-                  ),
-                ),
-                ListTile(
-                  leading: Icon(
-                    Icons.cloud_off_outlined,
-                    color: theme.colorScheme.error,
-                  ),
-                  title: Text(
-                    'Turn off chat backup',
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                  onTap: _busy || running ? null : _turnOff,
-                ),
-              ]);
-            }
-            return ListView(
-              padding: const EdgeInsets.only(bottom: 32),
-              children: [
-                ...children,
-                if (_busy && !running)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-              ],
-            );
-          },
+            },
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// An unlocked backup waiting to be restored or skipped.
+class _RestoreCard extends StatelessWidget {
+  final bool busy;
+  final VoidCallback onRestore;
+  final VoidCallback onSkip;
+  const _RestoreCard({
+    required this.busy,
+    required this.onRestore,
+    required this.onSkip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Restore your chats',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Your backup is unlocked. Restore its chats to this phone, or '
+              'skip them. Backups wait until you choose.',
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: busy ? null : onSkip,
+                  child: const Text('Skip'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: busy ? null : onRestore,
+                  icon: const Icon(Icons.restore_rounded),
+                  label: const Text('Restore'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A restore in progress (or paused until a connection).
+class _RestoringNote extends StatelessWidget {
+  final BackupProgress? progress;
+  const _RestoringNote({required this.progress});
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(
+      context,
+    ).colorScheme.onSurface.withValues(alpha: 0.65);
+    final p = progress;
+    final String label;
+    if (p == null) {
+      label =
+          'Photos and files from your backup will keep downloading when '
+          "you're on Wi-Fi.";
+    } else if (p.total == 0) {
+      label = 'Restoring chats…';
+    } else {
+      label =
+          'Restoring photos and files… ${fileSizeLabel(p.done)} of '
+          '${fileSizeLabel(p.total)}';
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (p != null)
+            LinearProgressIndicator(
+              value: p.total > 0 ? p.done / p.total : null,
+            ),
+          const SizedBox(height: 6),
+          Text(label, style: TextStyle(color: muted)),
+        ],
       ),
     );
   }
@@ -609,8 +816,8 @@ class _UnlockDialogState extends State<_UnlockDialog> {
           Text(
             'This Google Drive already has a chat backup for your account '
             '(${backupWhenLabel(widget.existing.updatedAt)}). Enter its '
-            '${password ? 'password' : '64-digit key'} to keep backing up '
-            'to it.',
+            '${password ? 'password' : '64-digit key'} to restore your '
+            'chats and keep backing up to it.',
           ),
           const SizedBox(height: 12),
           TextField(

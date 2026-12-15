@@ -7,6 +7,8 @@ import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
+import 'package:digital_munshi/views/chat_views/chat_backup_view.dart';
 import 'package:digital_munshi/views/chat_views/chat_storage_view.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
@@ -111,6 +113,7 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
               ),
             ),
           ),
+          if (_query.isEmpty) SliverToBoxAdapter(child: _RestoreOffer(uid: me)),
           if (chatsAsync.isLoading && !chatsAsync.hasValue)
             const SliverFillRemaining(
               hasScrollBody: false,
@@ -152,6 +155,103 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
             ],
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// "Restore chat history" from a Google Drive backup: on a new phone (or
+/// after reinstalling), until it's done or turned down.
+class _RestoreOffer extends StatefulWidget {
+  final String uid;
+  const _RestoreOffer({required this.uid});
+
+  @override
+  State<_RestoreOffer> createState() => _RestoreOfferState();
+}
+
+class _RestoreOfferState extends State<_RestoreOffer> {
+  final _backup = ChatBackup.instance;
+  bool _show = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _backup.settings.addListener(_check);
+    _check();
+  }
+
+  @override
+  void didUpdateWidget(_RestoreOffer old) {
+    super.didUpdateWidget(old);
+    if (old.uid != widget.uid) _check();
+  }
+
+  @override
+  void dispose() {
+    _backup.settings.removeListener(_check);
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    if (widget.uid.isEmpty) return;
+    final show = await _backup.shouldOfferRestore(widget.uid);
+    if (mounted && show != _show) setState(() => _show = show);
+  }
+
+  Future<void> _dismiss() async {
+    setState(() => _show = false);
+    if (_backup.settings.value.restore == RestoreStage.offered) {
+      return; // waiting in Chat backup: restore or skip there
+    }
+    await _backup.dismissRestoreOffer(widget.uid);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_show) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.restore_rounded, color: cs.primary),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Restore chat history',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Backed up your chats to Google Drive before? Bring them back '
+              'to this phone.',
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(onPressed: _dismiss, child: const Text('Not now')),
+                FilledButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ChatBackupView(restore: true),
+                    ),
+                  ),
+                  child: const Text('Restore'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
