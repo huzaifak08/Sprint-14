@@ -48,6 +48,7 @@ abstract final class CallPushes {
         } else {
           await showIncoming(info);
         }
+        await _ringing(container.read(callSignalingProvider), info.callId);
       case CallPushType.stop:
         final callId = data['callId'] as String?;
         if (callId == null) return true;
@@ -74,6 +75,7 @@ abstract final class CallPushes {
           await _busy(FirebaseCallSignaling(), info.callId);
         } else {
           await showIncoming(info);
+          await _ringing(FirebaseCallSignaling(), info.callId);
         }
       case CallPushType.stop:
         final callId = data['callId'] as String?;
@@ -98,6 +100,16 @@ abstract final class CallPushes {
       'functionsBase': server?.base,
       'idToken': server?.token,
     });
+  }
+
+  /// Tells the caller this phone is ringing. Best effort: without it they
+  /// just keep seeing "Calling…".
+  static Future<void> _ringing(CallSignaling signaling, String callId) async {
+    try {
+      await signaling.ringing(callId);
+    } catch (e) {
+      dev.log('Ringing not sent: $e', name: 'Calls');
+    }
   }
 
   /// On a normal phone call: "busy" (like WhatsApp), without ringing.

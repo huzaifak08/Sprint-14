@@ -326,6 +326,8 @@ exports.startCall = callCallable(calls.startCall);
 /** The callee answers; returns their join token. */
 exports.answerCall = callCallable(calls.answerCall);
 exports.declineCall = callCallable(calls.declineCall);
+/** The callee's phone got the ring: the caller sees "Ringing…". */
+exports.ringingCall = callCallable(calls.ringingCall);
 exports.cancelCall = callCallable(calls.cancelCall);
 exports.endCall = callCallable(calls.endCall);
 

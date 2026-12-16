@@ -128,6 +128,22 @@ test('answer, then hang up: a completed call with its talk time', async () => {
   assert.strictEqual((await get(`calls/${callId}`)).durationMs, 192_000);
 });
 
+test('ringing: only the callee marks it, once, and only while it rings', async () => {
+  const { callId } = await calls.startCall(db, deps(), 'a', { chatId: 'a_b' });
+  assert.strictEqual((await get(`calls/${callId}`)).ringingAt, undefined);
+  await rejects(calls.ringingCall(db, deps(), 'a', { callId }), 'call-not-found');
+  await rejects(calls.ringingCall(db, deps(), 'b', {}), 'invalid-argument');
+  clock += 1500;
+  assert.deepStrictEqual(await calls.ringingCall(db, deps(), 'b', { callId }), { ok: true });
+  assert.strictEqual((await get(`calls/${callId}`)).ringingAt.toMillis(), T0 + 1500);
+  // Its other phone, later: unchanged.
+  clock += 1000;
+  assert.deepStrictEqual(await calls.ringingCall(db, deps(), 'b', { callId }), { ok: false });
+  assert.strictEqual((await get(`calls/${callId}`)).ringingAt.toMillis(), T0 + 1500);
+  await calls.declineCall(db, deps(), 'b', { callId });
+  assert.deepStrictEqual(await calls.ringingCall(db, deps(), 'b', { callId }), { ok: false });
+});
+
 test('decline: the caller sees declined, no missed call', async () => {
   const { callId } = await calls.startCall(db, deps(), 'a', { chatId: 'a_b' });
   await rejects(calls.declineCall(db, deps(), 'a', { callId }), 'permission-denied');

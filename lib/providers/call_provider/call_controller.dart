@@ -329,6 +329,18 @@ class CallController extends _$CallController {
     final info = s.info;
     if (info == null || info.callId != doc.id) return;
 
+    if (doc.state == CallServerState.ringing) {
+      if (s is CallOutgoing && doc.ringingAt != null && !s.delivered) {
+        state = CallOutgoing(
+          peer: s.peer,
+          chatId: s.chatId,
+          info: s.info,
+          ringing: s.ringing,
+          delivered: true,
+        );
+      }
+      return;
+    }
     if (doc.state == CallServerState.accepted) {
       if (s is CallOutgoing && s.ringing) {
         final since = doc.acceptedAt ?? _now();

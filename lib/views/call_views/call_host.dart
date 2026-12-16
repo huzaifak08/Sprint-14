@@ -197,10 +197,7 @@ class _OngoingCallBar extends StatelessWidget {
       _ => state.info?.peer.name ?? '',
     };
     final Widget status = switch (state) {
-      CallOutgoing(:final ringing) => Text(
-        ringing ? 'Ringing…' : 'Calling…',
-        style: style,
-      ),
+      CallOutgoing s => Text(s.statusText, style: style),
       CallIncoming() => const Text('Incoming call', style: style),
       CallConnecting() => const Text('Connecting…', style: style),
       CallActive(reconnecting: true) => const Text(

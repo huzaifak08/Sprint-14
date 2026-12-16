@@ -73,6 +73,9 @@ class CallDoc {
   final CallServerState state;
   final DateTime? ringUntil;
   final DateTime? acceptedAt;
+
+  /// When the callee's phone got the ring (null: not yet, maybe offline).
+  final DateTime? ringingAt;
   final DateTime? endedAt;
   final String? endReason;
   final int durationMs;
@@ -86,6 +89,7 @@ class CallDoc {
     required this.state,
     this.ringUntil,
     this.acceptedAt,
+    this.ringingAt,
     this.endedAt,
     this.endReason,
     this.durationMs = 0,
@@ -100,6 +104,7 @@ class CallDoc {
     state: CallServerState.parse(m['state']),
     ringUntil: _time(m['ringUntil']),
     acceptedAt: _time(m['acceptedAt']),
+    ringingAt: _time(m['ringingAt']),
     endedAt: _time(m['endedAt']),
     endReason: m['endReason'] as String?,
     durationMs: (m['durationMs'] as num?)?.toInt() ?? 0,
@@ -182,14 +187,23 @@ final class CallOutgoing extends CallState {
   final String chatId;
   @override
   final CallInfo? info;
+  /// The server placed the call (I'm in its room, waiting).
   final bool ringing;
+
+  /// Their phone got the ring: "Ringing…" rather than "Calling…" (an
+  /// offline phone never rings).
+  final bool delivered;
 
   const CallOutgoing({
     required this.peer,
     required this.chatId,
     this.info,
     this.ringing = false,
+    this.delivered = false,
   });
+
+  /// "Ringing…" once their phone rings, else "Calling…".
+  String get statusText => ringing && delivered ? 'Ringing…' : 'Calling…';
 }
 
 /// Someone is calling me.

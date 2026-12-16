@@ -44,16 +44,21 @@ class CallView extends ConsumerWidget {
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-            child: Column(
-              children: [
-                ChatAvatar(uid: peer.uid, size: 120),
-                const SizedBox(height: 20),
-                _PeerName(peer: peer),
-                const SizedBox(height: 8),
-                _Status(state: state),
-                const Spacer(),
-                _Controls(state: state, calls: calls),
-              ],
+            // Full width, so everything sits in the middle (a Column is
+            // only as wide as its widest child).
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                children: [
+                  ChatAvatar(uid: peer.uid, size: 120),
+                  const SizedBox(height: 20),
+                  _PeerName(peer: peer),
+                  const SizedBox(height: 8),
+                  _Status(state: state),
+                  const Spacer(),
+                  _Controls(state: state, calls: calls),
+                ],
+              ),
             ),
           ),
         ),
@@ -85,7 +90,9 @@ class _Status extends StatelessWidget {
 
   static String endedText(CallEnded e) => switch (e.reason) {
     CallEndReason.completed =>
-      e.duration > Duration.zero ? 'Call ended · ${formatCallTime(e.duration)}' : 'Call ended',
+      e.duration > Duration.zero
+          ? 'Call ended · ${formatCallTime(e.duration)}'
+          : 'Call ended',
     CallEndReason.noAnswer => 'No answer',
     CallEndReason.declined => 'Declined',
     CallEndReason.busy => 'Busy on another call',
@@ -102,12 +109,19 @@ class _Status extends StatelessWidget {
       color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
     );
     return switch (state) {
-      CallOutgoing(:final ringing) => Text(ringing ? 'Ringing…' : 'Calling…', style: style),
+      CallOutgoing s => Text(s.statusText, style: style),
       CallIncoming() => Text('Incoming voice call', style: style),
       CallConnecting() => Text('Connecting…', style: style),
       CallActive(reconnecting: true) => Text('Reconnecting…', style: style),
-      CallActive(:final startedAt) => CallTimerText(since: startedAt, style: style),
-      CallEnded e => Text(endedText(e), style: style, textAlign: TextAlign.center),
+      CallActive(:final startedAt) => CallTimerText(
+        since: startedAt,
+        style: style,
+      ),
+      CallEnded e => Text(
+        endedText(e),
+        style: style,
+        textAlign: TextAlign.center,
+      ),
       CallIdle() => const SizedBox.shrink(),
     };
   }
@@ -183,7 +197,11 @@ class _Controls extends StatelessWidget {
           ),
         ],
       ),
-      CallEnded() => CallButton(icon: Icons.close_rounded, label: 'Close', onPressed: calls.close),
+      CallEnded() => CallButton(
+        icon: Icons.close_rounded,
+        label: 'Close',
+        onPressed: calls.close,
+      ),
       CallOutgoing() || CallConnecting() => hangUp,
       CallIdle() => const SizedBox.shrink(),
     };
@@ -205,7 +223,8 @@ class _RouteButton extends StatelessWidget {
         icon: Icons.volume_up_rounded,
         label: 'Speaker',
         selected: on,
-        onPressed: () => calls.setRoute(on ? state.routes.first : AudioRoute.speaker),
+        onPressed: () =>
+            calls.setRoute(on ? state.routes.first : AudioRoute.speaker),
       );
     }
     return CallButton(
@@ -213,7 +232,11 @@ class _RouteButton extends StatelessWidget {
       label: audioRouteLabel(state.route),
       selected: state.route != AudioRoute.earpiece,
       onPressed: () async {
-        final r = await showAudioRouteSheet(context, routes: state.routes, current: state.route);
+        final r = await showAudioRouteSheet(
+          context,
+          routes: state.routes,
+          current: state.route,
+        );
         if (r != null) await calls.setRoute(r);
       },
     );

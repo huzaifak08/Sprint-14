@@ -306,6 +306,26 @@ async function declineCall(db, deps, uid, { callId, busy = false } = {}) {
   return summary(callId, await applyAction(db, deps, callId, busy ? 'busy' : 'decline', { uid }));
 }
 
+/**
+ * The callee's phone got the ring (the caller's screen turns from
+ * "Calling…" to "Ringing…"). Only the callee, only while it rings, once.
+ */
+async function ringingCall(db, deps, uid, { callId } = {}) {
+  if (typeof callId !== 'string' || !callId || callId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'callId is required.');
+  }
+  const ref = callsOf(db).doc(callId);
+  const now = deps.now();
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const call = snap.exists ? snap.data() : null;
+    if (!call || call.calleeId !== uid) throw new HttpsError('not-found', 'call-not-found');
+    if (call.state !== STATE.ringing || call.ringingAt) return { ok: false };
+    tx.update(ref, { ringingAt: ts(now), updatedAt: FieldValue.serverTimestamp() });
+    return { ok: true };
+  });
+}
+
 /** The caller hangs up before it's answered. */
 async function cancelCall(db, deps, uid, { callId } = {}) {
   return summary(callId, await applyAction(db, deps, callId, 'cancel', { uid }));
@@ -387,6 +407,7 @@ module.exports = {
   startCall,
   answerCall,
   declineCall,
+  ringingCall,
   cancelCall,
   endCall,
   timeoutCall,

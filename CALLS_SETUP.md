@@ -86,7 +86,8 @@ and have a chat. Debug builds are enough. Tick each on both a recent phone
 and, if possible, an Android 10–12 one.
 
 **Calling with the app open**
-- [ ] A calls B: B rings (ringtone, vibration as set), A hears "Ringing…".
+- [ ] A calls B: A sees "Calling…", then "Ringing…" once B's phone rings
+      (ringtone, vibration as set). The call screen is centred.
 - [ ] B answers: both talk, the timer matches on both, earpiece by default.
 - [ ] Mute, speaker, and with a Bluetooth headset or wired earphones: the
       audio button lists them, switching works, connecting Bluetooth mid-call
@@ -119,7 +120,8 @@ and, if possible, an Android 10–12 one.
 - [ ] B in another app call: A gets "Busy on another call".
 - [ ] A and B call each other at the same moment: one call, both talking.
 - [ ] B signed in on two phones: both ring; answering on one stops the other.
-- [ ] B offline (airplane mode): A hears ringing for 30 s, then "No answer";
+- [ ] B offline (airplane mode): A sees "Calling…" (not "Ringing…") for
+      30 s, then "No answer";
       B gets the missed call when back online (if within the push TTL).
 - [ ] Turn Wi-Fi off mid-call on mobile data: "Reconnecting…" then back. Off
       for good (airplane mode): "Connection lost." after about 20 s.

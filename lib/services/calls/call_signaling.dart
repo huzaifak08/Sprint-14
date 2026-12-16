@@ -18,6 +18,9 @@ abstract interface class CallSignaling {
   Future<CallStartResult> start(String chatId, CallType type);
   Future<CallJoin> answer(String callId);
   Future<void> decline(String callId, {bool busy = false});
+
+  /// My phone got the ring (the caller then sees "Ringing…").
+  Future<void> ringing(String callId);
   Future<void> cancel(String callId);
   Future<void> end(String callId);
 
@@ -79,6 +82,10 @@ class FirebaseCallSignaling implements CallSignaling {
     if (join == null) throw const CallRefused('call-failed');
     return join;
   }
+
+  @override
+  Future<void> ringing(String callId) =>
+      _call('ringingCall', {'callId': callId});
 
   @override
   Future<void> decline(String callId, {bool busy = false}) =>

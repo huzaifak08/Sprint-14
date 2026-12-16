@@ -39,6 +39,9 @@ class FakeSignaling implements CallSignaling {
       calls.add('decline $callId${busy ? ' busy' : ''}');
 
   @override
+  Future<void> ringing(String callId) async => calls.add('ringing $callId');
+
+  @override
   Future<void> cancel(String callId) async => calls.add('cancel $callId');
 
   @override
@@ -48,7 +51,13 @@ class FakeSignaling implements CallSignaling {
   Stream<CallDoc?> watch(String callId) =>
       (docs[callId] ??= StreamController<CallDoc?>.broadcast()).stream;
 
-  void push(String callId, CallServerState state, {DateTime? acceptedAt, int durationMs = 0}) {
+  void push(
+    String callId,
+    CallServerState state, {
+    DateTime? acceptedAt,
+    DateTime? ringingAt,
+    int durationMs = 0,
+  }) {
     docs[callId]!.add(CallDoc(
       id: callId,
       chatId: 'a_sara',
@@ -56,6 +65,7 @@ class FakeSignaling implements CallSignaling {
       calleeId: 'sara',
       state: state,
       acceptedAt: acceptedAt,
+      ringingAt: ringingAt,
       durationMs: durationMs,
     ));
   }
@@ -586,6 +596,31 @@ void main() {
       final ended = state() as CallEnded;
       expect(ended.reason, CallEndReason.failed);
       expect(ended.message, 'Connection lost.');
+    }));
+  });
+
+  group('calling or ringing', () {
+    test('"Calling…" until their phone gets the ring, then "Ringing…"', () => run((async) {
+      signaling.onStart = ringing;
+      calls().start(_sara, 'a_sara');
+      async.flushMicrotasks();
+      // Placed, but their phone hasn't rung (offline, say).
+      signaling.push('c1', CallServerState.ringing);
+      async.flushMicrotasks();
+      var s = state() as CallOutgoing;
+      expect(s.ringing, isTrue);
+      expect(s.delivered, isFalse);
+      expect(s.statusText, 'Calling…');
+
+      signaling.push('c1', CallServerState.ringing, ringingAt: now);
+      async.flushMicrotasks();
+      s = state() as CallOutgoing;
+      expect(s.delivered, isTrue);
+      expect(s.statusText, 'Ringing…');
+
+      signaling.push('c1', CallServerState.accepted, acceptedAt: now);
+      async.flushMicrotasks();
+      expect(state(), isA<CallActive>());
     }));
   });
 }
