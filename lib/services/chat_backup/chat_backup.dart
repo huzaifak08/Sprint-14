@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
+import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:googleapis_auth/googleapis_auth.dart'
+    show AccessDeniedException;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
@@ -107,19 +110,27 @@ class ChatBackupSettings {
     restore: restore ?? this.restore,
   );
 
-  Map<String, dynamic> toJson() => {
+  /// What the user chose (written by the app).
+  Map<String, dynamic> settingsJson() => {
     'email': ?email,
     'header': ?header?.toJson(),
     'frequency': frequency.name,
     'mobileData': mobileData,
     'includeVideos': includeVideos,
+    'restore': restore.name,
+  };
+
+  /// How the last backup went (written by backups, also in the background):
+  /// kept apart, so a backup finishing can't undo a change the user just
+  /// made, nor the other way round.
+  Map<String, dynamic> runJson() => {
     'lastAt': ?lastAt,
     'lastBytes': lastBytes,
     'lastMessages': lastMessages,
     'lastError': ?lastError,
-    'restore': restore.name,
   };
 
+  /// [settingsJson] and [runJson] together.
   factory ChatBackupSettings.fromJson(Map<String, dynamic> j) =>
       ChatBackupSettings(
         email: j['email'] as String?,
@@ -190,14 +201,35 @@ class ChatBackup {
   bool _mediaRunning = false;
 
   static String _prefsKey(String uid) => 'chat_backup.$uid';
+  static String _runKey(String uid) => 'chat_backup_run.$uid';
   static String _offerKey(String uid) => 'chat_restore_offered.$uid';
   static String _secretKey(String uid) => 'chat_backup_key.$uid';
+
+  /// Resumes a paused media restore when the connection comes back.
+  StreamSubscription<List<ConnectivityResult>>? _links;
 
   /// Loads [uid]'s settings (signed in), and backs up if one is due.
   Future<void> bind(String uid, {ChatStore? store}) async {
     _uid = uid;
-    settings.value = await _load(uid);
+    var s = await _load(uid);
+    if (s.header != null && await _dataKey(uid) == null) {
+      // The settings are here without the key (e.g. brought over from
+      // another phone): the backup has to be unlocked again.
+      await _update(
+        uid,
+        (s) => s.copyWith(clearHeader: true, restore: RestoreStage.none),
+      );
+      s = await _load(uid);
+    }
+    if (_uid != uid) return;
+    settings.value = s;
     if (store != null) {
+      await _links?.cancel();
+      _links = Connectivity().onConnectivityChanged.listen((_) {
+        if (_uid == uid && settings.value.restore == RestoreStage.media) {
+          unawaited(_restoreMedia(uid, store, interactive: false));
+        }
+      });
       // After the app has settled.
       Timer(const Duration(seconds: 20), () async {
         if (_uid != uid) return;
@@ -210,6 +242,8 @@ class ChatBackup {
 
   void unbind() {
     _uid = null;
+    _links?.cancel();
+    _links = null;
     settings.value = const ChatBackupSettings();
   }
 
@@ -217,26 +251,47 @@ class ChatBackup {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload(); // another isolate may have written
-      final raw = prefs.getString(_prefsKey(uid));
-      if (raw == null) return const ChatBackupSettings();
-      return ChatBackupSettings.fromJson(
-        jsonDecode(raw) as Map<String, dynamic>,
-      );
+      Map<String, dynamic> read(String key) {
+        final raw = prefs.getString(key);
+        return raw == null ? {} : jsonDecode(raw) as Map<String, dynamic>;
+      }
+
+      return ChatBackupSettings.fromJson({
+        ...read(_prefsKey(uid)),
+        ...read(_runKey(uid)),
+      });
     } catch (_) {
       return const ChatBackupSettings();
     }
   }
 
-  Future<void> _save(String uid, ChatBackupSettings s) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKey(uid), jsonEncode(s.toJson()));
-    if (_uid == uid) settings.value = s;
-  }
+  /// Changes to the settings, one after another in this isolate.
+  Future<void> _writes = Future.value();
 
+  /// Changes [uid]'s settings. Only the part that changed is written
+  /// ([ChatBackupSettings.settingsJson] or [ChatBackupSettings.runJson]),
+  /// so the app and a background backup don't overwrite each other.
   Future<void> _update(
     String uid,
     ChatBackupSettings Function(ChatBackupSettings) change,
-  ) async => _save(uid, change(await _load(uid)));
+  ) {
+    final next = _writes.then((_) async {
+      final before = await _load(uid);
+      final after = change(before);
+      final prefs = await SharedPreferences.getInstance();
+      final settingsJson = jsonEncode(after.settingsJson());
+      if (settingsJson != jsonEncode(before.settingsJson())) {
+        await prefs.setString(_prefsKey(uid), settingsJson);
+      }
+      final runJson = jsonEncode(after.runJson());
+      if (runJson != jsonEncode(before.runJson())) {
+        await prefs.setString(_runKey(uid), runJson);
+      }
+      if (_uid == uid) settings.value = after;
+    });
+    _writes = next.catchError((_) {});
+    return next;
+  }
 
   static Future<List<int>?> _dataKey(String uid) async {
     try {
@@ -270,18 +325,29 @@ class ChatBackup {
     return tokens?.accessToken;
   }
 
+  /// Drive for [email]. Tokens are asked for as needed: a refused one is
+  /// cleared from Google's cache first, so the next is really new.
   Future<BackupRemote> _remote(
     String email, {
     required bool interactive,
-  }) async {
+  }) async => DriveBackupRemote(({String? stale}) async {
+    if (stale != null) {
+      try {
+        await GoogleSignInPlatform.instance.clearAuthorizationToken(
+          ClearAuthorizationTokenParams(accessToken: stale),
+        );
+      } catch (e) {
+        dev.log('Drive token not cleared: $e', name: 'ChatBackup');
+      }
+    }
     final token = await _token(email, interactive: interactive);
     if (token == null) {
       throw const ChatBackupError(
         'Google Drive needs your permission again. Open Chat backup to allow it.',
       );
     }
-    return DriveBackupRemote(token);
-  }
+    return token;
+  });
 
   /// Picks the Google account for backups and asks for Drive access.
   /// Returns false if the user backed out.
@@ -320,8 +386,67 @@ class ChatBackup {
     return true;
   }
 
+  /// Drive's and Google sign-in's refusals, in words (null: not theirs).
+  static ChatBackupError? driveError(Object e) {
+    if (e is ChatBackupError) return e;
+    if (e is drive.DetailedApiRequestError) {
+      final reasons = e.errors.map((x) => x.reason).toSet();
+      final text = e.message ?? '';
+      if (reasons.contains('accessNotConfigured') ||
+          reasons.contains('SERVICE_DISABLED') ||
+          text.contains('has not been used') ||
+          text.contains('is disabled')) {
+        return const ChatBackupError(
+          "Google Drive backup isn't switched on for this app yet (the "
+          'Drive API is disabled in its Google Cloud project).',
+        );
+      }
+      if (reasons.contains('storageQuotaExceeded')) {
+        return const ChatBackupError('Your Google Drive is full.');
+      }
+      if (e.status == 401 ||
+          reasons.contains('insufficientPermissions') ||
+          reasons.contains('authError')) {
+        return const ChatBackupError(
+          'Google Drive needs your permission again. Link it again.',
+        );
+      }
+      return ChatBackupError('Google Drive refused: ${e.status} $text');
+    }
+    if (e is AccessDeniedException) {
+      // Refused even with a new token: access was withdrawn.
+      return const ChatBackupError(
+        'Google Drive needs your permission again. Link it again.',
+      );
+    }
+    if (e is drive.ApiRequestError) {
+      return ChatBackupError('Google Drive refused: ${e.message}');
+    }
+    if (e is GoogleSignInException) {
+      return ChatBackupError(
+        "Couldn't get Google Drive access (${e.code.name}"
+        '${e.description == null ? '' : ': ${e.description}'}).',
+      );
+    }
+    return null;
+  }
+
   /// A backup already on the linked Drive for [uid], or null.
   Future<ExistingBackup?> findExisting(String uid) async {
+    try {
+      return await _findExisting(uid);
+    } catch (e, st) {
+      dev.log(
+        'Looking for a backup failed: $e',
+        name: 'ChatBackup',
+        stackTrace: st,
+      );
+      debugPrint('ChatBackup: looking for a backup failed: $e');
+      throw driveError(e) ?? e;
+    }
+  }
+
+  Future<ExistingBackup?> _findExisting(String uid) async {
     final s = await _load(uid);
     final email = s.email;
     if (email == null) throw const ChatBackupError('Link Google Drive first.');
@@ -384,12 +509,12 @@ class ChatBackup {
 
   // ------------------------------------------------------------ restoring
 
-  /// Whether the Chats tab should offer to restore: backup was never set
-  /// up for [uid] on this phone, and the offer wasn't turned down.
+  /// Whether the Chats tab should offer to restore: backup isn't set up
+  /// (unlocked) for [uid] on this phone, and the offer wasn't turned down.
   Future<bool> shouldOfferRestore(String uid) async {
     final s = await _load(uid);
     if (s.restore == RestoreStage.offered) return true;
-    if (s.isLinked) return false;
+    if (s.isSetUp) return false;
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_offerKey(uid)) != true;
   }
@@ -450,8 +575,10 @@ class ChatBackup {
       return added.messages;
     } catch (e) {
       dev.log('Restore failed: $e', name: 'ChatBackup');
-      if (e is BackupKeyError) {
+      debugPrint('ChatBackup: restore failed: $e');
+      if (e is BackupKeyChanged) {
         // Set up again elsewhere since it was unlocked: unlock it again.
+        // (A damaged file, BackupKeyError, leaves the key alone.)
         await _secure.delete(key: _secretKey(uid)).catchError((_) {});
         await _update(
           uid,
@@ -471,19 +598,22 @@ class ChatBackup {
   }
 
   static String _restoreMessage(Object e) => switch (e) {
-    ChatBackupError() => e.message,
+    _ when driveError(e) != null => driveError(e)!.message,
     NoBackupFound() => "There's no chat backup on this Google Drive.",
-    BackupKeyError() =>
+    BackupKeyChanged() =>
       'This backup was set up again with another password or key. '
           'Unlock it again to restore.',
-    FormatException() => "This backup can't be read.",
+    BackupKeyError() ||
+    FormatException() => "This backup is damaged and can't be read.",
     SocketException() ||
     TimeoutException() => 'No connection. Try again when you are online.',
     _ => "Your chats weren't restored. Try again.",
   };
 
-  /// Downloads the backup's media for the restored messages. Carries on
-  /// where it stopped; done once every file was tried. Never throws.
+  /// Downloads the backup's media for the restored messages, on Wi-Fi
+  /// (or mobile data, if backups may use it). Carries on where it stopped,
+  /// also when the connection comes back; done once every file was tried.
+  /// [interactive]: may ask for Drive access again. Never throws.
   Future<void> _restoreMedia(
     String uid,
     ChatStore store, {
@@ -502,7 +632,7 @@ class ChatBackup {
       if (s.restore != RestoreStage.media || email == null || dataKey == null) {
         return;
       }
-      if (!interactive && !await _connectionAllows(s.mobileData)) return;
+      if (!await _connectionAllows(s.mobileData)) return;
       remote = await _remote(email, interactive: interactive);
       final engine = ChatRestoreEngine(
         uid: uid,
@@ -527,7 +657,7 @@ class ChatBackup {
     } catch (e) {
       dev.log('Media restore paused: $e', name: 'ChatBackup');
       // Nothing left to bring back from.
-      if (e is NoBackupFound || e is BackupKeyError) {
+      if (e is NoBackupFound || e is BackupKeyChanged) {
         await _update(uid, (s) => s.copyWith(restore: RestoreStage.none));
       }
     } finally {
@@ -652,6 +782,11 @@ class ChatBackup {
       }
       return;
     }
+    // Kept fresh while running, so only a lock left by a crash goes stale.
+    final heartbeat = Timer.periodic(
+      _lockBeat,
+      (_) => lock.setLastModified(DateTime.now()).catchError((_) {}),
+    );
     final ownStore = store == null ? ChatStore(uid) : null;
     final temp = Directory(
       '${(await getTemporaryDirectory()).path}/chat_backup_$uid',
@@ -683,8 +818,9 @@ class ChatBackup {
         ),
       );
     } catch (e) {
+      final drive = driveError(e);
       final message = switch (e) {
-        ChatBackupError() => e.message,
+        _ when drive != null => drive.message,
         BackupKeyChanged() =>
           'Your backup was set up again on another phone. Enter its '
               'password or key to keep backing up.',
@@ -693,6 +829,7 @@ class ChatBackup {
         _ => "The backup didn't finish. It will try again later.",
       };
       dev.log('Backup failed: $e', name: 'ChatBackup');
+      debugPrint('ChatBackup: backup failed: $e');
       if (e is BackupKeyChanged) {
         await _secure.delete(key: _secretKey(uid)).catchError((_) {});
       }
@@ -703,6 +840,7 @@ class ChatBackup {
       );
       if (interactive) throw ChatBackupError(message);
     } finally {
+      heartbeat.cancel();
       remote?.close();
       await ownStore?.close();
       await temp.delete(recursive: true).catchError((_) => temp);
@@ -711,16 +849,20 @@ class ChatBackup {
     }
   }
 
+  /// How often a running backup touches its lock, and how long an untouched
+  /// lock lasts (its backup was killed).
+  static const _lockBeat = Duration(minutes: 2);
+  static const _lockStale = Duration(minutes: 10);
+
   /// One backup at a time, across the app and its background job: a lock
-  /// file made only if none is there (or the one there is hours old).
+  /// file made only if none is there (or the one there was left behind).
   static Future<File?> _lock(String uid) async {
     final f = File(
       '${(await getApplicationSupportDirectory()).path}/chat_backup_$uid.lock',
     );
     try {
       if (await f.exists() &&
-          DateTime.now().difference(await f.lastModified()) >
-              const Duration(hours: 3)) {
+          DateTime.now().difference(await f.lastModified()) > _lockStale) {
         await f.delete();
       }
       await f.create(exclusive: true);
@@ -758,6 +900,7 @@ class ChatBackup {
     await _secure.delete(key: _secretKey(uid)).catchError((_) {});
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefsKey(uid));
+    await prefs.remove(_runKey(uid));
     if (_uid == uid) settings.value = const ChatBackupSettings();
     if (Platform.isAndroid) {
       await Workmanager().cancelByUniqueName(taskName).catchError((_) {});

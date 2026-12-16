@@ -167,7 +167,7 @@ void main() {
     addTearDown(target.close);
     await expectLater(
       restorer(target, withKey: BackupCrypto.newDataKey()).read(),
-      throwsA(isA<BackupKeyError>()),
+      throwsA(isA<BackupKeyChanged>()),
     );
     expect(await target.chats(), isEmpty);
     expect(await ids(target), isEmpty);

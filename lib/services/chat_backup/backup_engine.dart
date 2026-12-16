@@ -442,7 +442,9 @@ class ChatRestoreEngine {
   Future<List<RemoteFile>> _list() async => _files ??= await remote.list();
 
   /// The backup's manifest and index. Throws [NoBackupFound], or
-  /// [BackupKeyError] if [dataKey] doesn't open it (set up again since).
+  /// [BackupKeyChanged] if [dataKey] doesn't open it (set up again since).
+  /// A file of the backup that won't open later ([BackupKeyError] from
+  /// [restoreHistory]) is damage, not a new key.
   Future<(BackupManifest, BackupIndex)> read() async {
     await temp.create(recursive: true);
     final name = BackupManifest.fileName(uid);
@@ -459,10 +461,12 @@ class ChatRestoreEngine {
       await f.delete().catchError((_) => f);
     }
     final sealed = manifest.index;
-    final index = sealed == null
-        ? BackupIndex()
-        : await BackupIndex.open(uid, sealed, dataKey);
-    return (manifest, index);
+    if (sealed == null) return (manifest, BackupIndex());
+    try {
+      return (manifest, await BackupIndex.open(uid, sealed, dataKey));
+    } on BackupKeyError {
+      throw const BackupKeyChanged();
+    }
   }
 
   /// Adds the backup's history to [store]. Returns what was added.

@@ -68,8 +68,11 @@ class _ChatBackupViewState extends ConsumerState<ChatBackupView> {
       await work();
     } on ChatBackupError catch (e) {
       AppToast.error(e.message);
-    } catch (_) {
-      AppToast.error("That didn't work. Try again.");
+    } catch (e, st) {
+      debugPrint('Chat backup: $e\n$st');
+      AppToast.error(
+        ChatBackup.driveError(e)?.message ?? "That didn't work. Try again.",
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -406,7 +409,10 @@ class _ChatBackupViewState extends ConsumerState<ChatBackupView> {
                       onSkip: _skipRestore,
                     )
                   else if (s.restore == RestoreStage.media || restoring != null)
-                    _RestoringNote(progress: restoring)
+                    _RestoringNote(
+                      progress: restoring,
+                      mobileData: s.mobileData,
+                    )
                   else
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
@@ -563,7 +569,10 @@ class _RestoreCard extends StatelessWidget {
 /// A restore in progress (or paused until a connection).
 class _RestoringNote extends StatelessWidget {
   final BackupProgress? progress;
-  const _RestoringNote({required this.progress});
+
+  /// Backups (and restores) may use mobile data.
+  final bool mobileData;
+  const _RestoringNote({required this.progress, required this.mobileData});
 
   @override
   Widget build(BuildContext context) {
@@ -575,7 +584,7 @@ class _RestoringNote extends StatelessWidget {
     if (p == null) {
       label =
           'Photos and files from your backup will keep downloading when '
-          "you're on Wi-Fi.";
+          "you're ${mobileData ? 'online' : 'on Wi-Fi'}.";
     } else if (p.total == 0) {
       label = 'Restoring chats…';
     } else {

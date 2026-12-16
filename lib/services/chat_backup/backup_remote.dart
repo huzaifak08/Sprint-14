@@ -24,42 +24,83 @@ abstract class BackupRemote {
   void close() {}
 }
 
-/// [BackupRemote] on Google Drive, with an access token for the
-/// drive.appdata scope.
+/// An access token for the drive.appdata scope. [stale]: one Google just
+/// refused (expired or revoked), to be replaced rather than given again.
+typedef DriveTokenSource = Future<String> Function({String? stale});
+
+/// [BackupRemote] on Google Drive. Tokens last about an hour, and a long
+/// backup outlives one: a new token is asked for every half hour, and once
+/// more whenever Google refuses the one in use.
 class DriveBackupRemote extends BackupRemote {
-  DriveBackupRemote(String accessToken)
-    : _client = authenticatedClient(
-        http.Client(),
-        AccessCredentials(
-          AccessToken(
-            'Bearer',
-            accessToken,
-            // Google's tokens last an hour; the real expiry isn't given.
-            DateTime.now().toUtc().add(const Duration(minutes: 50)),
-          ),
-          null,
-          const [drive.DriveApi.driveAppdataScope],
-        ),
-      ) {
-    _api = drive.DriveApi(_client);
-  }
+  DriveBackupRemote(this._tokens, {http.Client? client})
+    : _http = client ?? http.Client();
 
   static const scope = drive.DriveApi.driveAppdataScope;
   static const _folder = 'appDataFolder';
+  static const _renewAfter = Duration(minutes: 30);
 
-  final AuthClient _client;
-  late final drive.DriveApi _api;
+  final DriveTokenSource _tokens;
+  final http.Client _http;
+  String? _token;
+  DateTime _tokenAt = DateTime(2000);
+  drive.DriveApi? _api;
+
+  /// Google refused the token (expired or access withdrawn).
+  static bool isAuthRefusal(Object e) =>
+      e is AccessDeniedException ||
+      (e is drive.DetailedApiRequestError && e.status == 401);
+
+  Future<drive.DriveApi> _drive({String? stale}) async {
+    final api = _api;
+    if (api != null &&
+        stale == null &&
+        DateTime.now().difference(_tokenAt) < _renewAfter) {
+      return api;
+    }
+    final token = await _tokens(stale: stale);
+    _token = token;
+    _tokenAt = DateTime.now();
+    // Wraps the one HTTP client, which [close] releases.
+    return _api = drive.DriveApi(
+      authenticatedClient(
+        _http,
+        AccessCredentials(
+          // The real expiry isn't given; a refusal is handled in [_call].
+          AccessToken(
+            'Bearer',
+            token,
+            DateTime.now().toUtc().add(const Duration(minutes: 50)),
+          ),
+          null,
+          const [scope],
+        ),
+      ),
+    );
+  }
+
+  /// Runs [call], once more with a new token if Google refused this one.
+  Future<T> _call<T>(Future<T> Function(drive.DriveApi api) call) async {
+    try {
+      return await call(await _drive());
+    } catch (e) {
+      if (!isAuthRefusal(e)) rethrow;
+      return call(await _drive(stale: _token));
+    }
+  }
 
   @override
   Future<List<RemoteFile>> list() async {
     final out = <RemoteFile>[];
     String? page;
     do {
-      final r = await _api.files.list(
-        spaces: _folder,
-        pageSize: 1000,
-        pageToken: page,
-        $fields: 'nextPageToken, files(id, name, size)',
+      final pageToken = page;
+      final r = await _call(
+        (api) => api.files.list(
+          spaces: _folder,
+          pageSize: 1000,
+          pageToken: pageToken,
+          $fields: 'nextPageToken, files(id, name, size)',
+        ),
       );
       for (final f in r.files ?? const <drive.File>[]) {
         final id = f.id;
@@ -74,19 +115,21 @@ class DriveBackupRemote extends BackupRemote {
 
   @override
   Future<String> upload(String name, File file, {String? replaceId}) async {
-    final media = drive.Media(file.openRead(), await file.length());
+    final length = await file.length();
     final options = drive.UploadOptions.resumable;
-    final drive.File done;
-    if (replaceId != null) {
-      done = await _api.files.update(
-        drive.File(),
-        replaceId,
-        uploadMedia: media,
-        uploadOptions: options,
-        $fields: 'id',
-      );
-    } else {
-      done = await _api.files.create(
+    // The file is read afresh on each try.
+    final done = await _call((api) {
+      final media = drive.Media(file.openRead(), length);
+      if (replaceId != null) {
+        return api.files.update(
+          drive.File(),
+          replaceId,
+          uploadMedia: media,
+          uploadOptions: options,
+          $fields: 'id',
+        );
+      }
+      return api.files.create(
         drive.File()
           ..name = name
           ..parents = [_folder],
@@ -94,29 +137,29 @@ class DriveBackupRemote extends BackupRemote {
         uploadOptions: options,
         $fields: 'id',
       );
-    }
+    });
     return done.id!;
   }
 
   @override
-  Future<void> download(String id, File to) async {
+  Future<void> download(String id, File to) => _call((api) async {
     final media =
-        await _api.files.get(
+        await api.files.get(
               id,
               downloadOptions: drive.DownloadOptions.fullMedia,
             )
             as drive.Media;
-    final sink = to.openWrite();
+    final sink = to.openWrite(); // starts the file over on a second try
     try {
       await media.stream.pipe(sink);
     } finally {
       await sink.close().catchError((_) {});
     }
-  }
+  });
 
   @override
-  Future<void> delete(String id) => _api.files.delete(id);
+  Future<void> delete(String id) => _call((api) => api.files.delete(id));
 
   @override
-  void close() => _client.close();
+  void close() => _http.close();
 }
