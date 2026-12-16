@@ -59,15 +59,10 @@ async function sendNotification(db, {
  * replace each other on Android and group together on iOS.
  */
 async function push(db, userId, { id, kind, title, body, businessId, data = {}, tag }) {
-  const userRef = db.collection('users').doc(userId);
-  const tokens = ((await userRef.get()).get('deviceTokens') || []).filter(Boolean);
-  if (tokens.length === 0) return;
-
-  const res = await getMessaging().sendEachForMulticast({
-    tokens,
+  await sendToDevices(db, userId, {
     notification: { title, body },
     data: {
-      ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v ?? '')])),
+      ...strings(data),
       notificationId: id,
       type: kind,
       businessId: businessId || '',
@@ -82,9 +77,47 @@ async function push(db, userId, { id, kind, title, body, businessId, data = {}, 
     },
     apns: {
       headers: { 'apns-priority': '10' },
-      payload: { aps: { sound: 'default', badge: 1, ...(tag ? { 'thread-id': tag } : {}) } },
+      payload: {
+        aps: {
+          sound: 'default',
+          badge: 1,
+          // Wakes the app on iPhone too, so it can act on the push in the
+          // background (a chat message marks itself delivered).
+          'content-available': 1,
+          ...(tag ? { 'thread-id': tag } : {}),
+        },
+      },
     },
   });
+}
+
+/**
+ * A push the user doesn't see: wakes the app on [userId]'s devices with
+ * [data] (e.g. a muted chat's message, to mark it delivered).
+ */
+async function pushSilent(db, userId, { kind, data = {} }) {
+  await sendToDevices(db, userId, {
+    data: { ...strings(data), type: kind },
+    android: { priority: 'high' },
+    apns: {
+      headers: { 'apns-priority': '5', 'apns-push-type': 'background' },
+      payload: { aps: { 'content-available': 1 } },
+    },
+  });
+}
+
+/** FCM data values must be strings. */
+function strings(data) {
+  return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v ?? '')]));
+}
+
+/** Sends [message] to every device of [userId]; prunes tokens that are dead. */
+async function sendToDevices(db, userId, message) {
+  const userRef = db.collection('users').doc(userId);
+  const tokens = ((await userRef.get()).get('deviceTokens') || []).filter(Boolean);
+  if (tokens.length === 0) return;
+
+  const res = await getMessaging().sendEachForMulticast({ tokens, ...message });
 
   const dead = res.responses
     .map((r, i) => (!r.success && DEAD_TOKEN_CODES.has(r.error?.code) ? tokens[i] : null))
@@ -105,4 +138,4 @@ async function setInviteStatus(db, userId, notificationId, status) {
   }
 }
 
-module.exports = { sendNotification, setInviteStatus, push };
+module.exports = { sendNotification, setInviteStatus, push, pushSilent };

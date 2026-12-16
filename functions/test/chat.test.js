@@ -28,6 +28,7 @@ test('a new message counts and pushes for the other person only', () => {
   const fx = messageEffects(chat(), 'm1', null, msg());
   assert.strictEqual(fx.countFor, 'b');
   assert.strictEqual(fx.pushTo, 'b');
+  assert.strictEqual(fx.deliverTo, null, 'the push itself marks it delivered');
   assert.strictEqual(fx.preview.id, 'm1');
   assert.strictEqual(otherMember(['a', 'b'], 'b'), 'a');
 });
@@ -36,8 +37,11 @@ test('muted chats count but do not push; system notes do neither', () => {
   const muted = messageEffects(chat({ mutedBy: ['b'] }), 'm1', null, msg());
   assert.strictEqual(muted.countFor, 'b');
   assert.strictEqual(muted.pushTo, null);
+  // Still delivered (two ticks), by a push they don't see.
+  assert.strictEqual(muted.deliverTo, 'b');
   const note = messageEffects(chat(), 'm2', null, msg({ type: 'system', event: 'retention', days: 7 }));
   assert.strictEqual(note.countFor, null);
+  assert.strictEqual(note.deliverTo, null);
   assert.ok(note.preview);
 });
 
@@ -272,6 +276,36 @@ test('a new message from a wrong clock is re-timed, and so is its preview', asyn
   const gone = fakeDb({ 'chats/a_b': chat() });
   await onMessageWritten(gone, { chatId: 'a_b', messageId: 'm1', before: null, after: m });
   assert.ok(!gone.writes.some(([p]) => p.includes('/messages/')));
+});
+
+test('a muted chat\'s message: no notification, a silent push to mark it delivered', async () => {
+  const m = {
+    senderId: 'a', type: 'text', text: 'hi',
+    sentAt: ts(T0), expireAt: ts(T0 + 30 * DAY), createdAt: ts(T0), updatedAt: ts(T0),
+  };
+  const pushes = [];
+  const silent = [];
+  const db = fakeDb({ 'chats/a_b': chat({ mutedBy: ['b'] }), 'chats/a_b/messages/m1': m });
+  await onMessageWritten(db, {
+    chatId: 'a_b', messageId: 'm1', before: null, after: m,
+    push: async (to, p) => pushes.push([to, p]),
+    pushSilent: async (to, p) => silent.push([to, p]),
+  });
+  assert.deepStrictEqual(pushes, []);
+  assert.strictEqual(silent.length, 1);
+  assert.strictEqual(silent[0][0], 'b');
+  assert.strictEqual(silent[0][1].kind, 'chat.delivery');
+  assert.deepStrictEqual(silent[0][1].data, { chatId: 'a_b', messageId: 'm1', createdAt: T0 });
+
+  // Not muted: the notification does it, no silent push.
+  const loud = fakeDb({ 'chats/a_b': chat(), 'chats/a_b/messages/m1': m });
+  const silent2 = [];
+  await onMessageWritten(loud, {
+    chatId: 'a_b', messageId: 'm1', before: null, after: m,
+    push: async () => {},
+    pushSilent: async (to, p) => silent2.push([to, p]),
+  });
+  assert.deepStrictEqual(silent2, []);
 });
 
 test('voice notes: preview text and file clean-up', () => {

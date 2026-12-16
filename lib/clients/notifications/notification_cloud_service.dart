@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:developer' as dev;
 import 'package:app_settings/app_settings.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -158,11 +160,20 @@ class NotificationCloudService {
         iosForegroundMessage();
       }
 
-      // A message for the chat already on screen: it shows there.
-      if (message.data['type'] == 'chat.message' &&
+      // A silent push (muted chat): nothing to show, only to mark.
+      if (message.data['type'] == ChatPushType.delivery) {
+        unawaited(markChatDelivered(message.data));
+        return;
+      }
+
+      // A message for the chat already on screen: it shows there (and is
+      // marked read).
+      if (message.data['type'] == ChatPushType.message &&
           message.data['chatId'] == ChatPresence.openChatId) {
         return;
       }
+      // Two grey ticks for the sender now, not once the chat is fetched.
+      unawaited(markChatDelivered(message.data));
 
       // android:
       if (Platform.isAndroid) {
@@ -282,7 +293,7 @@ class NotificationCloudService {
     BuildContext? context, // Optional - we won't use it for navigation
     RemoteMessage message,
   ) async {
-    if (message.data['type'] == 'chat.message') {
+    if (message.data['type'] == ChatPushType.message) {
       _openChat(
         message.data['chatId'] as String?,
         _chatMessageId(message.data),

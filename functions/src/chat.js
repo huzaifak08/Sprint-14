@@ -233,6 +233,8 @@ function changedAtOf(m) {
  *   counted: string[]|null, newMessage: boolean, changedAt: object|null}}
  *   preview: new lastMessage, or null to leave it;
  *   countFor: whose unread count goes up; pushTo: who gets a push;
+ *   deliverTo: who gets a silent push instead (muted: no notification, but
+ *     their phone still marks the message delivered, two grey ticks);
  *   counted: the chat's new list of recently seen message ids (retry guard);
  *   newMessage: a message not seen before (messageCount goes up, so phones
  *     can tell when messages expired before they arrived);
@@ -241,7 +243,7 @@ function changedAtOf(m) {
  */
 function messageEffects(chat, messageId, before, after, senderName = '') {
   const none = {
-    preview: null, countFor: null, pushTo: null, counted: null,
+    preview: null, countFor: null, pushTo: null, deliverTo: null, counted: null,
     newMessage: false, changedAt: null,
   };
   if (!after || !chat) return none; // expired (TTL) or chat gone
@@ -275,6 +277,7 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
       preview: newest ? preview : null,
       countFor: counts ? to : null,
       pushTo: counts && !muted ? to : null,
+      deliverTo: counts && muted ? to : null,
       counted: already ? null : [...counted, messageId].slice(-RECENT_COUNTED),
       newMessage: !already,
       changedAt,
@@ -297,7 +300,9 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
  * everyone). A new message's expiry is reset by the server's clock (the
  * phone's may be wrong), and its preview carries the corrected time.
  */
-async function onMessageWritten(db, { chatId, messageId, before, after, push, deleteFile }) {
+async function onMessageWritten(db, {
+  chatId, messageId, before, after, push, pushSilent, deleteFile,
+}) {
   const gone = fileToDelete(chatId, before, after);
   if (gone && deleteFile) await deleteFile(gone);
   if (!after) return null; // deleted: nothing on the chat moves
@@ -351,6 +356,12 @@ async function onMessageWritten(db, { chatId, messageId, before, after, push, de
         createdAt: millisOf(after.createdAt) || '',
       },
       tag: `chat_${chatId}`,
+    });
+  }
+  if (fx && fx.deliverTo && pushSilent) {
+    await pushSilent(fx.deliverTo, {
+      kind: 'chat.delivery',
+      data: { chatId, messageId, createdAt: millisOf(after.createdAt) || '' },
     });
   }
   return fx;
