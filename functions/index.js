@@ -5,7 +5,7 @@ const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/fire
 const { reconcileSale } = require('./src/reconcileSale');
 const { teamEvents, notificationText } = require('./src/teamEvents');
 const {
-  sendNotification, setInviteStatus, pushChat, pushSilent,
+  sendNotification, setInviteStatus, pushChat, pushSilent, pushCall,
 } = require('./src/notify');
 const {
   onMessageWritten, cleanUpChatsAfterLeaving, deleteOldChatFiles,
@@ -18,6 +18,13 @@ const functionsV1 = require('firebase-functions/v1');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { onRequest } = require('firebase-functions/v2/https');
+const { onTaskDispatched } = require('firebase-functions/v2/tasks');
+const { defineSecret } = require('firebase-functions/params');
+const { getFunctions } = require('firebase-admin/functions');
+const calls = require('./src/calls/calls');
+const { liveKit } = require('./src/calls/livekit');
+const { RING_TIMEOUT_MS } = require('./src/calls/constants');
 
 /** before / after data of a write event (null when absent). */
 const sides = (event) => ({
@@ -177,7 +184,11 @@ exports.onParticipantWritten = onDocumentWrittenWithAuthContext(
       // Gone from the business: drop chats with people they no longer share
       // a business with.
       if (plan.roster === 'remove') {
-        const removed = await cleanUpChatsAfterLeaving(db, businessId, userId);
+        const removed = await cleanUpChatsAfterLeaving(db, businessId, userId, {
+          endCalls: (chatId, uid) => calls.endActiveCallOf(db, callDeps({ livekit: false }), uid, {
+            chatId, reason: 'chat-closed',
+          }),
+        });
         if (removed) logger.info('Chats removed after leaving', { businessId, userId, removed });
       }
     }
@@ -261,6 +272,103 @@ exports.onAccountDeleted = functionsV1
   .region(REGION)
   .auth.user()
   .onDelete(async (user) => {
-    const result = await deleteUserData(getFirestore(), getStorage().bucket(), user.uid);
+    const db = getFirestore();
+    const result = await deleteUserData(db, getStorage().bucket(), user.uid, {
+      endCalls: (uid) => calls.endActiveCallOf(db, callDeps({ livekit: false }), uid, {
+        reason: 'account-deleted',
+      }),
+    });
     logger.info('Account data deleted', { userId: user.uid, ...result });
   });
+
+// ---------------------------------------------------------------- calls
+// 1:1 calls over LiveKit (see src/calls). The LiveKit address and keys are
+// secrets (firebase functions:secrets:set LIVEKIT_URL / LIVEKIT_API_KEY /
+// LIVEKIT_API_SECRET); never in the app or the repo.
+const LIVEKIT_URL = defineSecret('LIVEKIT_URL');
+const LIVEKIT_API_KEY = defineSecret('LIVEKIT_API_KEY');
+const LIVEKIT_API_SECRET = defineSecret('LIVEKIT_API_SECRET');
+const callSecrets = [LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET];
+
+/**
+ * What the call handlers use. [livekit]: false where the secrets aren't
+ * mounted (leaving a business, account deletion): phones leave the room
+ * themselves when they see the call end.
+ */
+function callDeps({ livekit = true } = {}) {
+  const db = getFirestore();
+  return {
+    now: Date.now,
+    livekit: livekit ? liveKit({
+      url: LIVEKIT_URL.value().trim(),
+      apiKey: LIVEKIT_API_KEY.value().trim(),
+      apiSecret: LIVEKIT_API_SECRET.value().trim(),
+    }) : null,
+    push: (uid, data, opts) => pushCall(db, uid, data, opts),
+    enqueueTimeout: (callId) => getFunctions()
+      .taskQueue(`locations/${REGION}/functions/callTimeout`)
+      .enqueue({ callId }, { scheduleDelaySeconds: Math.ceil(RING_TIMEOUT_MS / 1000) + 1 }),
+  };
+}
+
+/** A callable for a signed-in, verified user: handler(db, deps, uid, data). */
+function callCallable(handler) {
+  return onCall({ secrets: callSecrets }, async (request) => {
+    const auth = request.auth;
+    if (!auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+    if (auth.token.email_verified !== true) throw new HttpsError('permission-denied', 'Verify your email first.');
+    return handler(getFirestore(), callDeps(), auth.uid, request.data || {});
+  });
+}
+
+/** Calls the other person in a chat; returns the caller's join token. */
+exports.startCall = callCallable(calls.startCall);
+/** The callee answers; returns their join token. */
+exports.answerCall = callCallable(calls.answerCall);
+exports.declineCall = callCallable(calls.declineCall);
+exports.cancelCall = callCallable(calls.cancelCall);
+exports.endCall = callCallable(calls.endCall);
+
+/** Queued by startCall: a call still ringing when the ring is over is missed. */
+exports.callTimeout = onTaskDispatched(
+  {
+    secrets: callSecrets,
+    retryConfig: { maxAttempts: 5, minBackoffSeconds: 5 },
+    rateLimits: { maxConcurrentDispatches: 50 },
+  },
+  async (request) => {
+    await calls.timeoutCall(getFirestore(), callDeps(), request.data && request.data.callId);
+  },
+);
+
+/**
+ * LiveKit's webhook (set in the LiveKit project's settings). Only events
+ * signed with our API secret are used: someone leaving the room, or the
+ * room closing, ends the call.
+ */
+exports.livekitWebhook = onRequest({ secrets: callSecrets }, async (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).send('POST only');
+    return;
+  }
+  const deps = callDeps();
+  let event;
+  try {
+    event = await deps.livekit.receive(req.rawBody.toString('utf8'), req.get('Authorization'));
+  } catch (e) {
+    logger.warn('LiveKit webhook refused', { error: String(e) });
+    res.status(401).send('Bad signature');
+    return;
+  }
+  await calls.handleWebhook(getFirestore(), deps, event);
+  res.status(200).send('ok');
+});
+
+/** Safety net for calls whose timeout task or webhook never came. */
+exports.sweepCalls = onSchedule(
+  { schedule: 'every 5 minutes', secrets: callSecrets },
+  async () => {
+    const closed = await calls.sweepCalls(getFirestore(), callDeps());
+    if (closed) logger.info('Stuck calls closed', { closed });
+  },
+);

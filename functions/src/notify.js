@@ -141,6 +141,24 @@ async function pushSilent(db, userId, { kind, data = {} }) {
   });
 }
 
+/**
+ * A call push (ring, stop, missed call): data only and high priority, for
+ * Android, where the app rings and draws it itself. [ttlSeconds]: a ring
+ * that arrives after the call stopped ringing is useless, so it expires.
+ * iPhone has no calls yet: no alert is sent there.
+ */
+function callPushMessage(data, ttlSeconds) {
+  return {
+    data: strings(data),
+    android: { priority: 'high', ttl: ttlSeconds * 1000 },
+  };
+}
+
+/** Pushes a call event to every device of [userId] ([callPushMessage]). */
+async function pushCall(db, userId, data, { ttlSeconds = 60 } = {}) {
+  await sendToDevices(db, userId, callPushMessage(data, ttlSeconds));
+}
+
 /** FCM data values must be strings. */
 function strings(data) {
   return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v ?? '')]));
@@ -175,4 +193,5 @@ async function setInviteStatus(db, userId, notificationId, status) {
 
 module.exports = {
   sendNotification, setInviteStatus, push, pushChat, pushSilent, chatPushMessage,
+  pushCall, callPushMessage,
 };

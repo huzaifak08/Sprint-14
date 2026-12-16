@@ -64,7 +64,9 @@ async function syncUserEmail(db, uid) {
  *
  * Safe to run again: each step deletes whatever is left.
  */
-async function deleteUserData(db, bucket, uid) {
+async function deleteUserData(db, bucket, uid, { endCalls } = {}) {
+  // A call in progress ends first, so the other person isn't left in it.
+  if (endCalls) await endCalls(uid);
   const owned = await db.collection('businesses').where('ownerId', '==', uid).get();
   for (const business of owned.docs) {
     // Stops activity logging for the deletions below (see logActivity).

@@ -7,17 +7,19 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node --test test/actor.test.js test/chat.test.js test/ledger.test.js test/teamEvents.test.js test/activity.test.js test/accounts.test.js test/notify.test.js",
+    "test": "node --test test/actor.test.js test/chat.test.js test/ledger.test.js test/teamEvents.test.js test/activity.test.js test/accounts.test.js test/notify.test.js test/callState.test.js test/livekit.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-munshi \"node --test test/rules.test.js\"",
     "migrate:costs": "node scripts/migrate-costs.js",
     "migrate:project-steps": "node scripts/remove-project-steps.js",
     "migrate:user-emails": "node scripts/backfill-user-emails.js",
     "deploy": "firebase deploy --only functions",
-    "test:storage-rules": "firebase emulators:exec --only firestore,storage --project demo-munshi \"node --test test/storage.rules.test.js\""
+    "test:storage-rules": "firebase emulators:exec --only firestore,storage --project demo-munshi \"node --test test/storage.rules.test.js\"",
+    "test:calls": "firebase emulators:exec --only firestore --project demo-munshi \"node --test test/calls.test.js\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",
-    "firebase-functions": "^6.1.0"
+    "firebase-functions": "^6.1.0",
+    "livekit-server-sdk": "^2.20.2"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

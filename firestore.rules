@@ -12,6 +12,7 @@ rules_version = '2';
 //  - participants/{bid}_{uid}  -> the member reads own; higher ranks manage lower
 //  - event_* collections       -> only the ledger creator (other members are name-only)
 //  - chats/{uidA_uidB}/**      -> only the two people in the chat
+//  - calls/{callId}            -> read by its two people; written only by the call functions
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -636,7 +637,10 @@ service cloud.firestore {
         function messageUpdateAllowed(changed) {
           let before = resource.data;
           let d = request.resource.data;
-          let mine = before.senderId == uid() && before.get('deletedAt', null) == null;
+          // A call entry is the server's record of a call: only "delete for
+          // me" (on the phone) applies to it.
+          let mine = before.senderId == uid() && before.get('deletedAt', null) == null
+            && before.type != 'call';
           return d.get('updatedAt', null) == request.time && (
             // Edit: own text message, within an hour of sending.
             (mine && before.type == 'text'
@@ -665,6 +669,19 @@ service cloud.firestore {
               && changed.hasOnly(['playedAt', 'updatedAt']) && d.playedAt == request.time));
         }
       }
+    }
+
+    // ---------- calls ----------
+    // calls/{callId}: one 1:1 call. Only the call functions write it
+    // (startCall, answerCall, declineCall, cancelCall, endCall, the timeout
+    // and LiveKit's webhook), so neither person can fake its state; the two
+    // people watch it to follow the call. callLocks/{uid} (who is in a
+    // call) is server-only: no rule, so denied.
+    match /calls/{callId} {
+      allow get: if signedIn()
+        && (resource == null || uid() in resource.data.members);
+      allow list: if signedIn() && uid() in resource.data.members;
+      allow write: if false;
     }
 
     // ---------- presence ----------

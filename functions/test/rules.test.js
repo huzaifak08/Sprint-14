@@ -758,3 +758,55 @@ test('presence: write only my own; read by people I chat with', async () => {
   await assertFails(getDoc(doc(as('sara'), 'presence/sam'))); // no chat
   await assertFails(getDocs(collection(as('sara'), 'presence')));
 });
+
+// ---------------------------------------------------------------- calls
+async function seedCall() {
+  await seedChat();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'calls/call1'), {
+      chatId: CHAT, members: ['owner', 'sam'], callerId: 'owner', calleeId: 'sam',
+      type: 'audio', state: 'ringing', createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'callLocks/sam'), { callId: 'call1', at: Timestamp.now() });
+    // The server's chat entry for an earlier call.
+    await setDoc(doc(db, `chats/${CHAT}/messages/call0`), {
+      id: 'call0', senderId: 'owner', type: 'call', text: '',
+      call: { callId: 'call0', callType: 'audio', outcome: 'completed', durationMs: 5000 },
+      createdAt: Timestamp.now(), updatedAt: Timestamp.now(), sentAt: Timestamp.now(), expireAt: inDays(30),
+    });
+  });
+}
+
+test('calls: only its two people read it; nobody writes calls or locks', async () => {
+  await seedCall();
+  await assertSucceeds(getDoc(doc(as('owner'), 'calls/call1')));
+  await assertSucceeds(getDoc(doc(as('sam'), 'calls/call1')));
+  await assertFails(getDoc(doc(as('sara'), 'calls/call1')));
+  await assertFails(getDoc(doc(asUnverified('sam'), 'calls/call1')));
+  // Watching a call that isn't there yet is fine.
+  await assertSucceeds(getDoc(doc(as('sam'), 'calls/nothing')));
+  await assertSucceeds(getDocs(query(collection(as('sam'), 'calls'), where('members', 'array-contains', 'sam'))));
+  await assertFails(getDocs(collection(as('sam'), 'calls')));
+
+  await assertFails(updateDoc(doc(as('sam'), 'calls/call1'), { state: 'accepted' }));
+  await assertFails(updateDoc(doc(as('owner'), 'calls/call1'), { state: 'ended' }));
+  await assertFails(setDoc(doc(as('owner'), 'calls/call2'), {
+    chatId: CHAT, members: ['owner', 'sam'], callerId: 'owner', calleeId: 'sam', state: 'ringing',
+  }));
+  await assertFails(deleteDoc(doc(as('owner'), 'calls/call1')));
+  await assertFails(getDoc(doc(as('sam'), 'callLocks/sam')));
+  await assertFails(setDoc(doc(as('sam'), 'callLocks/sam'), { callId: 'x' }));
+  await assertFails(deleteDoc(doc(as('sam'), 'callLocks/sam')));
+});
+
+test('call entries: only the server writes them; nobody deletes one for everyone', async () => {
+  await seedCall();
+  const col = `chats/${CHAT}/messages`;
+  await assertFails(setDoc(doc(as('owner'), col, 'fake1'), textMsg('fake1', 'owner', {
+    type: 'call', text: '', call: { callId: 'x', outcome: 'completed', durationMs: 999999 },
+  })));
+  await assertSucceeds(getDoc(doc(as('sam'), col, 'call0')));
+  await assertFails(updateDoc(doc(as('owner'), col, 'call0'), upd({ deletedAt: serverTimestamp() })));
+  await assertFails(updateDoc(doc(as('owner'), col, 'call0'), upd({ 'call.durationMs': 1 })));
+});

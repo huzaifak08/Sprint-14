@@ -10,6 +10,7 @@
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { logger } = require('firebase-functions/v2');
+const { callPreview, isMissedOutcome } = require('./calls/callState');
 
 /** "Off" / "24 hours" / "7 days". */
 function retentionLabel(days) {
@@ -24,6 +25,7 @@ function retentionLabel(days) {
 function previewOf(m, senderName = '') {
   if (!m) return '';
   if (m.deletedAt) return 'Message deleted';
+  if (m.type === 'call') return callPreview(m.call);
   if (m.type === 'product') {
     const title = (m.product && m.product.title) || 'a product';
     return `Shared ${title}`;
@@ -168,9 +170,10 @@ async function businessesOf(db, uid, exceptBid) {
 /**
  * [uid] has left [businessId] (or was removed, or the business is going).
  * Each of their chats is deleted unless the two still share another
- * business, in which case it moves to that one.
+ * business, in which case it moves to that one. [endCalls](chatId, uid)
+ * ends a call in a chat about to be deleted.
  */
-async function cleanUpChatsAfterLeaving(db, businessId, uid) {
+async function cleanUpChatsAfterLeaving(db, businessId, uid, { endCalls } = {}) {
   const chats = await db.collection('chats').where('members', 'array-contains', uid).get();
   if (chats.empty) return 0;
   const mine = await businessesOf(db, uid, businessId);
@@ -180,6 +183,8 @@ async function cleanUpChatsAfterLeaving(db, businessId, uid) {
     const theirs = other ? await businessesOf(db, other, businessId) : new Set();
     const shared = [...mine].find((b) => theirs.has(b));
     if (!shared) {
+      // A call between them ends first (its entry goes with the chat).
+      if (endCalls) await endCalls(chat.id, uid);
       await db.recursiveDelete(chat.ref);
       await deleteChatFiles(chat.id);
       deleted++;
@@ -266,7 +271,13 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
     const readAt = millisOf(chat.readAt && chat.readAt[to]);
     const sentAt = millisOf(after.createdAt);
     const alreadyRead = readAt != null && sentAt != null && readAt >= sentAt;
-    const counts = after.type !== 'system' && !already && !alreadyRead && !!to;
+    // A call entry (written by the server when a call ends) counts only as
+    // a missed call, and never pushes: the missed-call push covers it.
+    const isCall = after.type === 'call';
+    const countable = isCall
+      ? isMissedOutcome(after.call && after.call.outcome)
+      : after.type !== 'system';
+    const counts = countable && !already && !alreadyRead && !!to;
     const muted = (chat.mutedBy || []).includes(to);
     // Triggers don't run in order: an older message must not replace the
     // preview of a newer one.
@@ -276,8 +287,8 @@ function messageEffects(chat, messageId, before, after, senderName = '') {
       ...none,
       preview: newest ? preview : null,
       countFor: counts ? to : null,
-      pushTo: counts && !muted ? to : null,
-      deliverTo: counts && muted ? to : null,
+      pushTo: counts && !muted && !isCall ? to : null,
+      deliverTo: counts && muted && !isCall ? to : null,
       counted: already ? null : [...counted, messageId].slice(-RECENT_COUNTED),
       newMessage: !already,
       changedAt,
