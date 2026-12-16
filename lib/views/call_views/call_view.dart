@@ -21,13 +21,29 @@ class CallView extends ConsumerWidget {
     };
     if (peer == null) return const Scaffold();
 
+    final live = state is! CallEnded && state is! CallIdle;
     return PopScope(
-      // Phase 4 adds minimising; until then the call keeps its screen.
-      canPop: state is CallEnded || state is CallIdle,
+      // Back minimises a live call (CallHost shows the bar); on the ended
+      // screen it closes the call.
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && state is CallEnded) calls.close();
+      },
       child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          automaticallyImplyLeading: false,
+          leading: live
+              ? IconButton(
+                  tooltip: 'Minimise',
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
+                  onPressed: () => Navigator.maybePop(context),
+                )
+              : null,
+        ),
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 48, 24, 32),
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
             child: Column(
               children: [
                 ChatAvatar(uid: peer.uid, size: 120),

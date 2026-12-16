@@ -9,10 +9,13 @@ import 'package:digital_munshi/models/call_model.dart';
 import 'package:digital_munshi/providers/call_provider/call_controller.dart';
 import 'package:digital_munshi/services/calls/call_pushes.dart';
 import 'package:digital_munshi/views/call_views/call_view.dart';
+import 'package:digital_munshi/views/call_views/components/call_widgets.dart';
 
 /// Mounted once around the whole app: opens the call screen when a call
 /// starts or rings, closes it when the call is over, and takes the call
 /// notifications' launches and buttons (show, answer, decline, hang up).
+/// Leaving the call screen (back, or its minimise button) keeps the call
+/// on: a bar above every screen shows it, and a tap brings the screen back.
 class CallHost extends ConsumerStatefulWidget {
   final Widget child;
   const CallHost({super.key, required this.child});
@@ -28,6 +31,9 @@ class CallHost extends ConsumerStatefulWidget {
 class _CallHostState extends ConsumerState<CallHost> {
   static const _routeName = '/call';
   Route<void>? _route;
+
+  /// The call screen was left while the call goes on: the bar shows.
+  bool _minimised = false;
   StreamSubscription<Map<String, Object?>>? _native;
 
   @override
@@ -85,9 +91,24 @@ class _CallHostState extends ConsumerState<CallHost> {
     final s = ref.read(callControllerProvider);
     if (s is CallIdle) {
       _closeScreen();
+      _setMinimised(false);
+    } else if (_minimised) {
+      // Ended while minimised: come back only to offer "Call again".
+      if (s is CallEnded && s.canCallAgain) _restore();
     } else if (CallHost.homeReady.value) {
       _open();
     }
+  }
+
+  void _setMinimised(bool v) {
+    if (_minimised == v || !mounted) return;
+    setState(() => _minimised = v);
+  }
+
+  /// The bar was tapped: back to the call screen.
+  void _restore() {
+    _setMinimised(false);
+    if (CallHost.homeReady.value) _open();
   }
 
   void _open() {
@@ -100,7 +121,11 @@ class _CallHostState extends ConsumerState<CallHost> {
     );
     _route = route;
     nav.push(route).whenComplete(() {
-      if (identical(_route, route)) _route = null;
+      if (!identical(_route, route)) return;
+      _route = null;
+      // Left with back or the minimise button while the call goes on.
+      final s = ref.read(callControllerProvider);
+      if (s is! CallIdle && s is! CallEnded) _setMinimised(true);
     });
   }
 
@@ -132,6 +157,106 @@ class _CallHostState extends ConsumerState<CallHost> {
         }
       });
     });
-    return widget.child;
+    if (!_minimised) return widget.child;
+    final state = ref.watch(callControllerProvider);
+    if (state is CallIdle) return widget.child;
+    return Column(
+      children: [
+        _OngoingCallBar(state: state, onTap: _restore),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: widget.child,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Ongoing call · 02:14" above every screen while the call is minimised.
+class _OngoingCallBar extends StatelessWidget {
+  final CallState state;
+  final VoidCallback onTap;
+  const _OngoingCallBar({required this.state, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    final ended = state is CallEnded;
+    const style = TextStyle(
+      color: Colors.white,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+    );
+    final name = switch (state) {
+      CallOutgoing(:final peer) || CallEnded(:final peer) => peer.name,
+      _ => state.info?.peer.name ?? '',
+    };
+    final Widget status = switch (state) {
+      CallOutgoing(:final ringing) => Text(
+        ringing ? 'Ringing…' : 'Calling…',
+        style: style,
+      ),
+      CallIncoming() => const Text('Incoming call', style: style),
+      CallConnecting() => const Text('Connecting…', style: style),
+      CallActive(reconnecting: true) => const Text(
+        'Reconnecting…',
+        style: style,
+      ),
+      CallActive(:final startedAt) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Ongoing call · ', style: style),
+          CallTimerText(since: startedAt, style: style),
+        ],
+      ),
+      _ => const Text('Call ended', style: style),
+    };
+    final muted = state is CallActive && (state as CallActive).muted;
+    return Material(
+      color: ended ? Colors.grey.shade700 : callGreen,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, top + 6, 16, 8),
+          child: Row(
+            children: [
+              const Icon(Icons.call_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              status,
+              if (name.isNotEmpty)
+                Expanded(
+                  child: Text(
+                    '  $name',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style.copyWith(
+                      fontWeight: FontWeight.w400,
+                      color: Colors.white.withValues(alpha: 0.85),
+                    ),
+                  ),
+                )
+              else
+                const Spacer(),
+              if (muted)
+                const Padding(
+                  padding: EdgeInsets.only(left: 8),
+                  child: Icon(Icons.mic_off_rounded, color: Colors.white, size: 18),
+                ),
+              const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Icon(
+                  Icons.open_in_full_rounded,
+                  color: Colors.white,
+                  size: 16,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

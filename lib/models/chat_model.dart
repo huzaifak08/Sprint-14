@@ -233,6 +233,9 @@ class ChatPreview {
   final DateTime? at;
   final DateTime? expireAt;
 
+  /// A call entry's call (worded from each side in the chat list).
+  final ChatCall? call;
+
   const ChatPreview({
     required this.id,
     required this.type,
@@ -243,6 +246,7 @@ class ChatPreview {
     this.days,
     this.at,
     this.expireAt,
+    this.call,
   });
 
   factory ChatPreview.fromMap(Map<String, dynamic> map) => ChatPreview(
@@ -255,6 +259,9 @@ class ChatPreview {
     days: (map['days'] as num?)?.toInt(),
     at: _time(map['at']),
     expireAt: _time(map['expireAt']),
+    call: map['call'] is Map
+        ? ChatCall.fromMap(Map<String, dynamic>.from(map['call'] as Map))
+        : null,
   );
 
   /// The summary of message [m] from this phone's history.
@@ -268,6 +275,7 @@ class ChatPreview {
     days: m.event == ChatEvent.missed ? m.missed : m.days,
     at: m.time,
     expireAt: m.disappearsAt,
+    call: m.call,
   );
 
   @override
@@ -281,11 +289,12 @@ class ChatPreview {
       other.event == event &&
       other.days == days &&
       other.at == at &&
-      other.expireAt == expireAt;
+      other.expireAt == expireAt &&
+      other.call == call;
 
   @override
   int get hashCode =>
-      Object.hash(id, type, text, senderId, deleted, event, days, at, expireAt);
+      Object.hash(id, type, text, senderId, deleted, event, days, at, expireAt, call);
 }
 
 abstract final class ChatMessageType {
@@ -298,6 +307,9 @@ abstract final class ChatMessageType {
 
   /// A centred note, e.g. "Sara set messages to disappear after 7 days".
   static const system = 'system';
+
+  /// A call's record, written by the server when the call ends ([ChatCall]).
+  static const call = 'call';
 }
 
 /// What a system note is about.
@@ -378,6 +390,9 @@ class ChatMessage {
   final int? days;
   final int? missed;
 
+  /// A call entry ([ChatMessageType.call]): the server's record of a call.
+  final ChatCall? call;
+
   /// Mine: still on this phone, refused by the server, or sent.
   final ChatSendStatus status;
 
@@ -404,6 +419,7 @@ class ChatMessage {
     this.event,
     this.days,
     this.missed,
+    this.call,
     this.status = ChatSendStatus.sent,
   });
 
@@ -411,6 +427,9 @@ class ChatMessage {
   bool get isDeleted => deletedAt != null;
   bool get isEdited => editedAt != null && !isDeleted;
   bool get isSystem => type == ChatMessageType.system;
+
+  /// A call entry: no reply, edit, copy or delete for everyone.
+  bool get isCall => type == ChatMessageType.call;
 
   /// Not yet on the server.
   bool get isPending => status == ChatSendStatus.pending;
@@ -459,6 +478,7 @@ class ChatMessage {
   /// Only the sender, only within [chatDeleteWindow] (a little less, so
   /// the server's clock still agrees).
   bool canDeleteForEveryone(String me, DateTime now) =>
+      !isCall &&
       isMine(me) &&
       !isDeleted &&
       status == ChatSendStatus.sent &&
@@ -467,6 +487,7 @@ class ChatMessage {
   /// Short text for reply quotes.
   String get snippet {
     if (isDeleted) return 'Message deleted';
+    if (isCall) return call?.neutralLabel ?? 'Voice call';
     if (type == ChatMessageType.product) {
       return product?.title ?? 'Product';
     }
@@ -544,6 +565,9 @@ class ChatMessage {
       event: map['event'],
       days: (map['days'] as num?)?.toInt(),
       missed: (map['missed'] as num?)?.toInt(),
+      call: map['call'] is Map
+          ? ChatCall.fromMap(Map<String, dynamic>.from(map['call'] as Map))
+          : null,
       status: status,
     );
   }
@@ -592,6 +616,89 @@ class ChatMessage {
     if (retentionDays > 0)
       'disappearAt': Timestamp.fromDate(now.add(Duration(days: retentionDays))),
   };
+}
+
+/// A call's record in the chat (calls/{callId} when it ended). The caller
+/// is the message's sender; each side words it from its own view.
+class ChatCall {
+  final String callId;
+  final String callType;
+
+  /// completed, missed, cancelled, busy, declined or failed.
+  final String outcome;
+  final int durationMs;
+
+  /// When the call started (server time).
+  final DateTime? startedAt;
+
+  const ChatCall({
+    required this.callId,
+    this.callType = 'audio',
+    required this.outcome,
+    this.durationMs = 0,
+    this.startedAt,
+  });
+
+  factory ChatCall.fromMap(Map<String, dynamic> map) => ChatCall(
+    callId: map['callId'] as String? ?? '',
+    callType: map['callType'] as String? ?? 'audio',
+    outcome: map['outcome'] as String? ?? 'failed',
+    durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
+    startedAt: _time(map['startedAt']),
+  );
+
+  bool get completed => outcome == 'completed';
+
+  /// The other person never got to talk: a missed call for the callee.
+  bool get missedForCallee =>
+      outcome == 'missed' || outcome == 'cancelled' || outcome == 'busy';
+
+  Duration get duration => Duration(milliseconds: durationMs);
+
+  /// "3:12" or "1:02:05".
+  static String clock(Duration d) {
+    final s = d.inSeconds;
+    final h = s ~/ 3600;
+    final m = (s % 3600) ~/ 60;
+    final ss = (s % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$ss' : '$m:$ss';
+  }
+
+  /// From [mine] (I called) or the other side: "Outgoing call · 3:12",
+  /// "No answer", "Declined", "Missed voice call", "Declined call", ...
+  String labelFor({required bool mine}) {
+    if (mine) {
+      return switch (outcome) {
+        'completed' => 'Outgoing call · ${clock(duration)}',
+        'missed' => 'No answer',
+        'busy' => 'Busy',
+        'declined' => 'Declined',
+        'cancelled' => 'Cancelled call',
+        _ => "Call didn't connect",
+      };
+    }
+    if (completed) return 'Incoming call · ${clock(duration)}';
+    if (missedForCallee) return 'Missed voice call';
+    if (outcome == 'declined') return 'Declined call';
+    return 'Missed voice call';
+  }
+
+  /// A missed call, from my side: red in the chat.
+  bool missedFor({required bool mine}) => !mine && !completed;
+
+  /// Without knowing whose side (reply quotes, search).
+  String get neutralLabel =>
+      completed ? 'Voice call · ${clock(duration)}' : 'Voice call';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatCall &&
+      other.callId == callId &&
+      other.outcome == outcome &&
+      other.durationMs == durationMs;
+
+  @override
+  int get hashCode => Object.hash(callId, outcome, durationMs);
 }
 
 /// A product shared in a chat: a copy of what the sender saw, so it still

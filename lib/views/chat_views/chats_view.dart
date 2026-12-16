@@ -11,6 +11,7 @@ import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
 import 'package:digital_munshi/views/chat_views/chat_backup_view.dart';
 import 'package:digital_munshi/views/chat_views/chat_storage_view.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
+import 'package:digital_munshi/views/chat_views/components/call_entry.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
 
@@ -281,12 +282,21 @@ class _ChatTile extends ConsumerWidget {
 
     String previewText;
     IconData? previewIcon;
+    Color? previewIconColor;
     if (preview == null) {
       previewText = chat.archived
           ? 'Archived'
           : via == null
           ? 'Say hello'
           : 'Say hello • ${via.name}';
+    } else if (preview.type == ChatMessageType.call && !preview.deleted) {
+      // Worded from my side: "Outgoing call · 3:12", "Missed voice call".
+      final mine = preview.senderId == me;
+      final call = preview.call;
+      previewText = call?.labelFor(mine: mine) ?? preview.text;
+      final missed = call?.missedFor(mine: mine) ?? false;
+      previewIcon = callEntryIcon(call, mine: mine);
+      if (missed) previewIconColor = Colors.redAccent;
     } else if (preview.type == ChatMessageType.system) {
       // Worded here, so my own notes read "You ...".
       final who = preview.senderId == me ? 'You' : name;
@@ -380,7 +390,11 @@ class _ChatTile extends ConsumerWidget {
                   Row(
                     children: [
                       if (previewIcon != null) ...[
-                        Icon(previewIcon, size: 15, color: faint),
+                        Icon(
+                          previewIcon,
+                          size: 15,
+                          color: previewIconColor ?? faint,
+                        ),
                         const SizedBox(width: 4),
                       ],
                       Expanded(

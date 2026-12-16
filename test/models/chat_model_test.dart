@@ -434,4 +434,59 @@ void main() {
     expect(back.name, 'Price list.XLSX');
     expect(back.size, 2048);
   });
+
+  group('call entries', () {
+    ChatCall call(String outcome, {int ms = 0}) =>
+        ChatCall(callId: 'c1', outcome: outcome, durationMs: ms);
+
+    test('caller labels', () {
+      expect(
+        call('completed', ms: 192000).labelFor(mine: true),
+        'Outgoing call · 3:12',
+      );
+      expect(call('missed').labelFor(mine: true), 'No answer');
+      expect(call('declined').labelFor(mine: true), 'Declined');
+      expect(call('busy').labelFor(mine: true), 'Busy');
+      expect(call('cancelled').labelFor(mine: true), 'Cancelled call');
+    });
+
+    test('callee labels', () {
+      expect(
+        call('completed', ms: 3725000).labelFor(mine: false),
+        'Incoming call · 1:02:05',
+      );
+      for (final o in ['missed', 'cancelled', 'busy']) {
+        expect(call(o).labelFor(mine: false), 'Missed voice call');
+        expect(call(o).missedFor(mine: false), isTrue);
+      }
+      expect(call('declined').labelFor(mine: false), 'Declined call');
+      expect(call('completed').missedFor(mine: false), isFalse);
+      expect(call('missed').missedFor(mine: true), isFalse);
+    });
+
+    test('a server call entry parses and stays out of reply and delete', () {
+      final m = ChatMessage.fromMap('m1', {
+        'senderId': 'them',
+        'type': 'call',
+        'text': '',
+        'call': {
+          'callId': 'c1',
+          'callType': 'audio',
+          'outcome': 'completed',
+          'durationMs': 65000,
+          'startedAt': 1765000000000,
+        },
+        'createdAt': 1765000065000,
+        'sentAt': 1765000065000,
+      });
+      expect(m.isCall, isTrue);
+      expect(m.call!.outcome, 'completed');
+      expect(m.call!.duration, const Duration(seconds: 65));
+      expect(m.snippet, 'Voice call · 1:05');
+      expect(m.canDeleteForEveryone('them', m.time), isFalse);
+      final p = ChatPreview.of(m);
+      expect(p.call, m.call);
+      expect(p.call!.labelFor(mine: false), 'Incoming call · 1:05');
+    });
+  });
 }

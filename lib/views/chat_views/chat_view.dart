@@ -28,6 +28,7 @@ import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.da
 import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_video_widgets.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_voice_widgets.dart';
+import 'package:digital_munshi/views/chat_views/components/call_entry.dart';
 import 'package:digital_munshi/views/chat_views/components/message_widgets.dart';
 import 'package:digital_munshi/views/chat_views/photo_send_view.dart';
 
@@ -430,6 +431,8 @@ class _ChatViewState extends ConsumerState<ChatView>
         return o != null &&
             !o.isSystem &&
             !m.isSystem &&
+            !o.isCall &&
+            !m.isCall &&
             o.senderId == m.senderId &&
             DateUtils.isSameDay(o.time, m.time) &&
             (o.time.difference(m.time).inMinutes).abs() < 5;
@@ -534,7 +537,14 @@ class _ChatViewState extends ConsumerState<ChatView>
     final me = _me;
     final count = chat.unreadFor(me);
     final readAt = chat.seenBy(me);
-    final visible = page.items.where((m) => !m.isSystem).toList();
+    // Call entries count as unread only when missed (as on the server).
+    final visible = page.items
+        .where(
+          (m) =>
+              !m.isSystem &&
+              (!m.isCall || (m.call?.missedForCallee ?? false)),
+        )
+        .toList();
     final unread = unreadSince(visible, me: me, readAt: readAt, count: count);
     final theirs = visible.where((m) => !m.isMine(me)).length;
     final ready =
@@ -644,9 +654,9 @@ class _ChatViewState extends ConsumerState<ChatView>
     final action = await showMessageActions(
       context,
       message: m,
-      canReply: !m.isDeleted && !chat.archived,
-      canCopy: !m.isDeleted && m.text.isNotEmpty,
-      canEdit: !chat.archived && m.canEdit(me, now),
+      canReply: !m.isDeleted && !chat.archived && !m.isCall,
+      canCopy: !m.isDeleted && m.text.isNotEmpty && !m.isCall,
+      canEdit: !chat.archived && !m.isCall && m.canEdit(me, now),
       editMinutesLeft:
           chatEditWindow.inMinutes - now.difference(m.time).inMinutes,
       canDeleteForEveryone: !chat.archived && m.canDeleteForEveryone(me, now),
@@ -1294,6 +1304,29 @@ class _ChatViewState extends ConsumerState<ChatView>
     final mine = m.isMine(me);
     final key = _keys.putIfAbsent(m.id, () => GlobalKey());
     final theme = Theme.of(context);
+    if (m.isCall && !m.isDeleted) {
+      final name = nameOf(widget.otherId);
+      return KeyedSubtree(
+        key: key,
+        child: CallEntryBubble(
+          message: m,
+          mine: mine,
+          onLongPress: () => _showActions(chat, m),
+          onTap: chat.archived || !callsSupported
+              ? null
+              : () async {
+                  if (!await confirmCallBack(context, name)) return;
+                  if (!mounted) return;
+                  await startVoiceCall(
+                    context,
+                    ref,
+                    CallPeer(uid: widget.otherId, name: name),
+                    chat.id,
+                  );
+                },
+        ),
+      );
+    }
     return AnimatedContainer(
       key: key,
       duration: const Duration(milliseconds: 450),
