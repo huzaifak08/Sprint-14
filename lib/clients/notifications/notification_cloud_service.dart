@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/services/calls/call_pushes.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
@@ -168,6 +169,9 @@ class NotificationCloudService {
       if (Platform.isIOS) {
         iosForegroundMessage();
       }
+
+      // Calls ring inside the app while it's in front.
+      if (CallPushes.handle(message.data)) return;
 
       // A silent push (muted chat): nothing to show, only to mark.
       if (message.data['type'] == ChatPushType.delivery) {

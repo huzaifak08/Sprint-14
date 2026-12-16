@@ -65,7 +65,7 @@ final class SavingsEntriesProvider
   }
 }
 
-String _$savingsEntriesHash() => r'02895bed4a22bb2262cdc168ff89b874f52315f5';
+String _$savingsEntriesHash() => r'e5a6e623457ebe1f90f9032716f2f929e9973fc1';
 
 /// The planned payments of one Savings Planner event.
 ///

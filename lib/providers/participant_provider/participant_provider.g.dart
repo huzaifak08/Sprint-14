@@ -52,7 +52,7 @@ final class ParticipantNotifierProvider
 }
 
 String _$participantNotifierHash() =>
-    r'72b74b52fd1b20b7182fd433f78de3b00cfc9034';
+    r'5e520830373364f91d92fd6ca661a0387bb13df9';
 
 final class ParticipantNotifierFamily extends $Family
     with

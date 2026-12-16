@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:digital_munshi/models/call_model.dart';
+import 'package:digital_munshi/views/call_views/call_actions.dart';
+import 'package:digital_munshi/views/call_views/call_permissions.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
@@ -1005,6 +1008,18 @@ class _ChatViewState extends ConsumerState<ChatView>
           ],
         ),
         actions: [
+          // Voice call: only in a live chat, only on Android for now.
+          if (chat != null && !chat.archived && callsSupported)
+            IconButton(
+              tooltip: 'Voice call',
+              icon: const Icon(Icons.call_rounded),
+              onPressed: () => startVoiceCall(
+                context,
+                ref,
+                CallPeer(uid: widget.otherId, name: name),
+                chat.id,
+              ),
+            ),
           if (chat != null && chat.archived)
             IconButton(
               tooltip: 'Delete from this phone',

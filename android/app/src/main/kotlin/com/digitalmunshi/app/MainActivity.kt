@@ -2,15 +2,19 @@ package com.digitalmunshi.app
 
 import android.content.pm.PackageManager
 import android.os.Build
+import com.digitalmunshi.app.calls.CallDeviceChannel
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity(){
     private val channel = "flutter_channel"
+    private var callDevice: CallDeviceChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine){
         super.configureFlutterEngine(flutterEngine)
+
+        callDevice = CallDeviceChannel(this).also { it.register(flutterEngine) }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -27,6 +31,12 @@ class MainActivity : FlutterFragmentActivity(){
                 result.notImplemented()
             }
         }
+    }
+
+    override fun onDestroy() {
+        callDevice?.dispose()
+        callDevice = null
+        super.onDestroy()
     }
 
     private fun getAppVersionName():String? {

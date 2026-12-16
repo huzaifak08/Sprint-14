@@ -34,7 +34,7 @@ final class CurrentUserNotifierProvider
 }
 
 String _$currentUserNotifierHash() =>
-    r'e295eb139b80fffa9914ac2b826bf3433c47d95d';
+    r'497d527dc8a095730faa2507575b47c102587377';
 
 abstract class _$CurrentUserNotifier extends $AsyncNotifier<UserModel?> {
   FutureOr<UserModel?> build();

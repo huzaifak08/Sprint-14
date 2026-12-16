@@ -108,7 +108,7 @@ final class ActiveEventTransactionsProvider
 }
 
 String _$activeEventTransactionsHash() =>
-    r'f247684f79e65041f0b8151813e4b6a3a8955167';
+    r'8b86d053389561da9dfe8eae3b0c9a235a8aa83c';
 
 final class ActiveEventTransactionsFamily extends $Family
     with
@@ -212,7 +212,7 @@ final class EventParticipantsRosterProvider
 }
 
 String _$eventParticipantsRosterHash() =>
-    r'9ed404fc7c1861532cbe3954dca8b64f3edd3a8e';
+    r'5a348bf8acb21eaf7f0ab43f80d5429c11e6124c';
 
 final class EventParticipantsRosterFamily extends $Family
     with

@@ -48,7 +48,7 @@ final class AuthControllerProvider
   AuthController create() => AuthController();
 }
 
-String _$authControllerHash() => r'5011d9cc1786b5bcaf4148e5b0b569fd25a37c7f';
+String _$authControllerHash() => r'a2e0c299766cf1d6416b503bc2710185ecea0477';
 
 /// Global session state: the signed-in Firebase user, or null.
 ///

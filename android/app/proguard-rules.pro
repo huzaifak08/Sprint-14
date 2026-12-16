@@ -22,3 +22,10 @@
 # (mapping.txt is uploaded by CI to de-obfuscate them).
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Calls (LiveKit / WebRTC): native code calls into these classes by name,
+# so R8 must keep them; otherwise release builds crash when a call starts.
+-keep class org.webrtc.** { *; }
+-keep class com.cloudwebrtc.webrtc.** { *; }
+-keep class io.livekit.** { *; }
+-dontwarn org.webrtc.**

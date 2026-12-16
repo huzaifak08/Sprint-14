@@ -17,7 +17,9 @@ import 'package:digital_munshi/providers/settings_provider/settings_provider.dar
 import 'package:digital_munshi/services/chat_backup/backup_task.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/chat_notifications.dart';
+import 'package:digital_munshi/services/calls/call_pushes.dart';
 import 'package:digital_munshi/services/routes_service.dart';
+import 'package:digital_munshi/views/call_views/call_host.dart';
 import 'package:digital_munshi/views/auth/sign_in_view.dart';
 
 @pragma('vm:entry-point')
@@ -55,7 +57,14 @@ void main() async {
   // Notifications:
   FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
   // Buttons and pushes from the background come here while the app runs.
-  ChatNotifications.listenInApp(onPush: _handleBackgroundPush);
+  ChatNotifications.listenInApp(
+    onPush: (data) async {
+      // A call rings in the running app (its screen is up when the app is
+      // opened); everything else as before.
+      if (CallPushes.handle(data)) return;
+      await _handleBackgroundPush(data);
+    },
+  );
 
   // Chat backups in the background (Android; iPhone backs up when opened).
   if (Platform.isAndroid) {
@@ -104,10 +113,12 @@ class MyApp extends ConsumerWidget {
           theme: config.glass ? glassTheme : lightTheme,
           darkTheme: config.glass ? glassTheme : darkTheme,
           themeMode: config.themeMode,
-          // The shared glass backdrop behind every screen.
-          builder: config.glass
-              ? (context, child) => GlassBackground(child: child!)
-              : null,
+          // The shared glass backdrop, and the call screen host (opens the
+          // call screen over whatever is showing).
+          builder: (context, child) {
+            final app = CallHost(child: child!);
+            return config.glass ? GlassBackground(child: app) : app;
+          },
           initialRoute: RouteName.splashView,
           onGenerateRoute: Routes.generateRoute,
         );
