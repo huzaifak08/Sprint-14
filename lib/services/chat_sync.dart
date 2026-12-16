@@ -96,8 +96,11 @@ class ChatSync {
     try {
       await store.purgeGone(DateTime.now());
       for (final c in await store.chats()) {
+        final latest = await _latestOf(c.id);
+        // A change read since is newer than this.
+        if (_reads.containsKey(c.id)) continue;
         _stored[c.id] = c;
-        _latest[c.id] = await _latestOf(c.id);
+        _latest[c.id] = latest;
       }
     } catch (e) {
       dev.log('Chat history not loaded: $e', name: 'ChatSync');
@@ -129,13 +132,26 @@ class ChatSync {
     return m == null ? null : ChatPreview.of(m);
   }
 
+  /// The server's summary of each chat's latest message, when it's newer
+  /// than anything this phone has (it hasn't arrived here yet): shown
+  /// until it does. Null when the phone's own is the one to show.
+  final Map<String, ChatPreview?> _serverLatest = {};
+
+  /// Reads of each chat after a change, numbered: a slow read finishing
+  /// after a newer one is dropped, so it can't put an older message back.
+  final Map<String, int> _reads = {};
+
   Future<void> _onStoreChange(String chatId) async {
     if (_closed) return;
+    final read = (_reads[chatId] ?? 0) + 1;
+    _reads[chatId] = read;
     try {
       final latest = await _latestOf(chatId);
       final stored = await store.chat(chatId);
-      if (_closed) return;
+      final serverLatest = await _serverLatestOf(chatId, stored);
+      if (_closed || _reads[chatId] != read) return;
       _latest[chatId] = latest;
+      _serverLatest[chatId] = serverLatest;
       if (stored == null) {
         _stored.remove(chatId);
       } else {
@@ -145,6 +161,39 @@ class ChatSync {
     } catch (e) {
       dev.log('Chat history read failed: $e', name: 'ChatSync');
     }
+  }
+
+  /// The server's latest message of [chatId], if this phone doesn't have
+  /// it: not fetched yet. Left out when it's here (shown or deleted for
+  /// me), from before the chat was cleared here, or already disappeared.
+  Future<ChatPreview?> _serverLatestOf(
+    String chatId,
+    StoredChat? stored,
+  ) async {
+    final server = _server[chatId];
+    final p = server?.lastMessage;
+    if (server == null || p == null || p.id.isEmpty) return null;
+    final at = p.at ?? server.lastMessageAt;
+    if (at == null) return null;
+    final gone = p.expireAt;
+    if (gone != null && !gone.isAfter(DateTime.now())) return null;
+    if (stored != null && at.millisecondsSinceEpoch <= stored.clearedAt) {
+      return null;
+    }
+    if (await store.hasMessage(p.id)) return null;
+    return p.at != null
+        ? p
+        : ChatPreview(
+            id: p.id,
+            type: p.type,
+            text: p.text,
+            senderId: p.senderId,
+            deleted: p.deleted,
+            event: p.event,
+            days: p.days,
+            at: at,
+            expireAt: p.expireAt,
+          );
   }
 
   Future<void> _onChats(QuerySnapshot<Map<String, dynamic>> snap) async {
@@ -207,7 +256,16 @@ class ChatSync {
       } else {
         continue; // gone from the server, being archived
       }
-      final latest = _latest[id];
+      // This phone's latest, unless the server has a newer message that
+      // hasn't arrived yet (the list then shows what the push said).
+      var latest = _latest[id];
+      final ahead = server == null ? null : _serverLatest[id];
+      if (ahead != null &&
+          (latest == null ||
+              latest.at == null ||
+              ahead.at!.isAfter(latest.at!))) {
+        latest = ahead;
+      }
       // Not fetched yet (new phone): the server's summary meanwhile.
       final waiting = server != null && stored?.synced != true;
       final merged = latest != null
@@ -267,6 +325,7 @@ class ChatSync {
     if (thread == null || _closed) return;
     final st = await store.chat(chatId);
     if (st == null) return;
+    await _confirmMine(chatId);
     final changed = chatMillis(thread.changedAt);
     if (st.synced && (changed == null || changed <= st.cursor)) {
       _markCaughtUp(chatId);
@@ -340,7 +399,8 @@ class ChatSync {
     if (!complete) return;
 
     final now = DateTime.now().millisecondsSinceEpoch;
-    final got = st.got + fresh;
+    // Counted by the store as messages arrive (from here, live, or a send).
+    final got = (await store.chat(chatId))?.got ?? st.got + fresh;
     final count = (_server[chatId] ?? thread).messageCount;
     var base = st.base;
     var missed = st.missed;
@@ -364,13 +424,51 @@ class ChatSync {
       chatId,
       cursor: cursor,
       synced: true,
-      got: got,
       base: base,
       missed: missed,
       syncedAt: now,
     );
     _markCaughtUp(chatId);
     await _markDelivered(chatId, newestTheirs);
+  }
+
+  /// Asked the server for once each (per run), so one gone from the server
+  /// isn't asked for again on every change. Only answers from the server
+  /// count: a failed or offline ask is tried again next time.
+  final _confirmAsked = <String>{};
+
+  /// My messages the server took but that never came back to this phone
+  /// (a fetch ran while they were still on their way, then moved past
+  /// them): fetched by id, so they get their server time and ticks.
+  Future<void> _confirmMine(String chatId) async {
+    try {
+      final mine = [
+        for (final m in await store.unconfirmed(chatId))
+          if (!_confirmAsked.contains(m.id)) m,
+      ];
+      for (var i = 0; i < mine.length && !_closed; i += 30) {
+        final part = mine.sublist(i, math.min(i + 30, mine.length));
+        final snap = await _messages(chatId)
+            .where(FieldPath.documentId, whereIn: [for (final m in part) m.id])
+            .get();
+        final docs = [
+          for (final d in snap.docs)
+            if (!d.metadata.hasPendingWrites) (id: d.id, data: d.data()),
+        ];
+        if (docs.isNotEmpty) await store.ingest(chatId, docs);
+        if (!snap.metadata.isFromCache) {
+          // A message still waiting may yet be sent (Firestore keeps it):
+          // asked again next time. One the server took but no longer has
+          // isn't.
+          _confirmAsked.addAll([
+            for (final m in part)
+              if (m.sent) m.id,
+          ]);
+        }
+      }
+    } catch (e) {
+      dev.log('Sent messages not confirmed: $e', name: 'ChatSync');
+    }
   }
 
   void _markCaughtUp(String chatId) {
@@ -449,7 +547,7 @@ class ChatSync {
     if (docs.isEmpty) return;
     try {
       final st = await store.chat(chatId);
-      final fresh = await store.ingest(chatId, docs);
+      await store.ingest(chatId, docs);
       var cursor = st?.cursor ?? 0;
       var newestTheirs = 0;
       for (final d in docs) {
@@ -463,7 +561,7 @@ class ChatSync {
       // Moves the cursor only when already synced, so a first full fetch
       // still runs.
       if (st != null && st.synced) {
-        await store.saveSync(chatId, cursor: cursor, got: st.got + fresh);
+        await store.saveSync(chatId, cursor: cursor);
       }
       await _markDelivered(chatId, newestTheirs);
     } catch (e) {

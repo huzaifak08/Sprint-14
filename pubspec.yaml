@@ -79,6 +79,7 @@ dependencies:
 
 dev_dependencies:
   build_runner: ^2.15.0
+  fake_cloud_firestore: ^4.4.0
   flutter_launcher_icons: ^0.14.4
   flutter_lints: ^6.0.0
   flutter_native_splash: ^2.4.8

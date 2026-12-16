@@ -90,6 +90,7 @@ class ChatService {
         try {
           await _messages(chatId).doc(id).set(doc);
           await _local((s) => s.setStatus(chatId, id, ChatSendStatus.sent));
+          await _confirm(chatId, id);
         } catch (e) {
           dev.log('Chat send failed: $e', name: 'ChatService');
           await _local((s) => s.setStatus(chatId, id, ChatSendStatus.failed));
@@ -97,6 +98,26 @@ class ChatService {
         }
       }),
     );
+  }
+
+  /// The server took message [id]: its reply put the server's copy (with
+  /// its server time, which the ticks go by) in Firestore's cache. Keeps
+  /// that copy, without a read; a later fetch fills in any it misses.
+  Future<void> _confirm(String chatId, String id) async {
+    try {
+      final snap = await _messages(
+        chatId,
+      ).doc(id).get(const GetOptions(source: Source.cache));
+      final data = snap.data();
+      if (data == null ||
+          snap.metadata.hasPendingWrites ||
+          data['createdAt'] is! Timestamp) {
+        return;
+      }
+      await _local((s) => s.ingest(chatId, [(id: id, data: data)]));
+    } catch (e) {
+      dev.log('Sent message not confirmed: $e', name: 'ChatService');
+    }
   }
 
   void sendText({

@@ -96,6 +96,109 @@ void main() {
     expect(newest.last.status, ChatSendStatus.sent);
   });
 
+  test(
+    'my sent messages wait for the server copy; arrivals are counted',
+    () async {
+      for (final id in ['p1', 'p2']) {
+        await store.addPending(
+          _chat,
+          ChatMessage.newDoc(
+            id: id,
+            senderId: 'a',
+            type: ChatMessageType.text,
+            text: id,
+            retentionDays: 0,
+            now: _t0,
+          ),
+        );
+      }
+      await store.setStatus(_chat, 'p1', ChatSendStatus.sent);
+      // p2 is still on its way; their messages never count.
+      await store.ingest(_chat, [_server('m1')]);
+      expect(await store.unconfirmed(_chat, now: _t0), [
+        (id: 'p1', sent: true),
+      ]);
+      // Still waiting minutes later (the app closed before the server
+      // answered): looked for too.
+      expect(
+        await store.unconfirmed(_chat, now: _t0.add(ChatStore.pendingGrace)),
+        [(id: 'p1', sent: true), (id: 'p2', sent: false)],
+      );
+      expect((await store.chat(_chat))!.got, 1);
+
+      // The server copy: confirmed, with its server time (ticks), counted.
+      await store.ingest(_chat, [_server('p1', by: 'a', min: 1)]);
+      expect(await store.unconfirmed(_chat, now: _t0), isEmpty);
+      expect(await store.hasMessage('p1'), isTrue);
+      expect(await store.hasMessage('nope'), isFalse);
+      final p1 = (await store.newest(
+        _chat,
+        10,
+      )).firstWhere((m) => m.id == 'p1');
+      expect(p1.createdAt, _t0.add(const Duration(minutes: 1)));
+      expect((await store.chat(_chat))!.got, 2);
+      // Seen again: not counted twice.
+      await store.ingest(_chat, [_server('p1', by: 'a', min: 1)]);
+      expect((await store.chat(_chat))!.got, 2);
+    },
+  );
+
+  test(
+    'a sent message whose server copy never came back keeps its place',
+    () async {
+      // p1 was sent at 10:00, the server took it, but its copy never came
+      // back; replies came after it.
+      await store.addPending(
+        _chat,
+        ChatMessage.newDoc(
+          id: 'p1',
+          senderId: 'a',
+          type: ChatMessageType.text,
+          text: 'mine',
+          retentionDays: 0,
+          now: _t0,
+        ),
+      );
+      await store.setStatus(_chat, 'p1', ChatSendStatus.sent);
+      await store.ingest(_chat, [
+        _server('m1', min: 1),
+        _server('m2', min: 2, text: 'newest'),
+      ]);
+      // In time order, not stuck at the bottom.
+      expect((await store.newest(_chat, 10)).map((m) => m.id), [
+        'm2',
+        'm1',
+        'p1',
+      ]);
+      // And the chat's latest is the newest message, not mine.
+      expect((await store.latest(_chat, _t0))!.id, 'm2');
+
+      // A message still on its way is shown last, whatever its clock says.
+      await store.addPending(
+        _chat,
+        ChatMessage.newDoc(
+          id: 'p2',
+          senderId: 'a',
+          type: ChatMessageType.text,
+          text: 'waiting',
+          retentionDays: 0,
+          now: _t0,
+        ),
+      );
+      expect((await store.newest(_chat, 10)).first.id, 'p2');
+      expect((await store.latest(_chat, _t0))!.id, 'p2');
+
+      // A refused one stays where it was sent (after p1, same clock).
+      await store.setStatus(_chat, 'p2', ChatSendStatus.failed);
+      expect((await store.newest(_chat, 10)).map((m) => m.id), [
+        'm2',
+        'm1',
+        'p2',
+        'p1',
+      ]);
+    },
+  );
+
   test('delete for me hides; clear empties and keeps it empty', () async {
     await store.ingest(_chat, [_server('m1'), _server('m2', min: 1)]);
     await store.hide(_chat, ['m2']);

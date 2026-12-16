@@ -309,10 +309,59 @@ class ChatStore {
     };
   }
 
+  /// How long a message of mine may still be on its way before it's looked
+  /// for on the server (the app may have closed before it heard back).
+  static const pendingGrace = Duration(minutes: 2);
+
+  /// My messages in [chatId] the server hasn't sent back yet, oldest first:
+  /// ones it took ([sent]: no server time yet, so no ticks past one), and
+  /// ones still marked waiting after [pendingGrace] (the app closed before
+  /// the server answered; Firestore may have sent them since).
+  Future<List<({String id, bool sent})>> unconfirmed(
+    String chatId, {
+    DateTime? now,
+    int limit = 30,
+  }) async {
+    final before = (now ?? DateTime.now()).subtract(pendingGrace);
+    final rows = await (await _db).query(
+      'messages',
+      columns: ['id', 'status'],
+      where:
+          'chat_id = ? AND sender_id = ? AND server = 0 AND '
+          '(status = ? OR (status = ? AND sent_at <= ?))',
+      whereArgs: [
+        chatId,
+        uid,
+        ChatSendStatus.sent.name,
+        ChatSendStatus.pending.name,
+        before.millisecondsSinceEpoch,
+      ],
+      orderBy: 'seq',
+      limit: limit,
+    );
+    return [
+      for (final r in rows)
+        (id: r['id'] as String, sent: r['status'] == ChatSendStatus.sent.name),
+    ];
+  }
+
+  /// Whether message [id] is stored here (shown or hidden).
+  Future<bool> hasMessage(String id) async {
+    final rows = await (await _db).query(
+      'messages',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
   /// Stores messages from the server (Firestore documents as [chatJson]):
   /// new ones are added, known ones replaced. Hidden ones stay hidden, and
   /// ones sent before the chat was cleared stay gone. Returns how many
-  /// arrived from the server for the first time.
+  /// arrived from the server for the first time, and adds them to the
+  /// chat's received count ([StoredChat.got]).
   Future<int> ingest(
     String chatId,
     List<({String id, Map<String, dynamic> data})> docs,
@@ -359,6 +408,14 @@ class ChatStore {
             message: ChatMessage.fromMap(d.id, json),
           ));
         }
+      }
+      // Counted here, in the same transaction, so fetches running side by
+      // side can't lose each other's count.
+      if (fresh > 0) {
+        await tx.rawUpdate('UPDATE chats SET got = got + ? WHERE id = ?', [
+          fresh,
+          chatId,
+        ]);
       }
     });
     _changed(chatId);
@@ -524,8 +581,13 @@ class ChatStore {
     });
   }
 
+  /// Newest first: messages still waiting to go out last of all (as they
+  /// were sent), everything else by the server's time, or the sender's
+  /// clock while the server's isn't known. (Not "no server time first": a
+  /// message whose server copy never came back would stay at the bottom,
+  /// and be the chat's latest, for good.)
   static const _newestFirst =
-      'created_at IS NULL DESC, created_at DESC, sent_at DESC, seq DESC';
+      "status = 'pending' DESC, COALESCE(created_at, sent_at) DESC, seq DESC";
 
   static ChatMessage _message(Map<String, Object?> r) => ChatMessage.fromMap(
     r['id'] as String,
