@@ -53,6 +53,8 @@ class CallNativePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
     override fun onDetachedFromEngine(b: FlutterPlugin.FlutterPluginBinding) {
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
+        watchingCalls = false
+        main.removeCallbacks(phoneCallCheck)
     }
 
     // ------------------------------------------------------------ methods
@@ -143,6 +145,36 @@ class CallNativePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
             showOnLockScreen(a, onLockScreen)
         }
         setProximity(inCall && nearEar)
+        watchPhoneCalls(inCall)
+    }
+
+    /**
+     * While our call is on, a normal phone call being answered (the audio
+     * mode turns to MODE_IN_CALL; ours is MODE_IN_COMMUNICATION) is sent to
+     * the app, which ends our call. Polled: the mode listener needs API 31,
+     * and the call-state listener needs READ_PHONE_STATE.
+     */
+    private var watchingCalls = false
+    private val phoneCallCheck = object : Runnable {
+        override fun run() {
+            if (!watchingCalls) return
+            val mode = context.getSystemService(AudioManager::class.java).mode
+            if (mode == AudioManager.MODE_IN_CALL) {
+                watchingCalls = false
+                sink?.success(mapOf("action" to "phonecall"))
+                return
+            }
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    private fun watchPhoneCalls(on: Boolean) {
+        main.post {
+            if (on == watchingCalls) return@post
+            watchingCalls = on
+            main.removeCallbacks(phoneCallCheck)
+            if (on) main.postDelayed(phoneCallCheck, 1000)
+        }
     }
 
     private fun showOnLockScreen(a: Activity, on: Boolean) {

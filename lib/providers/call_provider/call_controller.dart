@@ -95,6 +95,8 @@ class CallController extends _$CallController {
     // Hung up while the server was still answering.
     if (gen != _gen) {
       if (res.state == CallServerState.ringing) _quietly(_signaling.cancel(res.callId));
+      // Crossed: the server put me in their call; leave it too.
+      if (res.state == CallServerState.accepted) _quietly(_signaling.end(res.callId));
       return;
     }
 
@@ -149,7 +151,14 @@ class CallController extends _$CallController {
 
   /// A ring push (or the call doc) says someone is calling.
   void ring(CallInfo info) {
-    if (busy) return; // the server already sends "busy" for app calls
+    if (busy) {
+      // The server keeps one call per person, so this is only a race
+      // (e.g. a ring that was on its way): turn the other one away.
+      if (state.info?.callId != info.callId) {
+        _quietly(_signaling.decline(info.callId, busy: true));
+      }
+      return;
+    }
     if (!_now().isBefore(info.ringUntil)) return;
     _teardown();
     final gen = _gen;
@@ -245,6 +254,34 @@ class CallController extends _$CallController {
       await _media?.setRoute(route);
     } catch (e) {
       dev.log('Audio route failed: $e', name: 'Calls');
+    }
+  }
+
+  /// A normal phone call was answered during this one: this one ends.
+  Future<void> phoneCallStarted() async {
+    if (busy) await hangUp();
+  }
+
+  /// Signing out or deleting the account: the call ends first, while the
+  /// server still knows who this is. No ended screen.
+  Future<void> endBeforeSignOut() async {
+    final s = state;
+    final info = s.info;
+    Future<void>? ending;
+    if (info != null && info.callId.isNotEmpty) {
+      ending = switch (s) {
+        CallOutgoing() => _signaling.cancel(info.callId),
+        CallIncoming() => _signaling.decline(info.callId),
+        CallConnecting() || CallActive() => _signaling.end(info.callId),
+        _ => null,
+      };
+    }
+    if (s is! CallIdle) _close();
+    if (ending == null) return;
+    try {
+      await ending.timeout(const Duration(seconds: 5));
+    } catch (e) {
+      dev.log('Ending the call before signing out: $e', name: 'Calls');
     }
   }
 

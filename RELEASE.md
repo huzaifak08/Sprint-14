@@ -56,9 +56,32 @@ Delete the old `PLAY_STORE_CONFIG_JSON` secret (old Play account).
    before production access is granted.
 
 Data safety answers: collects name, email address, photos (optional profile
-picture), financial info (user-entered records) and device IDs (push token);
+picture), financial info (user-entered records), voice messages, and device IDs (push token);
 used for app functionality and account management; encrypted in transit; not
 sold or shared with third parties; users can request deletion.
+
+### Play Console: voice calls
+The app calls (LiveKit, `CALLS_SETUP.md`) need these declarations under
+App content before a release with calls is accepted:
+
+- **Foreground service types** (Policy → App content → Foreground service
+  permissions). Declare both, and record a short video of each from a
+  release build:
+  - `phoneCall`: "Keeps a voice call between two users going while the app
+    is in the background. Started when the user starts or answers a call,
+    stopped when the call ends; the ongoing-call notification has Hang up."
+    Video: start a call, go home, show the ongoing-call notification, hang up.
+  - `microphone`: "The user's voice is sent to the other person during a
+    voice call the user started or answered." Same video.
+- **Full-screen intent** (`USE_FULL_SCREEN_INTENT`, Android 14+): choose
+  "Calling and alarm apps": incoming voice calls show over the lock screen.
+  If Play doesn't grant it, the call still rings as a heads-up notification.
+- **Microphone** (`RECORD_AUDIO`): used only during calls the user starts or
+  answers, and for voice messages; nothing is recorded or stored from calls.
+- **Data safety**: add *Audio → Voice or sound recordings* only for voice
+  messages (call audio is streamed and never stored); collected, not shared,
+  for app functionality, encrypted in transit, deletable.
+- `MANAGE_OWN_CALLS` needs no declaration.
 
 ## 2. Every release
 1. Bump `version:` in `pubspec.yaml` and edit `distribution/whatsnew/whatsnew-en-US`

@@ -14,6 +14,7 @@ import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/pending_sync.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
+import 'package:digital_munshi/providers/call_provider/call_controller.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
@@ -155,6 +156,7 @@ class AuthController extends _$AuthController {
       if (!await _authService.confirmIdentity(password: password)) {
         return false;
       }
+      await _endCall();
 
       if (deleteChatBackup && uid != null) {
         try {
@@ -199,7 +201,19 @@ class AuthController extends _$AuthController {
     }
   }
 
+  /// A call in progress ends first, while still signed in.
+  Future<void> _endCall() async {
+    try {
+      await AppProviderContainer.instance
+          .read(callControllerProvider.notifier)
+          .endBeforeSignOut();
+    } catch (e) {
+      dev.log("Call not ended before sign-out: $e", name: "AuthController");
+    }
+  }
+
   Future<void> _logout() async {
+    await _endCall();
     // Stay signed in (no loading state yet) while syncing: dependent
     // providers need the current user to upload and to remove the token.
     try {

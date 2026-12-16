@@ -80,6 +80,8 @@ class _CallHostState extends ConsumerState<CallHost> {
             ref.read(callSignalingProvider).decline(callId).catchError((_) {}),
           );
         }
+      case 'phonecall':
+        await _calls.phoneCallStarted();
       case 'hangup':
         if (ref.read(callControllerProvider).info?.callId == callId) {
           await _calls.hangUp();

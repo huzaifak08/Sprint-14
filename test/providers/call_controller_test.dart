@@ -500,4 +500,92 @@ void main() {
       expect(ringer.log.last, 'hide');
     }));
   });
+
+  group('hardening', () {
+    void talk(FakeAsync async) {
+      calls().ring(incoming());
+      calls().answer();
+      async.flushMicrotasks();
+      expect(state(), isA<CallActive>());
+    }
+
+    test('a ring for another call while in one is turned away as busy', () => run((async) {
+      talk(async);
+      calls().ring(incoming('c30'));
+      async.flushMicrotasks();
+      expect(signaling.calls, contains('decline c30 busy'));
+      expect((state() as CallActive).info.callId, 'c9');
+      // The same call ringing again (a repeated push) is left alone.
+      calls().ring(incoming('c9'));
+      async.flushMicrotasks();
+      expect(signaling.calls.where((c) => c.startsWith('decline c9')), isEmpty);
+    }));
+
+    test('crossed calls: hung up before the server answered leaves their call', () => run((async) {
+      signaling.startGate = Completer();
+      signaling.onStart = () => CallStartResult(
+        callId: 'c5',
+        state: CallServerState.accepted,
+        ringUntil: now.add(CallTimings.ringTimeout),
+        join: _join,
+      );
+      calls().start(_sara, 'a_sara');
+      calls().hangUp();
+      signaling.startGate!.complete();
+      async.flushMicrotasks();
+      expect(signaling.calls, contains('end c5'));
+      expect(media.log, isEmpty);
+      expect(state(), isA<CallIdle>());
+    }));
+
+    test('signing out ends the call first, with no ended screen', () => run((async) {
+      talk(async);
+      calls().endBeforeSignOut();
+      async.flushMicrotasks();
+      expect(signaling.calls, contains('end c9'));
+      expect(media.log, contains('leave'));
+      expect(state(), isA<CallIdle>());
+
+      calls().ring(incoming('c31'));
+      calls().endBeforeSignOut();
+      async.flushMicrotasks();
+      expect(signaling.calls, contains('decline c31'));
+      expect(state(), isA<CallIdle>());
+
+      // Nothing on: nothing to do.
+      signaling.calls.clear();
+      calls().endBeforeSignOut();
+      async.flushMicrotasks();
+      expect(signaling.calls, isEmpty);
+    }));
+
+    test('answering a phone call ends this one', () => run((async) {
+      talk(async);
+      calls().phoneCallStarted();
+      async.flushMicrotasks();
+      expect(signaling.calls, contains('end c9'));
+      expect(state(), isA<CallEnded>());
+    }));
+
+    test('a reconnect that comes back keeps the call; one that does not ends it', () => run((async) {
+      talk(async);
+      media.emit(const MediaReconnecting());
+      async.flushMicrotasks();
+      expect((state() as CallActive).reconnecting, isTrue);
+      async.elapse(const Duration(seconds: 5));
+      media.emit(const MediaReconnected());
+      async.flushMicrotasks();
+      expect((state() as CallActive).reconnecting, isFalse);
+      async.elapse(CallTimings.reconnectGrace);
+      expect(state(), isA<CallActive>());
+
+      media.emit(const MediaReconnecting());
+      async.flushMicrotasks();
+      async.elapse(CallTimings.reconnectGrace);
+      expect(signaling.calls, contains('end c9'));
+      final ended = state() as CallEnded;
+      expect(ended.reason, CallEndReason.failed);
+      expect(ended.message, 'Connection lost.');
+    }));
+  });
 }
