@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:uuid/uuid.dart';
 
 /// Direct messages. A message goes into this phone's history first (shown
@@ -126,11 +127,14 @@ class ChatService {
     required String text,
     ReplyRef? replyTo,
     void Function(Object error)? onError,
+
+    /// The message's id, when it was chosen elsewhere (a notification reply).
+    String? id,
   }) {
     _send(
       chat.id,
       ChatMessage.newDoc(
-        id: _uuid.v4(),
+        id: id ?? _uuid.v4(),
         senderId: me,
         type: ChatMessageType.text,
         text: text,
@@ -350,14 +354,18 @@ class ChatService {
   Future<void> forgetFailed(String chatId, String messageId) =>
       _store?.deleteMessage(chatId, messageId) ?? Future.value();
 
-  /// Marks the chat read up to now for [me] (the other person sees it).
-  Future<void> markRead(String chatId, String me) => _write(
-    () => _chats.doc(chatId).update({
-      'readAt.$me': FieldValue.serverTimestamp(),
-      'unread.$me': 0,
-    }),
-    'read',
-  );
+  /// Marks the chat read up to now for [me] (the other person sees it);
+  /// its notification goes.
+  Future<void> markRead(String chatId, String me) async {
+    unawaited(ChatNotifications.clear(chatId));
+    await _write(
+      () => _chats.doc(chatId).update({
+        'readAt.$me': FieldValue.serverTimestamp(),
+        'unread.$me': 0,
+      }),
+      'read',
+    );
+  }
 
   /// Changes how long messages are kept for both people, with a note in
   /// the chat. Applies to messages sent from now on.

@@ -12,6 +12,7 @@ import 'package:digital_munshi/providers/business_provider/business_provider.dar
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_file_service.dart';
 import 'package:digital_munshi/services/chat_media.dart';
+import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/services/chat_photo_service.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_sync.dart';
@@ -223,6 +224,8 @@ class _ChatViewState extends ConsumerState<ChatView>
   void initState() {
     super.initState();
     _entry = ChatPresence.enter(widget.chatId);
+    // Its messages are on screen now: their notification goes.
+    ChatNotifications.clear(widget.chatId);
     ChatPresence.focusRequest.addListener(_onFocusRequest);
     _pendingFocus = widget.focusMessageId;
     _scroll.addListener(_onScroll);

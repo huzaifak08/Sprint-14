@@ -5,6 +5,7 @@ import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
 import 'package:digital_munshi/services/chat_media.dart';
+import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_sync.dart';
 import 'package:digital_munshi/services/presence_service.dart';
@@ -46,7 +47,25 @@ final chatSyncProvider = Provider<ChatSync?>((ref) {
     isOnScreen: (chatId) => ChatPresence.openChatId == chatId,
   );
   sync.start();
-  ref.onDispose(sync.dispose);
+  // Replies typed in a chat notification go through the app's own send,
+  // so they show in the chat at once.
+  final service = ChatService(store: store);
+  ChatNotifications.takeReplies((chatId, id, text) async {
+    final chats =
+        sync.current ??
+        await sync.threads.first.timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => const [],
+        );
+    final chat = chats.where((c) => c.id == chatId).firstOrNull;
+    if (chat == null) return false;
+    service.sendText(chat: chat, me: store.uid, text: text, id: id);
+    return true;
+  });
+  ref.onDispose(() {
+    ChatNotifications.stopReplies();
+    sync.dispose();
+  });
   return sync;
 });
 

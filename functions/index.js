@@ -5,7 +5,7 @@ const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/fire
 const { reconcileSale } = require('./src/reconcileSale');
 const { teamEvents, notificationText } = require('./src/teamEvents');
 const {
-  sendNotification, setInviteStatus, push, pushSilent,
+  sendNotification, setInviteStatus, pushChat, pushSilent,
 } = require('./src/notify');
 const {
   onMessageWritten, cleanUpChatsAfterLeaving, deleteOldChatFiles,
@@ -104,7 +104,7 @@ exports.onChatMessageWritten = onDocumentWritten(
       messageId,
       before,
       after,
-      push: (userId, message) => push(db, userId, message),
+      push: (userId, message) => pushChat(db, userId, message),
       pushSilent: (userId, message) => pushSilent(db, userId, message),
       deleteFile: (path) => getStorage().bucket().file(path).delete({ ignoreNotFound: true })
         .catch((e) => logger.warn('Chat photo not deleted', { path, error: String(e) })),

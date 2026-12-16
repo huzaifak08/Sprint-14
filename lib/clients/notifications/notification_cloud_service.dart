@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
+import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -116,16 +117,24 @@ class NotificationCloudService {
 
     await _flutterLocalNotiPlugin.initialize(
       settings: initSetting,
-      onDidReceiveNotificationResponse: (response) {
+      // Reply / Mark as read on a chat notification with the app closed.
+      onDidReceiveBackgroundNotificationResponse: chatNotificationBackground,
+      onDidReceiveNotificationResponse: (response) async {
         // Planner reminders just open the app; they aren't push messages.
         if (response.payload?.startsWith(reminderPayloadPrefix) ?? false) {
+          return;
+        }
+        // A chat notification: its buttons, or a tap that opens the chat.
+        final chat = ChatNotifications.targetOf(response.payload);
+        if (chat != null) {
+          if (await ChatNotifications.handleAction(response)) return;
+          _openChat(chat.chatId, chat.messageId);
           return;
         }
         final tapped = _lastForegroundMessage;
         if (tapped != null) {
           handleMessage(AppData.shared.navigatorKey.currentContext, tapped);
         }
-        _handleActionMessage(response);
       },
     );
   }
@@ -174,6 +183,13 @@ class NotificationCloudService {
       }
       // Two grey ticks for the sender now, not once the chat is fetched.
       unawaited(markChatDelivered(message.data));
+
+      // Android: chat pushes carry only data; the app draws them (with
+      // Reply and Mark as read).
+      if (message.data['type'] == ChatPushType.message && Platform.isAndroid) {
+        await ChatNotifications.showMessage(message.data);
+        return;
+      }
 
       // android:
       if (Platform.isAndroid) {
@@ -278,6 +294,9 @@ class NotificationCloudService {
       );
     });
 
+    // Opened from a chat notification the app drew (Android), app closed.
+    unawaited(_openChatFromLaunch());
+
     // Terminated State:
     _firebaseMessaging.getInitialMessage().then((RemoteMessage? message) {
       if (message != null && message.data.isNotEmpty) {
@@ -373,6 +392,22 @@ class NotificationCloudService {
     // }
   }
 
+  /// The app was started by tapping a chat notification: opens that chat.
+  Future<void> _openChatFromLaunch() async {
+    try {
+      await ensureLocalNotificationsReady();
+      final launch = await _flutterLocalNotiPlugin
+          .getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp != true) return;
+      final response = launch!.notificationResponse;
+      final chat = ChatNotifications.targetOf(response?.payload);
+      if (chat == null || response?.actionId != null) return;
+      _openChat(chat.chatId, chat.messageId);
+    } catch (e) {
+      dev.log('Launch notification not read: $e', name: 'Notifications');
+    }
+  }
+
   /// The message a chat push is about. Older pushes carry it only in their
   /// id: "chat_{uidA}_{uidB}_{messageId}" (message ids have no '_').
   static String? _chatMessageId(Map<String, dynamic> data) {
@@ -407,15 +442,6 @@ class NotificationCloudService {
             ChatView(chatId: chatId, otherId: other, focusMessageId: messageId),
       ),
     );
-  }
-
-  //* Handle Notifications Actions:
-  void _handleActionMessage(NotificationResponse notificationResponse) {
-    debugPrint("Notification Action: ${notificationResponse.actionId}");
-
-    if (notificationResponse.actionId == "reply_id") {
-      // String? input = notificationResponse.input;
-    } else if (notificationResponse.actionId == "mark_as_done_id") {}
   }
 
   //* Schedule a notification: hours(0-23) mins(0-59):

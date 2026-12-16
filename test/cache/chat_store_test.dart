@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/models/chat_model.dart';
@@ -55,6 +57,33 @@ void main() {
   });
 
   tearDown(() => store.close());
+
+  test('closing a copy elsewhere doesn\'t break the app\'s history', () async {
+    final dir = await Directory.systemTemp.createTemp('chat_store');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/chat_a.db';
+    final app = ChatStore('a', factory: databaseFactoryFfi, path: path);
+    addTearDown(app.close);
+    await app.ingest(_chat, [_server('m1')]);
+
+    // Work on its own, with its own connection: the app's stays open.
+    final own = ChatStore(
+      'a',
+      factory: databaseFactoryFfi,
+      path: path,
+      shared: false,
+    );
+    await own.ingest(_chat, [_server('m2', min: 1)]);
+    await own.close();
+    expect((await app.newest(_chat, 10)).map((m) => m.id), ['m2', 'm1']);
+
+    // A shared copy closed elsewhere (the same connection): opened again.
+    final shared = ChatStore('a', factory: databaseFactoryFfi, path: path);
+    await shared.newest(_chat, 1);
+    await shared.close();
+    await app.ingest(_chat, [_server('m3', min: 2)]);
+    expect((await app.newest(_chat, 10)).map((m) => m.id), ['m3', 'm2', 'm1']);
+  });
 
   test('server messages are stored once, newest first, and replaced', () async {
     expect(

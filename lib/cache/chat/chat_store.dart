@@ -82,11 +82,20 @@ typedef ChatRemoval = ({String chatId, List<String>? ids});
 /// Firestore only holds messages until they're delivered (30 days at most);
 /// this is where they're kept.
 class ChatStore {
-  ChatStore(this.uid, {DatabaseFactory? factory, String? path})
-    : _factory = factory ?? databaseFactory,
-      _path = path;
+  /// [shared]: false for work running on its own (a notification button,
+  /// a background backup) while the app may have the history open. The
+  /// database plugin hands everyone in the process the same connection, so
+  /// closing a shared one would close the app's too.
+  ChatStore(
+    this.uid, {
+    DatabaseFactory? factory,
+    String? path,
+    this.shared = true,
+  }) : _factory = factory ?? databaseFactory,
+       _path = path;
 
   final String uid;
+  final bool shared;
   final DatabaseFactory _factory;
   final String? _path;
   Future<Database>? _open;
@@ -120,12 +129,21 @@ class ChatStore {
   static Future<void> deleteFor(String uid) async =>
       databaseFactory.deleteDatabase(await _defaultPath(uid));
 
-  Future<Database> get _db => _open ??= _openDb();
+  Future<Database> get _db async {
+    final opening = _open ??= _openDb();
+    final db = await opening;
+    if (db.isOpen || _closed) return db;
+    // Closed from elsewhere (a copy shared with other work): open it again
+    // rather than fail every read and write from now on.
+    if (identical(_open, opening)) _open = _openDb();
+    return _open!;
+  }
 
   Future<Database> _openDb() async => _factory.openDatabase(
     _path ?? await _defaultPath(uid),
     options: OpenDatabaseOptions(
       version: _version,
+      singleInstance: shared,
       onCreate: (db, _) async {
         await db.execute('''
           CREATE TABLE chats(

@@ -18,6 +18,7 @@ import 'package:digital_munshi/services/chat_backup/backup_crypto.dart';
 import 'package:digital_munshi/services/chat_backup/backup_engine.dart';
 import 'package:digital_munshi/services/chat_backup/backup_remote.dart';
 import 'package:digital_munshi/services/chat_media.dart';
+import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/services/google_client.dart';
 
 /// How often chats are backed up by themselves.
@@ -547,6 +548,9 @@ class ChatBackup {
     }
     _historyRunning = true;
     if (_uid == uid) restoring.value = (done: 0, total: 0);
+    unawaited(
+      ChatNotifications.backupProgress(done: 0, total: 0, restoring: true),
+    );
     final temp = Directory(
       '${(await getTemporaryDirectory()).path}/chat_restore_$uid',
     );
@@ -593,7 +597,11 @@ class ChatBackup {
       await temp.delete(recursive: true).catchError((_) => temp);
       _historyRunning = false;
       if (_uid == uid && !media) restoring.value = null;
-      if (media) unawaited(_restoreMedia(uid, store, interactive: true));
+      if (media) {
+        unawaited(_restoreMedia(uid, store, interactive: true));
+      } else {
+        unawaited(ChatNotifications.backupDone());
+      }
     }
   }
 
@@ -649,6 +657,11 @@ class ChatBackup {
             ChatMedia.instance.adopt(uid, chatId, messageId, file),
         onProgress: (p) {
           if (_uid == uid) restoring.value = p;
+          ChatNotifications.backupProgress(
+            done: p.done,
+            total: p.total,
+            restoring: true,
+          );
         },
       );
       if (complete) {
@@ -665,6 +678,7 @@ class ChatBackup {
       await temp.delete(recursive: true).catchError((_) => temp);
       _mediaRunning = false;
       if (_uid == uid) restoring.value = null;
+      await ChatNotifications.backupDone();
     }
   }
 
@@ -787,12 +801,15 @@ class ChatBackup {
       _lockBeat,
       (_) => lock.setLastModified(DateTime.now()).catchError((_) {}),
     );
-    final ownStore = store == null ? ChatStore(uid) : null;
+    // Its own connection: closing it must not close the app's.
+    final ownStore = store == null ? ChatStore(uid, shared: false) : null;
     final temp = Directory(
       '${(await getTemporaryDirectory()).path}/chat_backup_$uid',
     );
     BackupRemote? remote;
     if (_uid == uid) progress.value = (done: 0, total: 0);
+    // Also in the notification shade (this may run in the background).
+    unawaited(ChatNotifications.backupProgress(done: 0, total: 0));
     try {
       remote = await _remote(email, interactive: interactive);
       final result = await ChatBackupEngine(
@@ -806,6 +823,7 @@ class ChatBackup {
         includeVideos: s.includeVideos,
         onProgress: (p) {
           if (_uid == uid) progress.value = p;
+          ChatNotifications.backupProgress(done: p.done, total: p.total);
         },
       ).run();
       await _update(
@@ -846,6 +864,7 @@ class ChatBackup {
       await temp.delete(recursive: true).catchError((_) => temp);
       await lock.delete().catchError((_) => lock);
       if (_uid == uid) progress.value = null;
+      await ChatNotifications.backupDone();
     }
   }
 

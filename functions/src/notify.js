@@ -92,6 +92,41 @@ async function push(db, userId, { id, kind, title, body, businessId, data = {}, 
 }
 
 /**
+ * The FCM message for a chat message. Android gets data only: the app
+ * draws the notification itself, grouped per chat with Reply and Mark as
+ * read (a system-drawn one can't have them). iPhone shows the alert.
+ */
+function chatPushMessage({ id, title, body, data = {}, tag }) {
+  return {
+    data: {
+      ...strings(data),
+      notificationId: id,
+      type: 'chat.message',
+      title: title || '',
+      body: body || '',
+    },
+    android: { priority: 'high' },
+    apns: {
+      headers: { 'apns-priority': '10' },
+      payload: {
+        aps: {
+          alert: { title, body },
+          sound: 'default',
+          badge: 1,
+          'content-available': 1,
+          ...(tag ? { 'thread-id': tag } : {}),
+        },
+      },
+    },
+  };
+}
+
+/** Pushes a chat message to [userId]'s devices ([chatPushMessage]). */
+async function pushChat(db, userId, message) {
+  await sendToDevices(db, userId, chatPushMessage(message));
+}
+
+/**
  * A push the user doesn't see: wakes the app on [userId]'s devices with
  * [data] (e.g. a muted chat's message, to mark it delivered).
  */
@@ -138,4 +173,6 @@ async function setInviteStatus(db, userId, notificationId, status) {
   }
 }
 
-module.exports = { sendNotification, setInviteStatus, push, pushSilent };
+module.exports = {
+  sendNotification, setInviteStatus, push, pushChat, pushSilent, chatPushMessage,
+};

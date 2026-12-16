@@ -16,13 +16,27 @@ import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/settings_provider/settings_provider.dart';
 import 'package:digital_munshi/services/chat_backup/backup_task.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
+import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/services/routes_service.dart';
 import 'package:digital_munshi/views/auth/sign_in_view.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
+  // The app is running (in the background): it handles the push. Starting
+  // Firebase here as well would shut down the app's own.
+  if (await ChatNotifications.pushToApp(message.data)) return;
   await Firebase.initializeApp();
-  await markChatDelivered(message.data);
+  await _handleBackgroundPush(message.data);
+}
+
+/// A push that came while the app wasn't in front.
+Future<void> _handleBackgroundPush(Map<String, dynamic> data) async {
+  await markChatDelivered(data);
+  // Android: a chat message's notification is drawn here (Reply, Mark as
+  // read); the push itself carries only data.
+  if (data['type'] == ChatPushType.message) {
+    await ChatNotifications.showMessage(data);
+  }
 }
 
 void main() async {
@@ -40,6 +54,8 @@ void main() async {
 
   // Notifications:
   FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
+  // Buttons and pushes from the background come here while the app runs.
+  ChatNotifications.listenInApp(onPush: _handleBackgroundPush);
 
   // Chat backups in the background (Android; iPhone backs up when opened).
   if (Platform.isAndroid) {
