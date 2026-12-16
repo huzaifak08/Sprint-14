@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:call_native/call_native.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import 'package:digital_munshi/components/app_toast.dart';
 bool get callsSupported => Platform.isAndroid;
 
 const _bluetoothAskedKey = 'calls.bluetooth_asked';
+const _fullScreenAskedKey = 'calls.full_screen_asked';
 
 /// Makes sure a call can use the microphone: explains why the first time,
 /// and points to Settings once it's been refused for good. Also asks once
@@ -55,7 +57,45 @@ Future<bool> ensureCallPermissions(BuildContext context) async {
     }
   }
   await _askBluetoothOnce();
+  if (context.mounted) await _askRingingOnce(context);
   return true;
+}
+
+/// Calls ring with the app closed only through a notification, and over
+/// the lock screen only with "full-screen notifications" (Android 14+ asks
+/// the user). Asked once; without them calls still ring as a notification
+/// (or only with the app open).
+Future<void> _askRingingOnce(BuildContext context) async {
+  final notifications = await Permission.notification.status;
+  if (notifications.isDenied) await Permission.notification.request();
+  if (await CallNative.canUseFullScreenIntent()) return;
+  final prefs = await SharedPreferences.getInstance();
+  if (prefs.getBool(_fullScreenAskedKey) == true) return;
+  await prefs.setBool(_fullScreenAskedKey, true);
+  if (!context.mounted) return;
+  final open = await showAppDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.phone_in_talk_rounded),
+      title: const Text('Ring on the lock screen'),
+      content: const Text(
+        'So incoming calls fill the screen even when your phone is locked, '
+        'allow full-screen notifications for Digital Munshi. Without it, '
+        'calls still ring as a notification.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Not now'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Allow'),
+        ),
+      ],
+    ),
+  );
+  if (open == true) await CallNative.openFullScreenIntentSettings();
 }
 
 Future<void> _askBluetoothOnce() async {

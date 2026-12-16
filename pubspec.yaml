@@ -29,6 +29,9 @@ environment:
 # versions available, run `flutter pub outdated`.
 dependencies:
   app_settings: ^7.0.0
+  # Android side of calls (ringing, ongoing-call service): local plugin.
+  call_native:
+    path: packages/call_native
   cached_network_image: ^3.4.1
   cloud_firestore: ^6.3.0
   cloud_functions: ^6.5.1

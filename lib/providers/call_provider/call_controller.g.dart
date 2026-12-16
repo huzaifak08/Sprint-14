@@ -147,6 +147,52 @@ final class CallDeviceProvider
 
 String _$callDeviceHash() => r'f284f879872caadb62fb201bc1c76f4302bded28';
 
+/// Ringing and the ongoing-call notification outside the app.
+
+@ProviderFor(callRinger)
+final callRingerProvider = CallRingerProvider._();
+
+/// Ringing and the ongoing-call notification outside the app.
+
+final class CallRingerProvider
+    extends $FunctionalProvider<CallRinger, CallRinger, CallRinger>
+    with $Provider<CallRinger> {
+  /// Ringing and the ongoing-call notification outside the app.
+  CallRingerProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'callRingerProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$callRingerHash();
+
+  @$internal
+  @override
+  $ProviderElement<CallRinger> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  CallRinger create(Ref ref) {
+    return callRinger(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(CallRinger value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<CallRinger>(value),
+    );
+  }
+}
+
+String _$callRingerHash() => r'cc0b599dc983b5c7d0a6aef6d715ce4021ebcc5b';
+
 /// The clock (tests move it).
 
 @ProviderFor(callClock)
@@ -241,7 +287,7 @@ final class CallControllerProvider
   }
 }
 
-String _$callControllerHash() => r'7405c42b6d225b926f878e12b6df765a5ab7bd59';
+String _$callControllerHash() => r'2bbfc112674033921a2fcf0028e7fa5ad51c6c3b';
 
 /// The one call on this phone and everything it does. Screens only read
 /// [CallState] and call these methods; every change of the call itself is

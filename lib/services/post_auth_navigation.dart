@@ -7,6 +7,7 @@ import 'package:digital_munshi/providers/business_provider/business_provider.dar
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/providers/settings_provider/settings_provider.dart';
 import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view.dart';
+import 'package:digital_munshi/views/call_views/call_host.dart';
 import 'package:digital_munshi/views/home_view.dart';
 
 /// Opens the signed-in part of the app, honouring the "Start screen"
@@ -48,4 +49,6 @@ Future<void> openSignedInHome(
       MaterialPageRoute(builder: (_) => BusinessDashboardView(businessId: id)),
     );
   }
+  // A call that opened the app can show its screen now (on top).
+  CallHost.homeReady.value = true;
 }

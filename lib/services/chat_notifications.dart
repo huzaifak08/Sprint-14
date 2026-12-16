@@ -49,6 +49,12 @@ abstract final class ChatNotifications {
   static const backupChannel = 'chat_backup';
   static const _backupChannelName = 'Chat backup';
 
+  static const missedCallChannel = 'missed_calls';
+  static const _missedCallChannelName = 'Missed calls';
+
+  /// "Message" on a missed-call notification: opens the chat.
+  static const actionCallMessage = 'call_message';
+
   static const actionReply = 'chat_reply';
   static const actionRead = 'chat_read';
 
@@ -223,6 +229,51 @@ abstract final class ChatNotifications {
         ),
       ),
     );
+  }
+
+  /// A missed call (Android): "Sara · Missed voice call", with a Message
+  /// button; it and a tap open the chat. One per call, so a retried push
+  /// shows it once. [data]: the call.missed push.
+  static Future<void> showMissedCall(Map<String, dynamic> data) async {
+    if (!Platform.isAndroid) return;
+    final chatId = data['chatId'];
+    final callId = data['callId'];
+    if (chatId is! String || chatId.isEmpty || callId is! String) return;
+    final name = '${data['callerName'] ?? ''}';
+    final at = int.tryParse('${data['at'] ?? ''}');
+    try {
+      await _ready();
+      await _plugin.show(
+        id: idFor('missed:$callId'),
+        title: name.isEmpty ? 'Missed call' : name,
+        body: 'Missed voice call',
+        payload: payloadFor(chatId, null),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            missedCallChannel,
+            _missedCallChannelName,
+            channelDescription: "Calls you didn't answer",
+            icon: _icon,
+            importance: Importance.high,
+            priority: Priority.high,
+            category: AndroidNotificationCategory.missedCall,
+            when: at,
+            showWhen: true,
+            autoCancel: true,
+            actions: const [
+              AndroidNotificationAction(
+                actionCallMessage,
+                'Message',
+                showsUserInterface: true,
+                cancelNotification: true,
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      dev.log('Missed call not shown: $e', name: 'ChatNotifications');
+    }
   }
 
   /// Removes [chatId]'s notification (read, opened or answered).

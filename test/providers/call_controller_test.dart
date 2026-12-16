@@ -7,6 +7,7 @@ import 'package:digital_munshi/models/call_model.dart';
 import 'package:digital_munshi/providers/call_provider/call_controller.dart';
 import 'package:digital_munshi/services/calls/call_device.dart';
 import 'package:digital_munshi/services/calls/call_media.dart';
+import 'package:digital_munshi/services/calls/call_ringer.dart';
 import 'package:digital_munshi/services/calls/call_signaling.dart';
 
 const _join = CallJoin(url: 'wss://x', token: 't');
@@ -87,15 +88,34 @@ class FakeMedia implements CallMedia {
 
 class FakeDevice implements CallDevice {
   final log = <String>[];
+  bool lockScreen = false;
   @override
-  Future<void> update({required bool inCall, bool nearEar = false}) async =>
-      log.add('$inCall/$nearEar');
+  Future<void> update({
+    required bool inCall,
+    bool nearEar = false,
+    bool onLockScreen = false,
+  }) async {
+    lockScreen = onLockScreen;
+    log.add('$inCall/$nearEar');
+  }
+}
+
+class FakeRinger implements CallRinger {
+  final log = <String>[];
+  @override
+  Future<void> stopRinging(String callId) async => log.add('stop $callId');
+  @override
+  Future<void> showOngoing(CallInfo info, {DateTime? since}) async =>
+      log.add('ongoing ${info.callId}${since == null ? ' ringing' : ' talking'}');
+  @override
+  Future<void> hideOngoing() async => log.add('hide');
 }
 
 void main() {
   late FakeSignaling signaling;
   late FakeMedia media;
   late FakeDevice device;
+  late FakeRinger ringer;
   late ProviderContainer container;
   late DateTime now;
 
@@ -107,11 +127,13 @@ void main() {
     signaling = FakeSignaling();
     media = FakeMedia();
     device = FakeDevice();
+    ringer = FakeRinger();
     container = ProviderContainer(
       overrides: [
         callSignalingProvider.overrideWithValue(signaling),
         callMediaFactoryProvider.overrideWithValue(() => media),
         callDeviceProvider.overrideWithValue(device),
+        callRingerProvider.overrideWithValue(ringer),
         callClockProvider.overrideWithValue(
           () => now.add(async.elapsed),
         ),
@@ -435,6 +457,47 @@ void main() {
       expect(media.log, contains('leave'));
       expect(device.log.last, 'false/false');
       container = ProviderContainer(); // run() disposes this one
+    }));
+  });
+
+  group('outside the app', () {
+    test('answering stops the ring; talking shows the ongoing call', () => run((async) {
+      calls().ring(incoming());
+      expect(device.lockScreen, isTrue, reason: 'rings over the lock screen');
+      calls().answer();
+      async.flushMicrotasks();
+      expect(ringer.log, ['hide', 'stop c9', 'ongoing c9 talking']);
+      calls().hangUp();
+      async.flushMicrotasks();
+      expect(ringer.log.last, 'hide');
+      expect(device.lockScreen, isFalse);
+    }));
+
+    test('a ring that ends unanswered stops ringing', () => run((async) {
+      calls().ring(incoming());
+      calls().decline();
+      expect(ringer.log, contains('stop c9'));
+      ringer.log.clear();
+      calls().ring(incoming('c20'));
+      calls().ringStopped('c20');
+      expect(ringer.log, contains('stop c20'));
+      ringer.log.clear();
+      calls().ring(incoming('c21'));
+      async.elapse(CallTimings.ringTimeout + CallTimings.ringStopSlack);
+      expect(ringer.log, contains('stop c21'));
+    }));
+
+    test('calling out shows the ongoing call while it rings, then talking', () => run((async) {
+      signaling.onStart = ringing;
+      calls().start(_sara, 'a_sara');
+      async.flushMicrotasks();
+      expect(ringer.log.last, 'ongoing c1 ringing');
+      signaling.push('c1', CallServerState.accepted, acceptedAt: now);
+      async.flushMicrotasks();
+      expect(ringer.log.last, 'ongoing c1 talking');
+      signaling.push('c1', CallServerState.ended, durationMs: 1000);
+      async.flushMicrotasks();
+      expect(ringer.log.last, 'hide');
     }));
   });
 }

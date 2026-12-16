@@ -1,29 +1,28 @@
-import 'dart:developer' as dev;
-import 'dart:io';
-import 'package:flutter/services.dart';
+import 'package:call_native/call_native.dart';
 
 /// The phone itself during a call (Android; elsewhere it does nothing):
-/// keeps the call screen awake, and turns the screen off when it's held to
-/// the ear while the sound is on the earpiece.
+/// keeps the call screen awake, turns the screen off at the ear while the
+/// sound is on the earpiece, and shows the call over the lock screen.
 abstract interface class CallDevice {
-  /// [inCall]: a call is on. [nearEar]: turn the screen off by the
-  /// proximity sensor (only while on the earpiece).
-  Future<void> update({required bool inCall, bool nearEar = false});
+  /// [inCall]: a call is on. [nearEar]: proximity screen-off (earpiece
+  /// only). [onLockScreen]: a call is ringing or on, so it shows over the
+  /// lock screen.
+  Future<void> update({
+    required bool inCall,
+    bool nearEar = false,
+    bool onLockScreen = false,
+  });
 }
 
 class NativeCallDevice implements CallDevice {
-  static const _channel = MethodChannel('digital_munshi/call_device');
-
   @override
-  Future<void> update({required bool inCall, bool nearEar = false}) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod('update', {
-        'inCall': inCall,
-        'proximity': inCall && nearEar,
-      });
-    } catch (e) {
-      dev.log('Call device update failed: $e', name: 'Calls');
-    }
-  }
+  Future<void> update({
+    required bool inCall,
+    bool nearEar = false,
+    bool onLockScreen = false,
+  }) => CallNative.updateDevice(
+    inCall: inCall,
+    proximity: inCall && nearEar,
+    onLockScreen: onLockScreen,
+  );
 }

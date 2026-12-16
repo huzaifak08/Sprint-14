@@ -171,7 +171,7 @@ class NotificationCloudService {
       }
 
       // Calls ring inside the app while it's in front.
-      if (CallPushes.handle(message.data)) return;
+      if (await CallPushes.handle(message.data, inFront: true)) return;
 
       // A silent push (muted chat): nothing to show, only to mark.
       if (message.data['type'] == ChatPushType.delivery) {
@@ -405,7 +405,12 @@ class NotificationCloudService {
       if (launch?.didNotificationLaunchApp != true) return;
       final response = launch!.notificationResponse;
       final chat = ChatNotifications.targetOf(response?.payload);
-      if (chat == null || response?.actionId != null) return;
+      // A tap, or a missed call's "Message" (other buttons don't open it).
+      final action = response?.actionId;
+      if (chat == null ||
+          (action != null && action != ChatNotifications.actionCallMessage)) {
+        return;
+      }
       _openChat(chat.chatId, chat.messageId);
     } catch (e) {
       dev.log('Launch notification not read: $e', name: 'Notifications');

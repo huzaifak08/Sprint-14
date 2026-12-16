@@ -5,6 +5,7 @@ import 'package:digital_munshi/helpers/call_constants.dart';
 import 'package:digital_munshi/models/call_model.dart';
 import 'package:digital_munshi/services/calls/call_device.dart';
 import 'package:digital_munshi/services/calls/call_media.dart';
+import 'package:digital_munshi/services/calls/call_ringer.dart';
 import 'package:digital_munshi/services/calls/call_signaling.dart';
 import 'package:digital_munshi/services/calls/livekit_call_media.dart';
 
@@ -20,6 +21,10 @@ CallMedia Function() callMediaFactory(Ref ref) => LiveKitCallMedia.new;
 
 @Riverpod(keepAlive: true)
 CallDevice callDevice(Ref ref) => NativeCallDevice();
+
+/// Ringing and the ongoing-call notification outside the app.
+@Riverpod(keepAlive: true)
+CallRinger callRinger(Ref ref) => NativeCallRinger();
 
 /// The clock (tests move it).
 @Riverpod(keepAlive: true)
@@ -45,6 +50,7 @@ class CallController extends _$CallController {
   // and teardown runs then too.
   late CallSignaling _signaling;
   late CallDevice _device;
+  late CallRinger _ringer;
   late CallMedia Function() _newMedia;
   late DateTime Function() _clock;
   DateTime _now() => _clock();
@@ -53,6 +59,7 @@ class CallController extends _$CallController {
   CallState build() {
     _signaling = ref.watch(callSignalingProvider);
     _device = ref.watch(callDeviceProvider);
+    _ringer = ref.watch(callRingerProvider);
     _newMedia = ref.watch(callMediaFactoryProvider);
     _clock = ref.watch(callClockProvider);
     ref.onDispose(_teardown);
@@ -115,6 +122,7 @@ class CallController extends _$CallController {
     state = CallOutgoing(peer: peer, chatId: chatId, info: info, ringing: true);
     // In the room while it rings, so the sound starts the moment they answer.
     if (!await _joinMedia(info, res.join!, gen)) return;
+    _quietly(_ringer.showOngoing(info));
     _ringTimer = Timer(_untilRingEnds(info) + CallTimings.ringStopSlack, () {
       // The server's timeout should have come by now: ask it to stop the
       // call; it decides missed or not.
@@ -146,6 +154,7 @@ class CallController extends _$CallController {
     _teardown();
     final gen = _gen;
     state = CallIncoming(info);
+    _syncDevice();
     _watch(info);
     _ringTimer = Timer(_untilRingEnds(info) + CallTimings.ringStopSlack, () {
       if (state is CallIncoming && gen == _gen) _close();
@@ -162,6 +171,7 @@ class CallController extends _$CallController {
     final s = state;
     if (s is! CallIncoming) return;
     final gen = _gen;
+    _quietly(_ringer.stopRinging(s.info.callId));
     state = CallConnecting(s.info);
     final CallJoin join;
     try {
@@ -284,12 +294,9 @@ class CallController extends _$CallController {
 
     if (doc.state == CallServerState.accepted) {
       if (s is CallOutgoing && s.ringing) {
-        state = CallActive(
-          info: info,
-          startedAt: doc.acceptedAt ?? _now(),
-          route: _route,
-          routes: _routes,
-        );
+        final since = doc.acceptedAt ?? _now();
+        state = CallActive(info: info, startedAt: since, route: _route, routes: _routes);
+        _quietly(_ringer.showOngoing(info, since: since));
         _syncDevice();
       } else if (s is CallIncoming) {
         _close(); // answered on my other phone
@@ -342,7 +349,9 @@ class CallController extends _$CallController {
 
   Future<void> _connect(CallInfo info, CallJoin join, int gen) async {
     if (!await _joinMedia(info, join, gen)) return;
-    state = CallActive(info: info, startedAt: _now(), route: _route, routes: _routes);
+    final since = _now();
+    state = CallActive(info: info, startedAt: since, route: _route, routes: _routes);
+    _quietly(_ringer.showOngoing(info, since: since));
     _syncDevice();
   }
 
@@ -386,7 +395,11 @@ class CallController extends _$CallController {
   void _syncDevice() {
     final s = state;
     final inCall = s is CallActive || (s is CallOutgoing && s.ringing) || s is CallConnecting;
-    _quietly(_device.update(inCall: inCall, nearEar: _route == AudioRoute.earpiece));
+    _quietly(_device.update(
+      inCall: inCall,
+      nearEar: _route == AudioRoute.earpiece,
+      onLockScreen: inCall || s is CallIncoming,
+    ));
   }
 
   void _fail(CallPeer peer, String chatId, CallInfo? info, String message, {Duration duration = Duration.zero}) {
@@ -434,6 +447,13 @@ class CallController extends _$CallController {
   /// screen-awake and proximity locks. Every way out of a call comes here.
   void _teardown() {
     _gen++;
+    // An incoming call that never got answered stops ringing. (While being
+    // disposed the state may no longer be readable.)
+    CallState? s;
+    try {
+      s = state;
+    } catch (_) {}
+    if (s is CallIncoming) _quietly(_ringer.stopRinging(s.info.callId));
     _ringTimer?.cancel();
     _reconnectTimer?.cancel();
     _closeTimer?.cancel();
@@ -447,6 +467,7 @@ class CallController extends _$CallController {
     if (media != null) _quietly(media.leave());
     _route = AudioRoute.earpiece;
     _routes = const [AudioRoute.earpiece, AudioRoute.speaker];
+    _quietly(_ringer.hideOngoing());
     _quietly(_device.update(inCall: false));
   }
 

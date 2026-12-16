@@ -33,6 +33,8 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
 
 /// A push that came while the app wasn't in front.
 Future<void> _handleBackgroundPush(Map<String, dynamic> data) async {
+  // A call with the app closed rings as the call notification.
+  if (await CallPushes.handleInBackground(data)) return;
   await markChatDelivered(data);
   // Android: a chat message's notification is drawn here (Reply, Mark as
   // read); the push itself carries only data.
@@ -59,9 +61,9 @@ void main() async {
   // Buttons and pushes from the background come here while the app runs.
   ChatNotifications.listenInApp(
     onPush: (data) async {
-      // A call rings in the running app (its screen is up when the app is
-      // opened); everything else as before.
-      if (CallPushes.handle(data)) return;
+      // A call rings as its notification (and its screen is up once the
+      // app is opened); everything else as before.
+      if (await CallPushes.handle(data, inFront: false)) return;
       await _handleBackgroundPush(data);
     },
   );

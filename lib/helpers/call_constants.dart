@@ -25,3 +25,13 @@ abstract final class CallPushType {
 
   static bool isCall(String? type) => type != null && type.startsWith('call.');
 }
+
+/// Where the call functions run (functions/index.js REGION).
+abstract final class CallServer {
+  static const region = 'us-central1';
+
+  /// Base URL of the callable functions, for notification buttons that call
+  /// the server without the app (functionsBase/declineCall).
+  static String functionsBase(String projectId) =>
+      'https://$region-$projectId.cloudfunctions.net';
+}

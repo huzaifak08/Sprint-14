@@ -1,0 +1,19 @@
+name: call_native
+description: "Android side of Digital Munshi calls: the incoming call notification, ringing, the ongoing-call service and the phone during a call."
+publish_to: "none"
+version: 1.0.0
+
+environment:
+  sdk: ^3.10.7
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.digitalmunshi.call_native
+        pluginClass: CallNativePlugin
