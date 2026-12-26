@@ -16,12 +16,15 @@ const DEAD_TOKEN_CODES = new Set([
  * Runs at most once per id: if the doc already exists (a retried trigger)
  * nothing is written or pushed. With `replace` (used for invites, whose id
  * is stable per business+user) an existing doc is overwritten unless it
- * already belongs to this `eventId`.
+ * already belongs to this `eventId`. With `appDrawn` Android gets data
+ * only and the app draws the notification itself (it can add buttons);
+ * [data] then also travels in the push.
  *
  * @returns {Promise<boolean>} true when written (and pushed).
  */
 async function sendNotification(db, {
   id, userId, kind, title, body, businessId = null, data = {}, eventId, replace = false,
+  appDrawn = false,
 }) {
   const ref = db.collection('users').doc(userId).collection('notifications').doc(id);
   const doc = {
@@ -49,7 +52,11 @@ async function sendNotification(db, {
   });
   if (!written) return false;
 
-  await push(db, userId, { id, kind, title, body, businessId });
+  if (appDrawn) {
+    await sendToDevices(db, userId, appDrawnPushMessage({ id, kind, title, body, data }));
+  } else {
+    await push(db, userId, { id, kind, title, body, businessId });
+  }
   return true;
 }
 
@@ -117,6 +124,27 @@ function chatPushMessage({ id, title, body, data = {}, tag }) {
           ...(tag ? { 'thread-id': tag } : {}),
         },
       },
+    },
+  };
+}
+
+/**
+ * A push the app draws on Android (data only: title, body and [data]),
+ * so it can carry buttons; iPhone shows the alert.
+ */
+function appDrawnPushMessage({ id, kind, title, body, data = {} }) {
+  return {
+    data: {
+      ...strings(data),
+      notificationId: id,
+      type: kind,
+      title: title || '',
+      body: body || '',
+    },
+    android: { priority: 'high' },
+    apns: {
+      headers: { 'apns-priority': '10' },
+      payload: { aps: { alert: { title, body }, sound: 'default', badge: 1 } },
     },
   };
 }
@@ -193,5 +221,5 @@ async function setInviteStatus(db, userId, notificationId, status) {
 
 module.exports = {
   sendNotification, setInviteStatus, push, pushChat, pushSilent, chatPushMessage,
-  pushCall, callPushMessage,
+  pushCall, callPushMessage, appDrawnPushMessage,
 };

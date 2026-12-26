@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
-import 'package:intl/intl.dart';
 import 'package:digital_munshi/models/project_model.dart';
 import 'package:digital_munshi/views/projects_views/components/project_widgets.dart';
 
@@ -14,6 +13,7 @@ class ProjectCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final attention = project.needsAttention();
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -96,15 +96,35 @@ class ProjectCard extends StatelessWidget {
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      Icon(Icons.event_rounded, size: 14, color: cs.outline),
-                      const SizedBox(width: 6),
-                      Text(
-                        "${DateFormat('d MMM').format(project.createdAt)} – "
-                        "${DateFormat('d MMM yyyy').format(project.endDate)}",
-                        style: TextStyle(fontSize: 11, color: cs.outline),
+                      Icon(
+                        stageIcon(project.currentStage),
+                        size: 14,
+                        color: attention ? cs.tertiary : cs.primary,
                       ),
-                      const Spacer(),
-                      _DeadlineBadge(project: project),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          stageStatus(project),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: attention ? cs.tertiary : cs.onSurface,
+                          ),
+                        ),
+                      ),
+                      if (project.amountPkr case final amount?) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          formatPkr(amount),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            color: cs.outline,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ],
@@ -112,35 +132,6 @@ class ProjectCard extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DeadlineBadge extends StatelessWidget {
-  final ProjectModel project;
-  const _DeadlineBadge({required this.project});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final days = project.daysLeft;
-    final (String text, Color color) = days < 0
-        ? ("ENDED", cs.outline)
-        : days == 0
-        ? ("ENDS TODAY", cs.tertiary)
-        : (
-            "$days ${days == 1 ? 'DAY' : 'DAYS'} LEFT",
-            days <= 3 ? cs.tertiary : cs.primary,
-          );
-
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w900,
-        letterSpacing: 0.8,
-        color: color,
       ),
     );
   }

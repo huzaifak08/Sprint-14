@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/models/project_model.dart';
+import 'package:digital_munshi/models/project_stage.dart';
 
 /// Copies [text] and confirms with a toast.
 Future<void> copyToClipboard(String text, String label) async {
@@ -232,6 +234,89 @@ class _ProjectInfoRowState extends State<ProjectInfoRow> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// "PKR 45,000".
+String formatPkr(int amount) =>
+    "PKR ${NumberFormat.decimalPattern('en_US').format(amount)}";
+
+/// Icon of each project stage.
+IconData stageIcon(ProjectStage stage) => switch (stage) {
+  ProjectStage.accountCreated => Icons.person_add_alt_1_rounded,
+  ProjectStage.appSubmitted => Icons.upload_rounded,
+  ProjectStage.closedTesting => Icons.science_outlined,
+  ProjectStage.productionApplied => Icons.send_rounded,
+  ProjectStage.productionGranted => Icons.verified_outlined,
+  ProjectStage.released => Icons.rocket_launch_rounded,
+  ProjectStage.iarcReceived => Icons.workspace_premium_outlined,
+};
+
+/// What the card and header say about where a project stands, e.g.
+/// "Closed testing · day 5 of 14" or "Released · day 3, waiting for IARC".
+String stageStatus(ProjectModel p, {DateTime? now}) {
+  final stage = p.currentStage;
+  switch (stage) {
+    case ProjectStage.closedTesting:
+      final day = p.testingDay(now: now)!;
+      return day > closedTestingDays
+          ? "Closed testing · day $day, apply for production"
+          : "Closed testing · day $day of $closedTestingDays";
+    case ProjectStage.released:
+      final days = p.daysWaitingForIarc(now: now) ?? 0;
+      return "Released · ${_days(days)}, waiting for IARC";
+    case ProjectStage.iarcReceived:
+      return "Done · IARC on ${DateFormat('d MMM yyyy').format(p.finishedAt!)}";
+    default:
+      return "${stage.label} · ${_days(p.daysInStage(now: now))}";
+  }
+}
+
+String _days(int days) => days == 0
+    ? "today"
+    : "$days ${days == 1 ? 'day' : 'days'}";
+
+/// Live hint under a "today's testing day" field: when the test started
+/// and which day is day 14.
+class TestingDayPreview extends StatelessWidget {
+  final TextEditingController controller;
+  const TestingDayPreview({super.key, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final day = int.tryParse(value.text.trim());
+        final String text;
+        if (day == null || day < 1) {
+          text = "Leave empty until closed testing starts";
+        } else {
+          final today = ProjectModel.dateOnly(DateTime.now());
+          final start = today.subtract(Duration(days: day - 1));
+          final last = start.add(const Duration(days: closedTestingDays - 1));
+          final f = DateFormat('EEE d MMM');
+          text = "Started ${f.format(start)} · day $closedTestingDays is "
+              "${f.format(last)}";
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline_rounded, size: 14, color: cs.outline),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 11, color: cs.outline),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

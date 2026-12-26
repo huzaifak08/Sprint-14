@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/helpers/theme_widgets.dart';
+import 'package:digital_munshi/models/project_stage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/components/app_toast.dart';
@@ -65,8 +69,9 @@ class ProjectDetailView extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
           _HeroHeader(project: live),
-          const ProjectSectionLabel("Timeline"),
-          _TimelineCard(project: live),
+          const ProjectSectionLabel("Stages"),
+          _StagesCard(project: live),
+          _NextStepButton(project: live),
           const ProjectSectionLabel("Client account"),
           ProjectCardShell(
             child: Column(
@@ -75,6 +80,12 @@ class ProjectDetailView extends ConsumerWidget {
                   icon: Icons.person_rounded,
                   label: "Owner",
                   value: live.owner,
+                ),
+                ProjectInfoRow(
+                  icon: Icons.inventory_2_outlined,
+                  label: "Package name",
+                  value: live.packageName,
+                  copyable: true,
                 ),
                 ProjectInfoRow(
                   icon: Icons.alternate_email_rounded,
@@ -207,10 +218,38 @@ class _HeroHeader extends StatelessWidget {
                         fontSize: 13,
                       ),
                     ),
+                    if (project.amountPkr case final amount?) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        formatPkr(amount),
+                        style: TextStyle(
+                          color: onPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
               PaymentChip(status: project.paymentStatus, onPrimary: true),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Icon(stageIcon(project.currentStage), size: 16, color: onPrimary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  stageStatus(project),
+                  style: TextStyle(
+                    color: onPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
             ],
           ),
         ],
@@ -219,52 +258,266 @@ class _HeroHeader extends StatelessWidget {
   }
 }
 
-class _TimelineCard extends StatelessWidget {
+/// Every stage with the date it was reached; tap one to change it.
+class _StagesCard extends ConsumerWidget {
   final ProjectModel project;
-  const _TimelineCard({required this.project});
+  const _StagesCard({required this.project});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final date = DateFormat('EEE, d MMM yyyy');
-    final days = project.daysLeft;
-    final status = days < 0
-        ? "Ended ${-days} ${days == -1 ? 'day' : 'days'} ago"
-        : days == 0
-        ? "Ends today"
-        : "$days ${days == 1 ? 'day' : 'days'} left";
-    final testingDay = project.testingDayAtUpdate;
-    final testingDate = project.testingUpdateDate;
+    final current = project.currentStage;
+    final stages = ProjectStage.values;
 
     return ProjectCardShell(
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
         children: [
-          ProjectInfoRow(
-            icon: Icons.play_circle_outline_rounded,
-            label: "Start date",
-            value: date.format(project.createdAt),
-          ),
-          ProjectInfoRow(
-            icon: Icons.flag_outlined,
-            label: "End date",
-            value: date.format(project.endDate),
-          ),
-          ProjectInfoRow(
-            icon: Icons.hourglass_bottom_rounded,
-            label: "Status",
-            value: status,
-          ),
-          ProjectInfoRow(
-            icon: Icons.science_outlined,
-            label: "Testing day",
-            value: testingDay == null
-                ? ""
-                : "Day $testingDay"
-                      "${testingDate == null ? '' : ' · updated ${DateFormat('d MMM yyyy').format(testingDate)}'}",
-          ),
+          for (final stage in stages)
+            Builder(
+              builder: (context) {
+                final at = project.dateOf(stage);
+                final isCurrent = stage == current;
+                // Days spent in a finished stage: until the next reached one.
+                final nextAt = stages
+                    .skip(stage.index + 1)
+                    .map(project.dateOf)
+                    .whereType<DateTime>()
+                    .firstOrNull;
+                final color = at == null
+                    ? cs.outline
+                    : isCurrent
+                    ? cs.primary
+                    : positiveMoneyColor(Theme.of(context));
+                return ListTile(
+                  dense: true,
+                  leading: Icon(
+                    at == null ? stageIcon(stage) : Icons.check_circle_rounded,
+                    color: color,
+                    size: 22,
+                  ),
+                  title: Text(
+                    stage.label,
+                    style: TextStyle(
+                      fontWeight: isCurrent ? FontWeight.w900 : FontWeight.w600,
+                      color: at == null ? cs.outline : cs.onSurface,
+                    ),
+                  ),
+                  subtitle: Text(
+                    _subtitle(stage, at, nextAt, date),
+                    style: TextStyle(fontSize: 11, color: cs.outline),
+                  ),
+                  trailing: Icon(
+                    Icons.edit_calendar_outlined,
+                    size: 18,
+                    color: cs.outline,
+                  ),
+                  onTap: () => editProjectStage(context, ref, project, stage),
+                );
+              },
+            ),
         ],
       ),
     );
   }
+
+  String _subtitle(
+    ProjectStage stage,
+    DateTime? at,
+    DateTime? nextAt,
+    DateFormat date,
+  ) {
+    if (at == null) {
+      return switch (stage) {
+        ProjectStage.closedTesting => "Tap to enter today's testing day",
+        ProjectStage.productionGranted => "Claude marks it from Google's email",
+        ProjectStage.iarcReceived => "Claude marks it from IARC's email",
+        _ => "Not yet",
+      };
+    }
+    final parts = <String>[date.format(at)];
+    if (stage == ProjectStage.closedTesting) {
+      final last = project.testingLastDay!;
+      parts.add("day $closedTestingDays: ${DateFormat('d MMM').format(last)}");
+    }
+    final days = ProjectModel.daysBetween(at, nextAt ?? DateTime.now());
+    if (stage != ProjectStage.iarcReceived) {
+      parts.add(
+        nextAt == null
+            ? (days == 0 ? 'today' : '$days ${days == 1 ? 'day' : 'days'} so far')
+            : "$days ${days == 1 ? 'day' : 'days'}",
+      );
+    }
+    return parts.join(" · ");
+  }
+}
+
+/// One tap for the next step, e.g. "Mark production applied (today)".
+class _NextStepButton extends ConsumerWidget {
+  final ProjectModel project;
+  const _NextStepButton({required this.project});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final next = project.currentStage.next;
+    if (next == null) return const SizedBox.shrink();
+    final label = next == ProjectStage.closedTesting
+        ? "ENTER TESTING DAY"
+        : "MARK ${next.label.toUpperCase()} TODAY";
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        icon: Icon(stageIcon(next), size: 18),
+        label: Text(
+          label,
+          style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1),
+        ),
+        onPressed: () {
+          if (next == ProjectStage.closedTesting) {
+            editProjectStage(context, ref, project, next);
+          } else {
+            ref.read(projectProvider.notifier).markReached(project.id, next);
+            AppToast.success("${next.label}: today");
+          }
+        },
+      ),
+    );
+  }
+}
+
+/// Changes when [stage] was reached: the testing day for closed testing,
+/// otherwise today, a picked date, or not reached.
+Future<void> editProjectStage(
+  BuildContext context,
+  WidgetRef ref,
+  ProjectModel project,
+  ProjectStage stage,
+) async {
+  final notifier = ref.read(projectProvider.notifier);
+  if (stage == ProjectStage.closedTesting) {
+    final day = await _askTestingDay(context, project);
+    if (day == null) return;
+    await notifier.setTestingDay(project.id, day == 0 ? null : day);
+    return;
+  }
+
+  final at = project.dateOf(stage);
+  final choice = await showAppSheet<String>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: sheetColor(Theme.of(context)),
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              stage.label,
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+            ),
+          ),
+          if (stage != ProjectStage.accountCreated)
+            ListTile(
+              leading: const Icon(Icons.today_rounded),
+              title: const Text("Reached today"),
+              onTap: () => Navigator.pop(sheetContext, 'today'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.edit_calendar_outlined),
+            title: const Text("Pick the date"),
+            onTap: () => Navigator.pop(sheetContext, 'pick'),
+          ),
+          if (at != null && stage != ProjectStage.accountCreated)
+            ListTile(
+              leading: Icon(
+                Icons.undo_rounded,
+                color: Theme.of(sheetContext).colorScheme.error,
+              ),
+              title: const Text("Not reached yet"),
+              onTap: () => Navigator.pop(sheetContext, 'clear'),
+            ),
+        ],
+      ),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+
+  switch (choice) {
+    case 'today':
+      await notifier.setStageDate(project.id, stage, DateTime.now());
+    case 'clear':
+      await notifier.setStageDate(project.id, stage, null);
+    case 'pick':
+      final picked = await showDatePicker(
+        context: context,
+        builder: glassDialogBuilder,
+        initialDate: at ?? DateTime.now(),
+        firstDate: DateTime(2000),
+        lastDate: DateTime.now().add(const Duration(days: 1)),
+      );
+      if (picked == null) return;
+      await notifier.setStageDate(project.id, stage, picked);
+  }
+}
+
+/// Today's testing day: a number, 0 to remove the test, null to cancel.
+Future<int?> _askTestingDay(BuildContext context, ProjectModel project) {
+  final controller = TextEditingController(
+    text: project.testingDay()?.toString(),
+  );
+  return showAppDialog<int>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text("Closed testing"),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(3),
+            ],
+            decoration: const InputDecoration(
+              labelText: "Today is testing day",
+              hintText: "e.g. 5",
+            ),
+          ),
+          const SizedBox(height: 10),
+          TestingDayPreview(controller: controller),
+        ],
+      ),
+      actions: [
+        if (project.testingStart != null)
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 0),
+            child: const Text("REMOVE"),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text("CANCEL"),
+        ),
+        TextButton(
+          onPressed: () {
+            final day = int.tryParse(controller.text.trim());
+            if (day == null || day < 1) return;
+            Navigator.pop(dialogContext, day);
+          },
+          child: const Text("SAVE"),
+        ),
+      ],
+    ),
+  );
 }
 
 class _BackupCodesSection extends StatefulWidget {

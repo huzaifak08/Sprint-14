@@ -12,6 +12,7 @@ import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/calls/call_pushes.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/chat_notifications.dart';
+import 'package:digital_munshi/services/project_notifications.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -125,6 +126,11 @@ class NotificationCloudService {
         if (response.payload?.startsWith(reminderPayloadPrefix) ?? false) {
           return;
         }
+        // A project reminder: its button; a tap just opens the app.
+        if (ProjectNotifications.projectOf(response.payload) != null) {
+          await ProjectNotifications.handleAction(response);
+          return;
+        }
         // A chat notification: its buttons, or a tap that opens the chat.
         final chat = ChatNotifications.targetOf(response.payload);
         if (chat != null) {
@@ -194,6 +200,10 @@ class NotificationCloudService {
         await ChatNotifications.showMessage(message.data);
         return;
       }
+
+      // Project reminders: the app draws them (the day-14 one has a
+      // button).
+      if (await ProjectNotifications.showPush(message.data)) return;
 
       // android:
       if (Platform.isAndroid) {

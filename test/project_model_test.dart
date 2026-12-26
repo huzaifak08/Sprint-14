@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:digital_munshi/models/project_model.dart';
+import 'package:digital_munshi/models/project_stage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -23,7 +24,9 @@ void main() {
       expect(p.backupCodes, ['0042', '1234']);
       expect(p.isPaid, isTrue);
       expect(p.testingDayAtUpdate, isNull);
-      expect(p.isActive, isFalse);
+      // Active until IARC's email comes, whatever the old end date says.
+      expect(p.isActive, isTrue);
+      expect(p.currentStage, ProjectStage.accountCreated);
     });
 
     test('defaults missing fields safely', () {
@@ -94,18 +97,93 @@ void main() {
       expect(p.testingUpdateDate, isNull);
     });
 
-    test('daysLeft counts calendar days', () {
-      final now = DateTime.now();
-      ProjectModel ending(int days) => ProjectModel.fromMap({
-        'createdAt': Timestamp.fromDate(now),
-        'endDate': Timestamp.fromDate(
-          DateTime(now.year, now.month, now.day + days, 23, 59),
-        ),
+    test('current stage is the furthest one with a date', () {
+      final p = ProjectModel.fromMap({
+        'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+        'stageDates': {
+          'appSubmitted': Timestamp.fromDate(DateTime(2026, 1, 3)),
+          'productionApplied': Timestamp.fromDate(DateTime(2026, 1, 20)),
+          'released': null,
+        },
       });
-      expect(ending(0).daysLeft, 0);
-      expect(ending(0).isActive, isTrue);
-      expect(ending(5).daysLeft, 5);
-      expect(ending(-2).daysLeft, -2);
+      expect(p.currentStage, ProjectStage.productionApplied);
+      expect(p.reached(ProjectStage.closedTesting), isFalse);
+      expect(p.daysInStage(now: DateTime(2026, 1, 23, 18)), 3);
+    });
+
+    test('testing day N today: test started N-1 days ago, day 14 follows', () {
+      final now = DateTime(2026, 12, 26, 15, 30);
+      final p = ProjectModel.fromMap({}).withTestingDay(5, now: now);
+      expect(p.testingStart, DateTime(2026, 12, 22));
+      expect(p.testingLastDay, DateTime(2027, 1, 4));
+      expect(p.testingDay(now: now), 5);
+      expect(p.testingDay(now: DateTime(2027, 1, 4, 9)), 14);
+      expect(p.testingDayAtUpdate, 5);
+      expect(p.testingUpdateDate, now);
+      expect(p.currentStage, ProjectStage.closedTesting);
+      expect(p.needsAttention(now: DateTime(2027, 1, 2)), isFalse);
+      expect(p.needsAttention(now: DateTime(2027, 1, 3)), isTrue); // day 13
+
+      final removed = p.withTestingDay(null);
+      expect(removed.testingStart, isNull);
+      expect(removed.testingDayAtUpdate, isNull);
+    });
+
+    test('older projects get their test start from the testing day', () {
+      final p = ProjectModel.fromMap({
+        'testingDayAtUpdate': 4,
+        'testingUpdateDate': Timestamp.fromDate(DateTime(2026, 3, 10, 20)),
+      });
+      expect(p.testingStart, DateTime(2026, 3, 7));
+      final cached = ProjectModel.fromJsonDb(
+        ProjectModel.fromMap({
+          'id': 'old',
+          'testingDayAtUpdate': 4,
+          'testingUpdateDate': Timestamp.fromDate(DateTime(2026, 3, 10)),
+        }).toJsonDb()..['stageDates'] = '{}',
+      );
+      expect(cached.testingStart, DateTime(2026, 3, 7));
+    });
+
+    test('IARC finishes the project and becomes the end date', () {
+      final released = ProjectModel.fromMap({}).withStageDate(
+        ProjectStage.released,
+        DateTime(2026, 5, 1),
+      );
+      expect(released.daysWaitingForIarc(now: DateTime(2026, 5, 7)), 6);
+      expect(released.needsAttention(now: DateTime(2026, 5, 7)), isFalse);
+      expect(released.needsAttention(now: DateTime(2026, 5, 8)), isTrue);
+
+      final done = released.withStageDate(
+        ProjectStage.iarcReceived,
+        DateTime(2026, 5, 4),
+      );
+      expect(done.isActive, isFalse);
+      expect(done.endDate, DateTime(2026, 5, 4));
+      expect(done.daysWaitingForIarc(), isNull);
+      expect(done.currentStage, ProjectStage.iarcReceived);
+    });
+
+    test('stages, amount and package survive Firestore and SQLite', () {
+      final p = ProjectModel.fromMap({'id': 's'})
+          .copyWith(amountPkr: 45000, packageName: 'com.tippora.app')
+          .withStageDate(ProjectStage.appSubmitted, DateTime(2026, 2, 1))
+          .withStageDate(ProjectStage.productionGranted, DateTime(2026, 3, 1));
+      final map = p.toMap();
+      expect(map['stage'], 'productionGranted');
+      // Unset stages are written as null, so a cleared one is cleared in
+      // the cloud too (the save merges).
+      expect((map['stageDates'] as Map).containsKey('released'), isTrue);
+      expect((map['stageDates'] as Map)['released'], isNull);
+
+      final cloud = ProjectModel.fromMap(map);
+      expect(cloud.toMap(), map);
+      expect(cloud.amountPkr, 45000);
+
+      final db = ProjectModel.fromJsonDb(p.toJsonDb());
+      expect(db.toJsonDb(), p.toJsonDb());
+      expect(db.stageDates, p.stageDates);
+      expect(db.copyWith(clearAmount: true).amountPkr, isNull);
     });
   });
 }

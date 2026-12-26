@@ -15,6 +15,8 @@ class ProjectTable {
         id TEXT PRIMARY KEY,
         appName TEXT NOT NULL,
         owner TEXT NOT NULL,
+        packageName TEXT NOT NULL DEFAULT '',
+        amountPkr INTEGER,
         email TEXT NOT NULL,
         password TEXT NOT NULL,
         keystorePassword TEXT NOT NULL,
@@ -22,6 +24,7 @@ class ProjectTable {
         createdAt TEXT NOT NULL,
         endDate TEXT NOT NULL,
         paymentStatus TEXT NOT NULL,
+        stageDates TEXT NOT NULL DEFAULT '{}',
         testingDayAtUpdate INTEGER,
         testingUpdateDate TEXT,
         updatedAt TEXT,
@@ -54,6 +57,41 @@ class ProjectTable {
       'INSERT INTO $tableName ($columns) SELECT $columns FROM $old',
     );
     await db.execute('DROP TABLE $old');
+  }
+
+  /// v26: package name, amount and stage dates. Each row's stage dates are
+  /// filled in from its testing day (as the model reads it), so a row read
+  /// and written back stays identical and the sync can mark it synced.
+  static Future<void> migrateV26(Database db) async {
+    final info = await db.rawQuery('PRAGMA table_info($tableName)');
+    if (info.isEmpty) return;
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'packageName',
+      "TEXT NOT NULL DEFAULT ''",
+    );
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'amountPkr',
+      'INTEGER',
+    );
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'stageDates',
+      "TEXT NOT NULL DEFAULT '{}'",
+    );
+    for (final row in await db.query(tableName)) {
+      final dates = ProjectModel.fromJsonDb(row).toJsonDb()['stageDates'];
+      await db.update(
+        tableName,
+        {'stageDates': dates},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
   }
 
   /// --- VISIBLE PROJECTS (newest first) ---

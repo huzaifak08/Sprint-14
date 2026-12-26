@@ -374,3 +374,136 @@ exports.sweepCalls = onSchedule(
     if (closed) logger.info('Stuck calls closed', { closed });
   },
 );
+
+// ------------------------------------------------------------- projects
+// The owner's client projects (users/{uid}/projects): daily reminders, and
+// the endpoint the scheduled Claude task reports Google Play and IARC
+// emails to (see PROJECTS_SETUP.md). Logic in src/projects.js.
+const projects = require('./src/projects');
+const crypto = require('node:crypto');
+
+const PROJECTS_API_KEY = defineSecret('PROJECTS_API_KEY');
+
+/** Every client project, with its id and its owner's uid. */
+async function allProjects(db) {
+  const snap = await db.collectionGroup('projects').get();
+  return snap.docs
+    .filter((d) => d.ref.parent.parent?.parent?.id === 'users')
+    .map((d) => ({ ...d.data(), id: d.id, ownerId: d.ref.parent.parent.id, ref: d.ref }));
+}
+
+/** Daily at 10:00 Pakistan time: testing day 13/14 and late IARC. */
+exports.projectReminders = onSchedule(
+  { schedule: '0 10 * * *', timeZone: projects.TIME_ZONE },
+  async () => {
+    const db = getFirestore();
+    const now = new Date();
+    let sent = 0;
+    for (const project of await allProjects(db)) {
+      for (const r of projects.remindersFor(project, now)) {
+        const written = await sendNotification(db, {
+          id: r.key,
+          eventId: r.key,
+          userId: project.ownerId,
+          kind: r.kind,
+          title: r.title,
+          body: r.body,
+          data: { projectId: project.id, appName: project.appName || '' },
+          appDrawn: true,
+        });
+        if (written) sent += 1;
+      }
+    }
+    if (sent) logger.info('Project reminders sent', { sent });
+  },
+);
+
+/** Whether [header] is "Bearer <key>" (compared in constant time). */
+function hasProjectsKey(header) {
+  const key = PROJECTS_API_KEY.value().trim();
+  const given = String(header || '').replace(/^Bearer\s+/i, '').trim();
+  if (!key || !given) return false;
+  const hash = (s) => crypto.createHash('sha256').update(s).digest();
+  return crypto.timingSafeEqual(hash(key), hash(given));
+}
+
+/**
+ * Called by the scheduled Claude task (Authorization: Bearer <key>), POST
+ * JSON:
+ *  - { action: 'waiting' } -> { projects: [...] }: what to look for in the
+ *    inbox. Only names, package names and client addresses, never
+ *    passwords or backup codes.
+ *  - { action: 'report', type: 'productionAccess', packageName, emailDate,
+ *    messageId } or { action: 'report', type: 'iarc', appName, to,
+ *    storefront, emailDate, messageId } -> { status, ... }: moves the
+ *    project on and notifies the owner. Reporting the same email again
+ *    changes nothing ('already').
+ */
+exports.projectEmails = onRequest({ secrets: [PROJECTS_API_KEY] }, async (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'POST only' });
+    return;
+  }
+  if (!hasProjectsKey(req.get('Authorization'))) {
+    res.status(401).json({ error: 'Bad key' });
+    return;
+  }
+  const body = req.body || {};
+  const db = getFirestore();
+  const all = await allProjects(db);
+
+  if (body.action === 'waiting') {
+    const waiting = all
+      .map(projects.waitingSummary)
+      .filter((p) => p.waitingFor.length);
+    res.json({ projects: waiting });
+    return;
+  }
+
+  if (body.action !== 'report') {
+    res.status(400).json({ error: 'Unknown action' });
+    return;
+  }
+
+  const match = projects.matchProject(all, body);
+  if (match.error) {
+    logger.info('Project email not matched', { type: body.type, error: match.error });
+    res.json({ status: match.error });
+    return;
+  }
+
+  const found = match.project;
+  const now = new Date();
+  // Read again in a transaction: the phone may have just changed it.
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(found.ref);
+    if (!snap.exists) return { status: 'no-match' };
+    const outcome = projects.applyReport({ ...snap.data(), id: snap.id }, body, now);
+    if (outcome.status === 'updated') tx.update(found.ref, outcome.fields);
+    return outcome;
+  });
+
+  if (result.status === 'updated') {
+    const note = projects.reportNotification(found, result.field);
+    const id = `project_${found.id}_${result.field}`;
+    await sendNotification(db, {
+      id,
+      eventId: id,
+      userId: found.ownerId,
+      kind: note.kind,
+      title: note.title,
+      body: note.body,
+      data: { projectId: found.id, appName: found.appName || '' },
+      appDrawn: true,
+    });
+  }
+  logger.info('Project email reported', {
+    projectId: found.id, type: body.type, status: result.status, messageId: body.messageId,
+  });
+  res.json({
+    status: result.status,
+    projectId: found.id,
+    appName: found.appName || '',
+    stage: result.stage || projects.currentStage(found),
+  });
+});

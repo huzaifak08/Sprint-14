@@ -53,6 +53,32 @@ class NotificationKind {
       Icons.logout_rounded,
       Colors.blueGrey,
     ),
+    // Client projects (functions/src/projects.js).
+    NotificationKind(
+      'project.testingLastDayTomorrow',
+      Icons.science_outlined,
+      Colors.orange,
+    ),
+    NotificationKind(
+      'project.applyForProduction',
+      Icons.send_rounded,
+      Colors.deepOrange,
+    ),
+    NotificationKind(
+      'project.productionGranted',
+      Icons.verified_outlined,
+      Colors.green,
+    ),
+    NotificationKind(
+      'project.iarcOverdue',
+      Icons.hourglass_bottom_rounded,
+      Colors.redAccent,
+    ),
+    NotificationKind(
+      'project.iarcReceived',
+      Icons.workspace_premium_outlined,
+      Colors.teal,
+    ),
   ];
 
   static const fallback = NotificationKind(

@@ -4,6 +4,7 @@ import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/models/project_model.dart';
 import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 import 'package:digital_munshi/views/projects_views/components/project_card.dart';
+import 'package:digital_munshi/views/projects_views/components/project_widgets.dart';
 import 'package:digital_munshi/views/projects_views/project_detail_view.dart';
 import 'package:digital_munshi/views/projects_views/project_form_view.dart';
 
@@ -51,6 +52,7 @@ class _ProjectsViewState extends ConsumerState<ProjectsView> {
             (q.isEmpty ||
                 p.appName.toLowerCase().contains(q) ||
                 p.owner.toLowerCase().contains(q) ||
+                p.packageName.contains(q) ||
                 p.email.toLowerCase().contains(q)))
           p,
     ];
@@ -222,6 +224,10 @@ class _SummaryHeader extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final active = projects.where((p) => p.isActive).length;
     final paid = projects.where((p) => p.isPaid).length;
+    int sum(Iterable<ProjectModel> list) =>
+        list.fold(0, (total, p) => total + (p.amountPkr ?? 0));
+    final totalAmount = sum(projects);
+    final paidAmount = sum(projects.where((p) => p.isPaid));
 
     return Container(
       padding: const EdgeInsets.all(22),
@@ -264,11 +270,26 @@ class _SummaryHeader extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             children: [
-              _Stat(label: "ACTIVE", value: active),
-              _Stat(label: "PAID", value: paid),
-              _Stat(label: "UNPAID", value: projects.length - paid),
+              _Stat(label: "ACTIVE", value: "$active"),
+              _Stat(label: "PAID", value: "$paid"),
+              _Stat(label: "UNPAID", value: "${projects.length - paid}"),
             ],
           ),
+          // Agreed amounts (projects without one count as 0).
+          if (totalAmount > 0) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _Stat(label: "TOTAL", value: formatPkr(totalAmount), small: true),
+                _Stat(label: "PAID", value: formatPkr(paidAmount), small: true),
+                _Stat(
+                  label: "UNPAID",
+                  value: formatPkr(totalAmount - paidAmount),
+                  small: true,
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -277,8 +298,11 @@ class _SummaryHeader extends StatelessWidget {
 
 class _Stat extends StatelessWidget {
   final String label;
-  final int value;
-  const _Stat({required this.label, required this.value});
+  final String value;
+
+  /// Smaller figures, for amounts.
+  final bool small;
+  const _Stat({required this.label, required this.value, this.small = false});
 
   @override
   Widget build(BuildContext context) {
@@ -294,12 +318,17 @@ class _Stat extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              "$value",
-              style: TextStyle(
-                color: cs.onPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: TextStyle(
+                  color: cs.onPrimary,
+                  fontSize: small ? 13 : 18,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ),
             Text(

@@ -7,6 +7,7 @@ import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/project_table.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/project_model.dart';
+import 'package:digital_munshi/models/project_stage.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/services/backup_code_scanner_service.dart';
 import 'package:digital_munshi/services/project_pdf_service.dart';
@@ -134,6 +135,36 @@ class ProjectNotifier extends _$ProjectNotifier {
     await ProjectTable.save(local);
     syncPending();
   }
+
+  /// --- 2b. Stage dates ---
+  /// Sets the date [stage] was reached, or clears it when [date] is null.
+  Future<void> setStageDate(
+    String id,
+    ProjectStage stage,
+    DateTime? date,
+  ) async {
+    final project = await _find(id);
+    if (project == null) return;
+    await saveProject(project.withStageDate(stage, date));
+  }
+
+  /// Marks [stage] reached today, unless it already was (a notification
+  /// button pressed twice, or the stage set from another device).
+  Future<void> markReached(String id, ProjectStage stage) async {
+    final project = await _find(id);
+    if (project == null || project.reached(stage)) return;
+    await saveProject(project.withStageDate(stage, DateTime.now()));
+  }
+
+  /// Records that today is day [day] of the closed test (null removes it).
+  Future<void> setTestingDay(String id, int? day) async {
+    final project = await _find(id);
+    if (project == null) return;
+    await saveProject(project.withTestingDay(day));
+  }
+
+  Future<ProjectModel?> _find(String id) async =>
+      (await future).where((p) => p.id == id).firstOrNull;
 
   /// --- 3. Delete Project (Soft Delete until uploaded) ---
   Future<void> deleteProject(String id) async {

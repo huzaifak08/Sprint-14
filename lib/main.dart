@@ -18,6 +18,8 @@ import 'package:digital_munshi/services/chat_backup/backup_task.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/services/calls/call_pushes.dart';
+import 'package:digital_munshi/services/project_notifications.dart';
+import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 import 'package:digital_munshi/services/routes_service.dart';
 import 'package:digital_munshi/views/call_views/call_host.dart';
 import 'package:digital_munshi/views/auth/sign_in_view.dart';
@@ -35,6 +37,8 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
 Future<void> _handleBackgroundPush(Map<String, dynamic> data) async {
   // A call with the app closed rings as the call notification.
   if (await CallPushes.handleInBackground(data)) return;
+  // Project reminders: drawn by the app (the day-14 one has a button).
+  if (await ProjectNotifications.showPush(data)) return;
   await markChatDelivered(data);
   // Android: a chat message's notification is drawn here (Reply, Mark as
   // read); the push itself carries only data.
@@ -74,6 +78,13 @@ void main() async {
       await Workmanager().initialize(chatBackupDispatcher);
     } catch (_) {}
   }
+
+  // "Mark as applied" on a project reminder goes through the app's
+  // projects while it runs (cache, screen and upload together).
+  ProjectNotifications.inApp = (projectId, stage) => AppProviderContainer
+      .instance
+      .read(projectProvider.notifier)
+      .markReached(projectId, stage);
 
   // A single provider container for the whole app. Non-widget code
   // (e.g. background handlers) reads the same instance.

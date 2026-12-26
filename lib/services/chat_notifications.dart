@@ -9,6 +9,7 @@ import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/clients/notifications/notification_cloud_service.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/chat_model.dart';
+import 'package:digital_munshi/services/project_notifications.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/widgets.dart';
@@ -293,6 +294,9 @@ abstract final class ChatNotifications {
   /// app or in the background. Returns false for other notifications or
   /// taps (opening the chat is the app's part).
   static Future<bool> handleAction(NotificationResponse response) async {
+    // Every notification button comes through here (the background entry
+    // point is shared): a project reminder's is handled by its own code.
+    if (await ProjectNotifications.handleAction(response)) return true;
     final target = targetOf(response.payload);
     final action = response.actionId;
     if (target == null || (action != actionReply && action != actionRead)) {

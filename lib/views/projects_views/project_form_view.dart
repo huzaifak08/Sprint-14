@@ -25,12 +25,16 @@ class ProjectFormView extends ConsumerStatefulWidget {
 }
 
 class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
-  static const _defaultDuration = Duration(days: 30);
-
   final _formKey = GlobalKey<FormState>();
   late final ProjectModel? _initial = widget.project;
   late final _appName = TextEditingController(text: _initial?.appName);
   late final _owner = TextEditingController(text: _initial?.owner);
+  late final _packageName = TextEditingController(
+    text: _initial?.packageName,
+  );
+  late final _amount = TextEditingController(
+    text: _initial?.amountPkr?.toString(),
+  );
   late final _email = TextEditingController(text: _initial?.email);
   late final _password = TextEditingController(text: _initial?.password);
   late final _keystore = TextEditingController(
@@ -39,13 +43,13 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
   late final _backupCodes = TextEditingController(
     text: _initial?.backupCodes.join('\n'),
   );
+  // Today's testing day (worked out from the test's start), so the field
+  // stays right however long ago it was entered.
   late final _testingDay = TextEditingController(
-    text: _initial?.testingDayAtUpdate?.toString(),
+    text: _initial?.testingDay()?.toString(),
   );
 
   late DateTime _startDate = _initial?.createdAt ?? _today();
-  late DateTime _endDate =
-      _initial?.endDate ?? _startDate.add(_defaultDuration);
   late PaymentStatus _payment = _initial?.paymentStatus ?? PaymentStatus.unpaid;
   bool _showPassword = false;
   bool _showKeystore = false;
@@ -63,6 +67,8 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
     for (final c in [
       _appName,
       _owner,
+      _packageName,
+      _amount,
       _email,
       _password,
       _keystore,
@@ -184,16 +190,13 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
     );
   }
 
-  Future<void> _pickDate({required bool isStart}) async {
-    // Legacy rows may end before they start; never open below the minimum.
-    final current = isStart || _endDate.isAfter(_startDate)
-        ? (isStart ? _startDate : _endDate)
-        : _startDate;
+  Future<void> _pickStartDate() async {
+    final current = _startDate;
     final picked = await showDatePicker(
       context: context,
       builder: glassDialogBuilder,
       initialDate: current,
-      firstDate: isStart ? DateTime(2000) : _startDate,
+      firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
     if (picked == null || !mounted) return;
@@ -206,14 +209,7 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
       current.minute,
       current.second,
     );
-    setState(() {
-      if (isStart) {
-        _startDate = date;
-        if (_endDate.isBefore(date)) _endDate = date.add(_defaultDuration);
-      } else {
-        _endDate = date;
-      }
-    });
+    setState(() => _startDate = date);
   }
 
   void _submit() {
@@ -221,7 +217,7 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
     if (!_formKey.currentState!.validate()) return;
 
     final testingDay = int.tryParse(_testingDay.text.trim());
-    final testingChanged = testingDay != _initial?.testingDayAtUpdate;
+    final testingChanged = testingDay != _initial?.testingDay();
 
     final base =
         _initial ??
@@ -234,27 +230,27 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
           keystorePassword: '',
           backupCodes: const [],
           createdAt: _startDate,
-          endDate: _endDate,
+          // Replaced by the date IARC's email comes.
+          endDate: _startDate,
           paymentStatus: PaymentStatus.unpaid,
         );
 
-    final project = base.copyWith(
+    final amount = int.tryParse(_amount.text.replaceAll(',', '').trim());
+    var project = base.copyWith(
       appName: _appName.text.trim(),
       owner: _owner.text.trim(),
+      packageName: _packageName.text.trim().toLowerCase(),
+      amountPkr: amount,
+      clearAmount: amount == null,
       email: _email.text.trim(),
       password: _password.text,
       keystorePassword: _keystore.text,
       backupCodes: splitBackupCodes(_backupCodes.text),
       createdAt: _startDate,
-      endDate: _endDate,
       paymentStatus: _payment,
-      clearTesting: testingDay == null,
-      testingDayAtUpdate: testingDay,
-      // Stamp the date only when the day actually changes.
-      testingUpdateDate: testingDay != null && testingChanged
-          ? DateTime.now()
-          : null,
     );
+    // Only when the day was changed: re-saving keeps the test's start.
+    if (testingChanged) project = project.withTestingDay(testingDay);
 
     // Not awaited: offline the write applies locally at once and completes
     // only when uploaded. A rejection still surfaces as a toast.
@@ -308,6 +304,14 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
               label: "Owner",
               icon: Icons.person_rounded,
               validator: _required("Owner"),
+            ),
+            _field(
+              controller: _packageName,
+              label: "Package name (optional)",
+              hint: "com.example.app",
+              icon: Icons.inventory_2_outlined,
+              keyboardType: TextInputType.url,
+              validator: _validatePackage,
             ),
             const ProjectSectionLabel("Client account"),
             _field(
@@ -371,37 +375,36 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
             ),
             _BackupCodesStatus(controller: _backupCodes),
             const ProjectSectionLabel("Timeline"),
-            Row(
-              children: [
-                Expanded(
-                  child: _DateTile(
-                    label: "Start date",
-                    date: _startDate,
-                    onTap: () => _pickDate(isStart: true),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _DateTile(
-                    label: "End date",
-                    date: _endDate,
-                    onTap: () => _pickDate(isStart: false),
-                  ),
-                ),
-              ],
+            _DateTile(
+              label: "Start date (account created)",
+              date: _startDate,
+              onTap: _pickStartDate,
             ),
             const SizedBox(height: 14),
             _field(
               controller: _testingDay,
-              label: "Testing day (optional)",
+              label: "Today's testing day (optional)",
+              hint: "e.g. 5 if today is day 5 of closed testing",
               icon: Icons.science_outlined,
               keyboardType: TextInputType.number,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(3),
               ],
+              bottomPadding: 6,
             ),
+            TestingDayPreview(controller: _testingDay),
             const ProjectSectionLabel("Payment"),
+            _field(
+              controller: _amount,
+              label: "Agreed amount, PKR (optional)",
+              icon: Icons.payments_outlined,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(9),
+              ],
+            ),
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<PaymentStatus>(
@@ -456,6 +459,16 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
         ),
       ),
     );
+  }
+
+  static final _packagePattern = RegExp(
+    r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$',
+  );
+
+  static String? _validatePackage(String? v) {
+    final value = (v ?? '').trim().toLowerCase();
+    if (value.isEmpty || _packagePattern.hasMatch(value)) return null;
+    return "Use the Play package name, e.g. com.example.app";
   }
 
   static FormFieldValidator<String> _required(String label) =>

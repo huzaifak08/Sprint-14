@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:digital_munshi/helpers/backup_code_parser.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/project_model.dart';
+import 'package:digital_munshi/models/project_stage.dart';
 
 /// Builds a one-page A4 PDF of a project and opens the share sheet.
 ///
@@ -200,32 +201,39 @@ class ProjectPdfService {
   }
 
   pw.Widget _statTiles(ProjectModel p) {
-    final days = p.daysLeft;
-    final (String status, PdfColor statusColor) = days < 0
-        ? ('Ended', _muted)
-        : days == 0
-        ? ('Ends today', _amber)
-        : (
-            '$days ${days == 1 ? 'day' : 'days'} left',
-            days <= 3 ? _amber : _primary,
-          );
-    final testingDate = p.testingUpdateDate;
+    final stage = p.currentStage;
+    final finished = p.finishedAt;
+    final testingDay = p.testingDay();
+    final testingStart = p.testingStart;
+    final inStage = p.daysInStage();
 
     final tiles = [
       _tile('START DATE', _date(p.createdAt), _weekday(p.createdAt)),
-      _tile('END DATE', _date(p.endDate), _weekday(p.endDate)),
+      finished == null
+          ? _tile('END DATE', '-', 'When IARC arrives')
+          : _tile('END DATE', _date(finished), _weekday(finished)),
       _tile(
-        'STATUS',
-        status,
-        days < 0
-            ? '${-days} ${days == -1 ? 'day' : 'days'} ago'
-            : 'In progress',
-        valueColor: statusColor,
+        'STAGE',
+        stage.label,
+        stage == ProjectStage.iarcReceived
+            ? 'Done'
+            : inStage == 0
+            ? 'Since today'
+            : '$inStage ${inStage == 1 ? 'day' : 'days'} so far',
+        valueColor: finished != null
+            ? _muted
+            : p.needsAttention()
+            ? _amber
+            : _primary,
       ),
       _tile(
         'TESTING DAY',
-        p.testingDayAtUpdate == null ? '-' : 'Day ${p.testingDayAtUpdate}',
-        testingDate == null ? 'Not tracked' : 'Updated ${_date(testingDate)}',
+        testingDay == null || stage != ProjectStage.closedTesting
+            ? '-'
+            : 'Day $testingDay',
+        testingStart == null
+            ? 'Not started'
+            : 'Started ${_date(testingStart)}',
       ),
     ];
 
