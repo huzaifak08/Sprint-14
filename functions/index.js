@@ -439,7 +439,7 @@ function hasProjectsKey(header) {
  *    project on and notifies the owner. Reporting the same email again
  *    changes nothing ('already').
  */
-exports.projectEmails = onRequest({ secrets: [PROJECTS_API_KEY] }, async (req, res) => {
+exports.projectEmails = onRequest({ secrets: [PROJECTS_API_KEY], invoker: 'public' }, async (req, res) => {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'POST only' });
     return;
