@@ -1,0 +1,107 @@
+name: Web
+
+# The website (Firebase Hosting). Separate from deploy.yml, the Android
+# release. See docs/WEB_PLAN.md.
+#
+# Every push to the web branch is checked, tested, built and put on one fixed
+# preview link. It goes LIVE only when the pushed commit's message starts with
+# "publish web:", which is used only when the owner asks to publish.
+on:
+  push:
+    branches:
+      - staging-ai-db58x7
+    paths-ignore:
+      - "**.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web
+  cancel-in-progress: false
+
+env:
+  # Pinned: newer Flutter can't use pubspec.lock (see docs/WEB_PLAN.md).
+  FLUTTER_VERSION: 3.47.9
+  FIREBASE_PROJECT: sprint14-d3ab2
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test test
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+
+      # Firebase Hosting serves the project's public web config itself.
+      - name: Get the public web API key
+        run: |
+          curl -fsS --retry 3 "https://$FIREBASE_PROJECT.web.app/__/firebase/init.json" -o "$RUNNER_TEMP/init.json"
+          key=$(jq -er --arg p "$FIREBASE_PROJECT" 'select(.projectId == $p) | .apiKey' "$RUNNER_TEMP/init.json")
+          echo "FIREBASE_WEB_API_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: >
+          flutter build web --release --no-wasm-dry-run
+          -t lib/web/main_web.dart
+          --dart-define=FIREBASE_WEB_API_KEY="$FIREBASE_WEB_API_KEY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: build/web
+          retention-days: 7
+
+  deploy:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: build/web
+
+      - name: Deploy to Firebase Hosting
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SA_LIVE }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$SERVICE_ACCOUNT" ]; then
+            echo "::error::The FIREBASE_SA_LIVE secret is missing."
+            exit 1
+          fi
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/key.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          printf '%s' "$SERVICE_ACCOUNT" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset SERVICE_ACCOUNT
+
+          firebase() {
+            npx --yes firebase-tools@16.0.1 "$@" \
+              --project "$FIREBASE_PROJECT" --config firebase.web.json --non-interactive
+          }
+          case "$MESSAGE" in
+            "publish web:"*) firebase deploy --only hosting ;;
+            *) firebase hosting:channel:deploy preview --expires 30d --no-authorized-domains ;;
+          esac

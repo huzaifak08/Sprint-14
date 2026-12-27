@@ -3,7 +3,7 @@
 Read this first in any session that works on the web version. Keep it up to
 date with progress and new decisions.
 
-**Status:** step 1 planned, waiting for approval. No web code yet.
+**Status:** step 1 built, waiting for the owner's review of the preview.
 
 ## Decisions (from the owner)
 
@@ -84,12 +84,25 @@ date with progress and new decisions.
 - Loading the user profile (`CurrentUserNotifier`) can write a push token to
   the profile. Web must skip that.
 
-## Proposed for step 1 (not approved yet)
-- Separate entry point `lib/web/main_web.dart`, so `lib/main.dart` and the
-  Android build stay untouched.
-- Separate `firebase.web.json` for Hosting, so a plain `firebase deploy` from
-  the owner's PC never publishes the website.
-- Workflow `web.yml`: analyze, test, build, deploy to one fixed preview
-  channel. Live deploy only on a commit marked for publishing.
-- The sign-in page only signs in and shows the account. It reads and writes no
-  Firestore data.
+## Step 1: how it works
+- Entry point `lib/web/main_web.dart`; web code lives in `lib/web/`, tests in
+  `test/web/`. `lib/main.dart` and the Android build are untouched.
+- `firebase.web.json` holds the Hosting config, apart from `firebase.json`, so
+  a plain `firebase deploy` from the owner's PC never publishes the website.
+- `.github/workflows/web.yml`: every push to `staging-ai-db58x7` is analyzed,
+  tested, built and deployed to one fixed preview channel (`preview`). It goes
+  live only when the pushed commit's message starts with `publish web:`. Use
+  that only after the owner says "publish".
+- The public web API key isn't in the repo: the workflow reads it from the
+  project's own `/__/firebase/init.json` and passes it to the build.
+- `web/index.html` lists Firebase parts that aren't downloaded
+  (`flutterfire_ignore_scripts`). Step 2 must take `firestore`, `storage` and
+  `functions` off that list.
+- Signing in reads and writes no Firestore data.
+
+## Decisions for step 1 (defaults the owner accepted)
+- Sign-in only, no sign-up on web. A Google account that is new to the app is
+  signed out again and told to start in the phone app (Firebase has created an
+  empty login for it by then; no profile).
+- Opens in the Glass theme; light and dark can come later.
+- Stays signed in after the browser closes.

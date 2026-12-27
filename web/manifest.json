@@ -3,10 +3,10 @@
     "short_name": "Munshi",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#1F56D6",
-    "theme_color": "#4285F4",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#05060A",
+    "theme_color": "#05060A",
+    "description": "Your ledger, shared event expenses and small-business books.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {
