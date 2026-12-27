@@ -3,6 +3,7 @@ import 'dart:developer' as dev;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:digital_munshi/services/auth_service.dart';
+import 'package:digital_munshi/web/browser/browser.dart';
 
 /// The signed-in account, as the web pages show it.
 @immutable
@@ -30,10 +31,12 @@ abstract class WebAuth {
   Future<void> signInWithGoogle();
   Future<void> resetPassword(String email);
   Future<void> signOut();
+
+  /// Checks again whether the email is verified; true once it is.
+  Future<bool> checkVerified();
 }
 
-/// [WebAuth] with Firebase. Only uses Firebase Auth: no Firestore reads or
-/// writes. Email sign-in goes through the phone app's [AuthService], so the
+/// [WebAuth] with Firebase. Email sign-in goes through the phone app's [AuthService], so the
 /// rules and messages are the same.
 class FirebaseWebAuth implements WebAuth {
   final FirebaseAuth _auth;
@@ -46,8 +49,13 @@ class FirebaseWebAuth implements WebAuth {
   /// be an existing one.
   bool _checkingGoogle = false;
 
+  String? _shownUid;
+
   FirebaseWebAuth(this._auth) {
     _auth.authStateChanges().listen((user) {
+      // Signed out, or another account signed in from another tab: start
+      // over, so nothing of the old account stays in memory.
+      if (_shownUid != null && user?.uid != _shownUid) return reloadPage();
       if (!_checkingGoogle) _show(user);
       _ready.value = true;
     });
@@ -60,6 +68,7 @@ class FirebaseWebAuth implements WebAuth {
   ValueListenable<bool> get ready => _ready;
 
   void _show(User? user) {
+    _shownUid = user?.uid;
     if (user == null) {
       _account.value = null;
       return;
@@ -107,8 +116,16 @@ class FirebaseWebAuth implements WebAuth {
   @override
   Future<void> resetPassword(String email) => _service.resetPassword(email);
 
+  /// The page then reloads, which empties everything kept in memory.
   @override
   Future<void> signOut() => _auth.signOut();
+
+  @override
+  Future<bool> checkVerified() async {
+    final verified = await _service.checkEmailVerified();
+    if (verified) _show(_auth.currentUser);
+    return verified;
+  }
 }
 
 /// What to tell the user when Google's window fails with [code]; null when

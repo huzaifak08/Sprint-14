@@ -90,6 +90,7 @@ class NotificationCloudService {
 
   //* Get Device Token:
   Future<String?> getDeviceToken() async {
+    if (kIsWeb) return null; // the web version has no push notifications
     return _firebaseMessaging.getToken();
   }
 

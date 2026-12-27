@@ -37,23 +37,7 @@ class LocalCacheManager {
     return openDatabase(
       path,
       version: 26, // Increment version number when schema changes
-      onCreate: (db, version) async {
-        await ProjectTable.createTable(db);
-        await LedgerTable.createTable(db);
-        await UserTable.createTable(db);
-        await BusinessTable.createTable(db);
-        await ProductTable.createTable(db);
-        await SaleTable.createTable(db);
-        await ExpenseTable.createTable(db);
-        await ParticipantTable.createTable(db);
-        await NotificationTable.createTable(db);
-        await SettingsTable.createTable(db);
-        await EventLedgerTable.createTable(db);
-        await EventParticipantTable.createTable(db);
-        await EventTransactionTable.createTable(db);
-        await SettlementMilestoneTable.createTable(db);
-        await SavingsEntryTable.createTable(db);
-      },
+      onCreate: (db, version) => createTables(db),
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 14) {
           dev.log(
@@ -166,6 +150,26 @@ class LocalCacheManager {
         }
       },
     );
+  }
+
+  /// Creates every table with the current schema (new installs, and each
+  /// visit on web).
+  static Future<void> createTables(Database db) async {
+    await ProjectTable.createTable(db);
+    await LedgerTable.createTable(db);
+    await UserTable.createTable(db);
+    await BusinessTable.createTable(db);
+    await ProductTable.createTable(db);
+    await SaleTable.createTable(db);
+    await ExpenseTable.createTable(db);
+    await ParticipantTable.createTable(db);
+    await NotificationTable.createTable(db);
+    await SettingsTable.createTable(db);
+    await EventLedgerTable.createTable(db);
+    await EventParticipantTable.createTable(db);
+    await EventTransactionTable.createTable(db);
+    await SettlementMilestoneTable.createTable(db);
+    await SavingsEntryTable.createTable(db);
   }
 
   /// Adds [column] to [table] unless it already exists (tables rebuilt by an

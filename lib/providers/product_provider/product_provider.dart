@@ -1,4 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
@@ -58,7 +59,10 @@ class ProductNotifier extends _$ProductNotifier {
     if (user == null) return;
 
     try {
-      if (!await isOnline()) return;
+      if (!await isOnline()) {
+        CloudLoads.failed(CloudLoads.products(businessId));
+        return;
+      }
 
       // 1. Push local changes first so the fetch already contains them.
       await syncPending(businessId);
@@ -103,7 +107,9 @@ class ProductNotifier extends _$ProductNotifier {
       });
 
       state = AsyncValue.data(await ProductTable.getAllProducts(businessId));
+      CloudLoads.done(CloudLoads.products(businessId));
     } catch (e) {
+      CloudLoads.failed(CloudLoads.products(businessId));
       dev.log("Silent Product Sync Failed: $e", name: "ProductProvider");
     }
   }

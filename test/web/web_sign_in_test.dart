@@ -3,6 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:digital_munshi/models/business_model.dart';
+import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
 import 'package:digital_munshi/web/web_app.dart';
 import 'package:digital_munshi/web/web_auth.dart';
@@ -41,13 +45,33 @@ class _FakeAuth implements WebAuth {
 
   @override
   Future<void> signOut() async => account.value = null;
+
+  /// Whether the email has been verified meanwhile.
+  bool verifiedNow = false;
+
+  @override
+  Future<bool> checkVerified() async {
+    if (verifiedNow) _signedIn();
+    return verifiedNow;
+  }
+}
+
+/// The dashboard has its own tests; here it only has to open.
+class _NoBusinesses extends BusinessNotifier {
+  @override
+  Future<List<BusinessModel>> build() async => [];
 }
 
 Future<void> _open(WidgetTester tester, WebAuth? auth, {Size? size}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size ?? const Size(1280, 800);
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(WebApp(auth: auth));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [businessProvider.overrideWith(_NoBusinesses.new)],
+      child: WebApp(auth: auth),
+    ),
+  );
   await tester.pump();
 }
 
@@ -77,6 +101,7 @@ Future<void> _loadRoboto() async {
 
 void main() {
   setUpAll(_loadRoboto);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('signs in, shows the account, signs out', (tester) async {
     final auth = _FakeAuth();
@@ -86,6 +111,9 @@ void main() {
     await _settle(tester);
 
     expect(auth.calls, ['signIn ali@mail.com']);
+
+    await tester.tap(find.byTooltip('Account'));
+    await _settle(tester);
     expect(find.text('ali@mail.com'), findsOneWidget);
     expect(find.text('Ali'), findsOneWidget);
 
@@ -115,7 +143,7 @@ void main() {
     auth.failure = null;
     await tester.tap(find.text('Continue with Google'));
     await _settle(tester);
-    expect(find.text('Ali'), findsOneWidget);
+    expect(find.byTooltip('Account'), findsOneWidget);
   });
 
   testWidgets('sends a password reset', (tester) async {
@@ -130,6 +158,20 @@ void main() {
     expect(find.textContaining('a reset link is on its way'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5)); // the toast's timer
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('an unverified account waits until it is verified', (
+    tester,
+  ) async {
+    final auth = _FakeAuth().._signedIn(verified: false);
+    await _open(tester, auth);
+    await tester.tap(find.text("I've verified it"));
+    await _settle(tester);
+    expect(find.textContaining('Not verified yet'), findsOneWidget);
+    auth.verifiedNow = true;
+    await tester.tap(find.text("I've verified it"));
+    await _settle(tester);
+    expect(find.byTooltip('Account'), findsOneWidget);
   });
 
   testWidgets('fits a small phone and says when it could not start', (

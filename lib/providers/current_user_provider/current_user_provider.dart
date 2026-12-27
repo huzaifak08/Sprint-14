@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/user_table.dart';
 import 'package:digital_munshi/models/user_model.dart';
@@ -73,11 +75,13 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
         if (ref.read(authControllerProvider).value?.uid != uid) return null;
         await UserTable.saveUser(cloudUser.copyWith(isSynced: true));
         state = AsyncData(cloudUser);
+        CloudLoads.done(CloudLoads.user);
         return cloudUser;
       }
     } catch (e) {
       dev.log("Sync Error: $e", name: "CurrentUserProvider");
     }
+    CloudLoads.failed(CloudLoads.user);
     return null;
   }
 
@@ -86,6 +90,7 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
   Future<UserModel?> _createMissingProfile(String uid) async {
     final fbUser = FirebaseAuth.instance.currentUser;
     if (fbUser == null || fbUser.uid != uid) return null;
+    if (kIsWeb) return null; // opening the web version never writes
     // Offline, a missing cached doc doesn't mean it's missing on the server.
     if (!await isOnline()) return null;
 

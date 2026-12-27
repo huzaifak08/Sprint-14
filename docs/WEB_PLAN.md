@@ -3,8 +3,8 @@
 Read this first in any session that works on the web version. Keep it up to
 date with progress and new decisions.
 
-**Status:** step 1 done (owner checked the preview). Step 2 planned, waiting for
-approval.
+**Status:** step 1 done (owner checked the preview). Step 2 built, waiting for
+the owner to check the preview. Editing starts in step 3.
 
 ## Decisions (from the owner)
 
@@ -102,9 +102,7 @@ approval.
 - The public web API key isn't in the repo: the workflow asks Firebase
   for it with the deploy key (`apps:sdkconfig`) and passes it to the build.
 - `web/index.html` lists Firebase parts that aren't downloaded
-  (`flutterfire_ignore_scripts`). Step 2 must take `firestore`, `storage` and
-  `functions` off that list.
-- Signing in reads and writes no Firestore data.
+  (`flutterfire_ignore_scripts`): only `messaging`, since step 2.
 
 ## Decisions for step 1 (defaults the owner accepted)
 - Sign-in only, no sign-up on web. A Google account that is new to the app is
@@ -113,28 +111,50 @@ approval.
 - Opens in the Glass theme; light and dark can come later.
 - Stays signed in after the browser closes.
 
-## Proposed for step 2 (not approved yet)
+## Step 2: how it works (approved, built)
 ### Storage
-- An in-memory `Database` written in Dart, set as `LocalCacheManager.database`
-  by the web entry point. Table classes and providers keep working as they are;
-  closing or reloading the page empties it. Any query it doesn't know throws,
-  rather than returning wrong data.
-- Tests run the same operations on it and on real SQLite (`sqflite_common_ffi`,
-  already a dev dependency) and compare the results.
+- `lib/web/storage/`: an in-memory `Database` in Dart, set as
+  `LocalCacheManager.database` by `main_web.dart`. Table classes and providers
+  work as they are; closing or reloading the page empties it. A query it
+  doesn't know throws, rather than returning wrong data.
+- `test/web/memory_database_test.dart` runs the same operations on it and on
+  real SQLite and compares the results. New SQL in a table class needs a case
+  there.
 - Rejected: `sqflite_common_ffi_web`. It bumps several locked packages, and its
   `sqlite3` dependency has a build hook that could add a native library to the
   Android app.
-### Small changes to shared code (behind `kIsWeb`, so no change on phones)
-- `getDeviceToken()` returns null on web: no push token is written.
-- Signing out skips calls, chat, reminders and presence.
-### Layout
-- Sidebar on desktop, drawer on phones. Top bar: business switcher, date range,
+- Signing out, or another account signing in from another tab, reloads the
+  page, so nothing of the old account stays in memory. That replaces the
+  planned `kIsWeb` branches in the phone's sign-out.
+- The browser keeps only the sign-in session and the ID of the last business.
+### Shared code that changed
+- `getDeviceToken()` returns null on web, and a missing profile isn't recreated
+  there: opening the page writes nothing.
+- `lib/cache/sync/cloud_loads.dart`: business, sale, product, expense and user
+  providers record whether their last download worked. The phone doesn't read it;
+  web needs it to tell "nothing there" from "not loaded" and "failed".
+- `LocalCacheManager.createTables` was taken out of `onCreate`; same tables.
+### Dashboard (`lib/web/dashboard/`)
+- Sidebar from 1000 px, drawer below. Pages of later steps are listed as "Soon".
+- Top bar: business switcher, period (today, month, year, all time, own dates),
   refresh, account menu. Search comes in step 3, with the lists it searches.
-- Cards: sales, profit, expenses, stock. Charts: revenue trend, and sales
-  against expenses. Reuses the phone's calculations, business time zone and
-  permissions, so the numbers match.
-- Read-only: no adding, editing or deleting until step 3.
-### Needed before editing arrives in step 3
+- Cards: sales, net profit, expenses, stock at cost with low / sold out counts.
+  Charts: sales trend, sales and expenses; each can be shown as a table.
+- Same maths as the phone, checked in `test/web/dashboard_figures_test.dart`.
+  Permissions decide what is shown and downloaded.
+- Refreshes on opening, on the button, and on coming back after 5 minutes.
+- A failed load shows an error, never zeros. A failed refresh keeps the figures
+  and says how old they are.
+- Doesn't fill in a business's missing time zone, as the phone does; it uses the
+  browser's until then.
+### Checked with
+- The built app in Chromium against local Auth and Firestore emulators with
+  made-up data and the real `firestore.rules`: owner on desktop and phone sizes,
+  salesman on desktop. No write requests, documents unchanged.
+
+## For step 3 (not planned in detail yet)
 - Providers save in memory first and upload in the background, and a failed
   upload is only logged. On web a reload would lose it, so step 3 needs a
   visible saved / not saved state and a warning before closing the page.
+- Signing out must wait for unsaved changes.
+- The sidebar must hide pages the role can't open.

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
@@ -50,7 +51,10 @@ class BusinessNotifier extends _$BusinessNotifier {
     try {
       // Offline, Firestore answers from its partial cache; skip so nothing
       // is mistaken for a remote deletion.
-      if (!await isOnline()) return;
+      if (!await isOnline()) {
+        CloudLoads.failed(CloudLoads.businesses);
+        return;
+      }
 
       final service = BusinessService(uid: uid);
 
@@ -90,12 +94,14 @@ class BusinessNotifier extends _$BusinessNotifier {
         result.toRemove,
       );
       state = AsyncData(result.visible);
+      CloudLoads.done(CloudLoads.businesses);
 
       // 4. Fire upstream data sync for pending local changes
       syncPending();
     } catch (e) {
       // A fetch cut off by signing out fails with permission-denied; expected.
       if (!_stillSignedInAs(uid)) return;
+      CloudLoads.failed(CloudLoads.businesses);
       dev.log(
         "Cloud Participant Workspace Fetch Error: $e",
         name: "BusinessProvider",

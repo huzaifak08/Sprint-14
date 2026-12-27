@@ -1,4 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
@@ -36,7 +37,10 @@ class ExpenseNotifier extends _$ExpenseNotifier {
     try {
       // Offline, Firestore answers from its partial cache; skip so nothing
       // is mistaken for a remote deletion.
-      if (!await isOnline()) return;
+      if (!await isOnline()) {
+        CloudLoads.failed(CloudLoads.expenses(businessId));
+        return;
+      }
 
       // Push pending local changes first so the fetch reflects them.
       await syncPending(businessId);
@@ -68,7 +72,9 @@ class ExpenseNotifier extends _$ExpenseNotifier {
         result.toRemove,
       );
       state = AsyncData(result.visible);
+      CloudLoads.done(CloudLoads.expenses(businessId));
     } catch (e) {
+      CloudLoads.failed(CloudLoads.expenses(businessId));
       dev.log("Cloud Expense Fetch Error: $e", name: "ExpenseProvider");
     }
   }

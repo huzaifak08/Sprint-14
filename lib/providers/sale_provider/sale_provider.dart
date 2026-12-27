@@ -1,4 +1,5 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
@@ -57,7 +58,10 @@ class SaleNotifier extends _$SaleNotifier {
     if (user == null) return;
 
     try {
-      if (!await isOnline()) return;
+      if (!await isOnline()) {
+        CloudLoads.failed(CloudLoads.sales(businessId));
+        return;
+      }
 
       // 1. Push local changes first so the fetch already contains them.
       await syncPending(businessId);
@@ -95,7 +99,9 @@ class SaleNotifier extends _$SaleNotifier {
       await LocalCacheManager.deleteByIds(SaleTable.tableName, result.toRemove);
 
       state = AsyncValue.data(result.visible);
+      CloudLoads.done(CloudLoads.sales(businessId));
     } catch (e) {
+      CloudLoads.failed(CloudLoads.sales(businessId));
       dev.log("Silent Cloud Sync Failed: $e", name: "SaleProvider");
     }
   }
