@@ -3,6 +3,7 @@ import 'package:digital_munshi/cache/tables/ledger_table.dart';
 import 'package:digital_munshi/models/ledger_model.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/services/ledger_service.dart';
@@ -32,7 +33,7 @@ class LedgerNotifier extends _$LedgerNotifier {
     try {
       // Offline, Firestore answers from its partial cache; skip so nothing
       // is mistaken for a remote deletion.
-      if (!await isOnline()) return;
+      if (!await isOnline()) return CloudLoads.failed(CloudLoads.ledger);
 
       // Push pending local changes first so the fetch reflects them.
       await syncPendingLedgers();
@@ -60,7 +61,9 @@ class LedgerNotifier extends _$LedgerNotifier {
       );
 
       state = AsyncData(result.visible);
+      CloudLoads.done(CloudLoads.ledger);
     } catch (e) {
+      CloudLoads.failed(CloudLoads.ledger);
       dev.log(
         "Cloud Ledger Synchronization Disruption: $e",
         name: "LedgerProvider",

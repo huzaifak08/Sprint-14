@@ -3,8 +3,10 @@
 Read this first in any session that works on the web version. Keep it up to
 date with progress and new decisions.
 
-**Status:** step 1 done (owner checked the preview). Step 2 built, waiting for
-the owner to check the preview. Editing starts in step 3.
+**Status:** all four steps are built and on the preview; the owner still has to
+test steps 2 to 4 with a real account. (On 27 Dec 2026 they asked for the whole
+plan to be completed without stopping for approval between steps.) Not live:
+that needs "publish".
 
 ## Decisions (from the owner)
 
@@ -64,9 +66,9 @@ the owner to check the preview. Editing starts in step 3.
 
 ## Steps
 1. [x] Web setup, hosting workflow and a simple sign-in page.
-2. [ ] Web storage layer and dashboard layout.
-3. [ ] Business screens.
-4. [ ] Ledger, events and projects.
+2. [x] Web storage layer and dashboard layout.
+3. [x] Business screens.
+4. [x] Ledger, events and projects.
 
 ## Findings (27 Dec 2026)
 - With Flutter **3.47.9** the unmodified app compiles for web, `flutter
@@ -135,9 +137,9 @@ the owner to check the preview. Editing starts in step 3.
   web needs it to tell "nothing there" from "not loaded" and "failed".
 - `LocalCacheManager.createTables` was taken out of `onCreate`; same tables.
 ### Dashboard (`lib/web/dashboard/`)
-- Sidebar from 1000 px, drawer below. Pages of later steps are listed as "Soon".
+- Sidebar from 1000 px, drawer below.
 - Top bar: business switcher, period (today, month, year, all time, own dates),
-  refresh, account menu. Search comes in step 3, with the lists it searches.
+  search, refresh, account menu.
 - Cards: sales, net profit, expenses, stock at cost with low / sold out counts.
   Charts: sales trend, sales and expenses; each can be shown as a table.
 - Same maths as the phone, checked in `test/web/dashboard_figures_test.dart`.
@@ -152,9 +154,48 @@ the owner to check the preview. Editing starts in step 3.
   made-up data and the real `firestore.rules`: owner on desktop and phone sizes,
   salesman on desktop. No write requests, documents unchanged.
 
-## For step 3 (not planned in detail yet)
-- Providers save in memory first and upload in the background, and a failed
-  upload is only logged. On web a reload would lose it, so step 3 needs a
-  visible saved / not saved state and a warning before closing the page.
-- Signing out must wait for unsaved changes.
-- The sidebar must hide pages the role can't open.
+## Steps 3 and 4: how it works (built together, one push)
+### Saving
+- The phone's providers are reused: they save in memory first and upload in the
+  background. `WebSaveState` (`lib/web/storage/web_save_state.dart`) watches the
+  storage and shows Saving, Saved or "Not saved" in the top bar. "Not saved"
+  comes after 12 seconds, retries every 20, and can be tapped to retry.
+- While something isn't saved, the browser warns before the page is closed, and
+  signing out waits up to 8 seconds, then asks.
+- Stock after a sale is lowered in the cloud by the `reconcileSale` function,
+  as for the phone.
+### Pages
+- `WebSection` lists the pages and which permission each needs. The sidebar
+  shows only those; Projects only for the app's owner, as on the phone.
+- `WebTable`: sorting, filters, selection with bulk delete (only rows the role
+  may delete), CSV export of what is shown; a plain list under 720 px.
+- Sales, Products, Expenses, Ledger and Projects are tables. Team and Events
+  reuse the phone's screens; Events shows list and detail side by side.
+- Forms are the phone's own, in a side panel (full width on a phone).
+  Clicking outside or Escape doesn't close a form, so typing isn't lost.
+- Creating and editing a business has a web form (`WebBusinessForm`), because
+  the phone's uses `dart:io` for the logo. Settings and activity log are the
+  phone's.
+- Invites waiting for an answer appear as a banner with Accept and Decline.
+- Search filters the open table; on the dashboard it finds sales, products and
+  expenses.
+- The pages are downloaded after the dashboard (deferred), so the first load
+  stays small.
+### Decisions made while building
+- CSV for export (opens in Excel and Google Sheets). Passwords, keystore
+  passwords and backup codes of projects are never exported.
+- No savings reminders on web: the browser can't schedule them. The phone still
+  does.
+- No chat buttons on the web's Team page.
+### Phone code that changed
+- `EventLedgersView` has an optional `onOpen`; the Team page hides chat buttons
+  on web; `SavingsReminderService` does nothing on web; ledger, event and
+  project providers record `CloudLoads`. Nothing changes on the phone.
+### Checked with
+- The built app in Chromium against local emulators with the real rules and
+  made-up data: create a business, add a product, record and edit a sale,
+  add expenses and a ledger entry, create both kinds of event, offline and back.
+  Every page on desktop and phone sizes.
+- Not checked: real accounts and data, Google sign-in, logo upload, sending and
+  accepting an invite, deleting against the emulator, Cloud Functions, an
+  Android build.

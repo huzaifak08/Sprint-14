@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as dev;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/project_table.dart';
@@ -76,6 +77,7 @@ class ProjectNotifier extends _$ProjectNotifier {
         if (!isCurrent()) return;
         try {
           await _mergeCloud(cloud);
+          CloudLoads.done(CloudLoads.projects);
           if (built && isCurrent()) {
             state = AsyncData(await ProjectTable.getProjects());
           }
@@ -87,6 +89,7 @@ class ProjectNotifier extends _$ProjectNotifier {
       }),
       onError: (Object e, StackTrace st) {
         dev.log("Project stream error: $e", name: "ProjectProvider");
+        CloudLoads.failed(CloudLoads.projects);
         if (!firstSync.isCompleted) {
           firstSync.completeError(e, st);
         } else if (built && isCurrent() && (state.value?.isEmpty ?? true)) {

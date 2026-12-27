@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/web/storage/memory_database.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
@@ -101,7 +103,11 @@ Future<void> _loadRoboto() async {
 
 void main() {
   setUpAll(_loadRoboto);
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await resetWebStorage(); // as main_web.dart does
+  });
+  tearDown(() => LocalCacheManager.database = null);
 
   testWidgets('signs in, shows the account, signs out', (tester) async {
     final auth = _FakeAuth();

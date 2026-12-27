@@ -19,7 +19,10 @@ Widget eventScreenFor(EventLedgerModel ledger) => ledger.isSavings
     : EventLedgersDashboardView(eventId: ledger.id);
 
 class EventLedgersView extends ConsumerStatefulWidget {
-  const EventLedgersView({super.key});
+  /// Shows an event; null opens it as a new page. The web version shows it
+  /// beside the list.
+  final ValueChanged<EventLedgerModel>? onOpen;
+  const EventLedgersView({super.key, this.onOpen});
 
   @override
   ConsumerState<EventLedgersView> createState() => _EventLedgersViewState();
@@ -54,12 +57,16 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
                       return _EventLedgerCard(
                         ledger: ledger,
                         isOwner: ledger.creatorId == myUid,
-                        onOpen: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => eventScreenFor(ledger),
-                          ),
-                        ),
+                        onOpen: () {
+                          final onOpen = widget.onOpen;
+                          if (onOpen != null) return onOpen(ledger);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => eventScreenFor(ledger),
+                            ),
+                          );
+                        },
                         onEdit: () => _showCreateLedgerBottomSheet(
                           context,
                           existingLedger: ledger,
@@ -169,6 +176,7 @@ class _EventLedgersViewState extends ConsumerState<EventLedgersView> {
       builder: (_) => _CreateEventLedgerSheet(
         existingLedger: existingLedger,
         initialKind: initialKind,
+        onOpen: widget.onOpen,
       ),
     );
   }
@@ -474,7 +482,12 @@ class _KindOption extends StatelessWidget {
 class _CreateEventLedgerSheet extends ConsumerStatefulWidget {
   final EventLedgerModel? existingLedger;
   final String? initialKind;
-  const _CreateEventLedgerSheet({this.existingLedger, this.initialKind});
+  final ValueChanged<EventLedgerModel>? onOpen;
+  const _CreateEventLedgerSheet({
+    this.existingLedger,
+    this.initialKind,
+    this.onOpen,
+  });
 
   @override
   ConsumerState<_CreateEventLedgerSheet> createState() =>
@@ -575,7 +588,9 @@ class _CreateEventLedgerSheetState
           );
     }
 
+    final onOpen = widget.onOpen;
     navigator.pop();
+    if (onOpen != null) return onOpen(newLedger);
     navigator.push(
       MaterialPageRoute(builder: (_) => eventScreenFor(newLedger)),
     );

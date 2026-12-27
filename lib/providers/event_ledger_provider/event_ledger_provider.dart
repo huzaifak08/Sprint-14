@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderListenableSelect;
@@ -46,7 +47,7 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
     try {
       // Offline, Firestore answers from its partial cache; skip so nothing
       // is mistaken for a remote deletion.
-      if (!await isOnline()) return;
+      if (!await isOnline()) return CloudLoads.failed(CloudLoads.events);
 
       // Push pending local changes first so the fetch reflects them.
       await syncPendingRecordsToCloud();
@@ -73,6 +74,7 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
         result.toRemove,
       );
       state = AsyncData(result.visible);
+      CloudLoads.done(CloudLoads.events);
 
       // Planner entries (and their reminders), including planners changed
       // on another phone and not opened here yet.
@@ -81,6 +83,7 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
           if (l.isSavings) l.id,
       ]);
     } catch (e) {
+      CloudLoads.failed(CloudLoads.events);
       dev.log(
         "Cloud Ledgers Envelope Synchronization Sync Failure: $e",
         name: "EventLedgerProvider",

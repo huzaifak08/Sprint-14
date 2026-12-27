@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
@@ -103,7 +104,8 @@ class _ParticipantsManagementViewState
                           ? _buildOwnerTile(
                               theme,
                               ownerUser,
-                              onMessage: ownerUser.uid == me
+                              // The web version has no chat.
+                              onMessage: kIsWeb || ownerUser.uid == me
                                   ? null
                                   : () => _message(ownerUser.uid),
                             )
@@ -179,7 +181,8 @@ class _ParticipantsManagementViewState
                       onAction: (action) =>
                           _handleMenuAction(action, member, access),
                       // Anyone who joined can be messaged (not yourself).
-                      onMessage: member.hasJoined && member.userId != me
+                      onMessage:
+                          !kIsWeb && member.hasJoined && member.userId != me
                           ? () => _message(member.userId)
                           : null,
                     );

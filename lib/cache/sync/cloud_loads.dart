@@ -33,6 +33,9 @@ class CloudLoads {
 
   static const user = 'user';
   static const businesses = 'businesses';
+  static const ledger = 'ledger';
+  static const events = 'events';
+  static const projects = 'projects';
   static String products(String businessId) => 'products_$businessId';
   static String sales(String businessId) => 'sales_$businessId';
   static String expenses(String businessId) => 'expenses_$businessId';

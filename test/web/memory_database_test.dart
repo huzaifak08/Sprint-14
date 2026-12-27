@@ -3,6 +3,23 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/cache/tables/event_ledger_table.dart';
+import 'package:digital_munshi/cache/tables/event_participant_table.dart';
+import 'package:digital_munshi/cache/tables/expense_table.dart';
+import 'package:digital_munshi/cache/tables/ledger_table.dart';
+import 'package:digital_munshi/cache/tables/participant_table.dart';
+import 'package:digital_munshi/cache/tables/savings_entry_table.dart';
+import 'package:digital_munshi/cache/tables/settlement_milestone_table.dart';
+import 'package:digital_munshi/models/event_ledger_model.dart';
+import 'package:digital_munshi/models/event_participant_model.dart';
+import 'package:digital_munshi/models/event_transaction_model.dart';
+import 'package:digital_munshi/models/expense_model.dart';
+import 'package:digital_munshi/models/ledger_model.dart';
+import 'package:digital_munshi/models/notification_model.dart';
+import 'package:digital_munshi/models/participant_model.dart';
+import 'package:digital_munshi/models/project_model.dart';
+import 'package:digital_munshi/models/savings_entry_model.dart';
+import 'package:digital_munshi/models/settlement_milestone_model.dart';
 import 'package:digital_munshi/cache/tables/event_transaction_table.dart';
 import 'package:digital_munshi/cache/tables/notification_table.dart';
 import 'package:digital_munshi/cache/tables/product_table.dart';
@@ -19,7 +36,10 @@ import 'package:digital_munshi/web/storage/memory_database.dart';
 const _tables = [
   'products', 'sales', 'expenses', 'participants', 'businesses', //
   'notifications', 'ledgers', 'event_transactions', 'event_ledgers',
-  'event_participants', 'settlement_milestones', 'app_settings',
+  'event_participants',
+  'settlement_milestones',
+  'app_settings',
+  'event_savings_entries',
 ];
 
 Future<Database> _sqlite() => databaseFactoryFfi.openDatabase(
@@ -187,6 +207,301 @@ void main() {
   });
 
   // Every condition the table classes use, on random rows (with nulls).
+  test('ledger and expenses', () async {
+    LedgerModel entry(int i, {bool synced = true, bool deleted = false}) =>
+        LedgerModel(
+          id: 'l$i',
+          title: 'Entry $i',
+          amount: i * 10.5,
+          category: 'Food',
+          isIncome: i.isEven,
+          note: i == 2 ? 'note' : null,
+          paymentMethod: 'Cash',
+          dateTime: DateTime(2026, 5, 10 - i),
+          isSynced: synced,
+          isDeleted: deleted,
+        );
+    ExpenseModel expense(int i, {bool synced = true, bool deleted = false}) =>
+        ExpenseModel(
+          id: 'x$i',
+          businessId: i == 4 ? 'b2' : 'b1',
+          category: 'Tea',
+          amount: i * 10,
+          dateTime: DateTime(2026, 5, 10 - i),
+          recordedById: 'u1',
+          isSynced: synced,
+          isDeleted: deleted,
+        );
+    await _same(() async {
+      await LedgerTable.saveAllFetchedLedgers([
+        for (var i = 0; i < 5; i++) entry(i),
+      ]);
+      await LedgerTable.saveSingleLedger(entry(1, synced: false));
+      await LedgerTable.saveSingleLedger(
+        entry(2, synced: false, deleted: true),
+      );
+      await LedgerTable.hardDelete('l3');
+      await ExpenseTable.saveAllFetchedExpenses([
+        for (var i = 0; i < 5; i++) expense(i),
+      ]);
+      await ExpenseTable.saveSingleExpense(expense(1, synced: false));
+      await ExpenseTable.saveSingleExpense(
+        expense(2, synced: false, deleted: true),
+      );
+      await ExpenseTable.hardDelete('x3');
+      return [
+        for (final l in await LedgerTable.getAllLedgersFromCache()) l.id,
+        for (final l in await LedgerTable.getUnsyncedLedgers()) l.toMap(),
+        (await LedgerTable.getSingleLedgerById('l1'))?.toMap(),
+        (await LedgerTable.getSingleLedgerById('l2'))?.id,
+        for (final e in await ExpenseTable.getAllExpensesFromCache('b1')) e.id,
+        for (final e in await ExpenseTable.getUnsyncedExpenses()) e.id,
+        await LocalCacheManager.hasUnsyncedData(),
+      ];
+    });
+  });
+
+  test('events with people, entries, savings and settlements', () async {
+    final day = DateTime(2026, 5, 10);
+    EventLedgerModel event(int i, {bool synced = true, bool deleted = false}) =>
+        EventLedgerModel(
+          id: 'e$i',
+          title: 'Trip $i',
+          creatorId: 'u1',
+          type: 'trip',
+          createdAt: day.add(Duration(days: i)),
+          isSynced: synced,
+          isDeleted: deleted,
+        );
+    EventParticipantModel person(
+      int i, {
+      bool active = true,
+      bool synced = true,
+    }) => EventParticipantModel(
+      id: 'p$i',
+      eventId: 'e1',
+      userId: i == 0 ? 'u1' : null,
+      displayName: 'Person $i',
+      isActive: active,
+      joinedAt: day.add(Duration(days: i)),
+      isSynced: synced,
+      isDeleted: false,
+    );
+    EventTransactionModel spent(
+      int i, {
+      bool synced = true,
+      bool deleted = false,
+    }) => EventTransactionModel(
+      id: 't$i',
+      eventId: 'e1',
+      paidById: 'p${i % 2}',
+      totalAmount: 100.0 * i,
+      description: 'Entry $i',
+      category: ['Food', 'Fuel'][i % 2],
+      transactionDate: day.subtract(Duration(days: i)),
+      milestoneId: i > 3 ? 'm1' : null,
+      splitDetails: {'p0': 50.0 * i, 'p1': 50.0 * i},
+      isSynced: synced,
+      isDeleted: deleted,
+    );
+    SavingsEntryModel plan(int i, {bool synced = true, bool deleted = false}) =>
+        SavingsEntryModel(
+          id: 's$i',
+          eventId: 'e2',
+          createdById: 'u1',
+          title: 'Bill $i',
+          amount: 10.0 * i,
+          dueDate: i == 0 ? null : day.add(Duration(days: i)),
+          reminderDaysBefore: i.isEven ? 2 : null,
+          repeat: SavingsRepeat.monthly,
+          isDone: i == 3,
+          createdAt: day,
+          isSynced: synced,
+          isDeleted: deleted,
+        );
+    SettlementMilestoneModel settled(int i, {bool synced = true}) =>
+        SettlementMilestoneModel(
+          id: 'm$i',
+          eventId: 'e1',
+          settledByUserId: 'u1',
+          settledAt: day.add(Duration(days: i)),
+          totalPoolSpent: 500,
+          settlementSummary: const [],
+          isSynced: synced,
+        );
+    await _same(() async {
+      await EventLedgerTable.saveAllLedgers([
+        for (var i = 0; i < 4; i++) event(i),
+      ]);
+      await EventLedgerTable.saveSingleLedger(event(1, synced: false));
+      await EventLedgerTable.saveSingleLedger(
+        event(3, synced: false, deleted: true),
+      );
+      await EventLedgerTable.hardDelete('e0');
+      await EventParticipantTable.saveAllParticipants([
+        for (var i = 0; i < 4; i++) person(i),
+      ]);
+      await EventParticipantTable.saveParticipant(
+        person(2, active: false, synced: false),
+      );
+      await EventParticipantTable.hardDelete('p3');
+      await EventTransactionTable.saveAllTransactions([
+        for (var i = 0; i < 6; i++) spent(i),
+      ]);
+      await EventTransactionTable.saveSingleTransaction(
+        spent(1, synced: false),
+      );
+      await EventTransactionTable.saveSingleTransaction(
+        spent(2, synced: false, deleted: true),
+      );
+      await EventTransactionTable.hardDelete('t3');
+      await SavingsEntryTable.saveAll([for (var i = 0; i < 6; i++) plan(i)]);
+      await SavingsEntryTable.save(plan(1, synced: false));
+      await SavingsEntryTable.save(plan(2, synced: false, deleted: true));
+      await SavingsEntryTable.hardDelete('s5');
+      await SettlementMilestoneTable.saveAllMilestones([
+        settled(1),
+        settled(2),
+      ]);
+      await SettlementMilestoneTable.saveSingleMilestone(
+        settled(3, synced: false),
+      );
+      await SettlementMilestoneTable.hardDelete('m2');
+      return [
+        for (final e in await EventLedgerTable.getActiveLedgers()) e.id,
+        for (final e in await EventLedgerTable.getUnsyncedLedgers()) e.id,
+        for (final p in await EventParticipantTable.getParticipantsByEvent(
+          'e1',
+        ))
+          p.toMap(),
+        for (final p in await EventParticipantTable.getUnsyncedParticipants())
+          p.id,
+        for (final t in await EventTransactionTable.getActiveEventTransactions(
+          'e1',
+        ))
+          t.toMap(),
+        for (final t in await EventTransactionTable.getTransactionsByMilestone(
+          'm1',
+        ))
+          t.id,
+        for (final t in await EventTransactionTable.getUnsyncedTransactions())
+          t.id,
+        await EventTransactionTable.getDistinctCategoriesInLedger('e1'),
+        for (final s in await SavingsEntryTable.getByEvent('e2')) s.id,
+        for (final s in await SavingsEntryTable.getAllRowsByEvent('e2')) s.id,
+        for (final s in await SavingsEntryTable.getWithReminders()) s.id,
+        for (final s in await SavingsEntryTable.getUnsynced()) s.id,
+        for (final m in await SettlementMilestoneTable.getMilestonesByEvent(
+          'e1',
+        ))
+          m.id,
+        for (final m in await SettlementMilestoneTable.getUnsyncedMilestones())
+          m.id,
+      ];
+    });
+  });
+
+  test('team, notifications and projects', () async {
+    ParticipantModel member(int i, {bool active = true, bool synced = true}) =>
+        ParticipantModel(
+          id: 'm$i',
+          businessId: i == 3 ? 'b2' : 'b1',
+          userId: 'u$i',
+          role: i == 0 ? 'owner' : 'salesman',
+          isActive: active,
+          assignedAt: DateTime(2026, 1, 1 + i),
+          isSynced: synced,
+          isDeleted: false,
+        );
+    NotificationModel note(int i, {bool read = false, bool synced = true}) =>
+        NotificationModel(
+          id: 'n$i',
+          userId: 'u1',
+          businessId: i.isEven ? 'b1' : null,
+          type: 'team.invite',
+          title: 'Note $i',
+          body: 'Body',
+          data: {'status': 'pending', 'n': i},
+          createdAt: DateTime(2026, 1, 1 + i),
+          isRead: read,
+          isSynced: synced,
+        );
+    ProjectModel project(int i, {bool synced = true, bool deleted = false}) =>
+        ProjectModel(
+          id: 'p$i',
+          appName: 'App $i',
+          owner: 'Bilal',
+          amountPkr: 100 * i,
+          email: 'a@mail.com',
+          password: 'x',
+          keystorePassword: 'y',
+          backupCodes: const ['1'],
+          createdAt: DateTime(2026, 1, 1 + i),
+          endDate: DateTime(2026, 2),
+          paymentStatus: PaymentStatus.unpaid,
+          isSynced: synced,
+          isDeleted: deleted,
+        );
+    await _same(() async {
+      await ParticipantTable.saveAllFetchedParticipants([
+        for (var i = 0; i < 4; i++) member(i),
+      ]);
+      await ParticipantTable.saveParticipant(
+        member(1, active: false, synced: false),
+      );
+      await ParticipantTable.hardDeleteParticipant('m2');
+      await ParticipantTable.deleteByBusiness('b2');
+      await NotificationTable.saveAllFetchedNotifications([
+        for (var i = 0; i < 5; i++) note(i),
+      ]);
+      await NotificationTable.saveNotification(
+        note(1, read: true, synced: false),
+      );
+      await NotificationTable.hardDeleteNotification('n2');
+      await ProjectTable.saveFromCloud([
+        for (var i = 0; i < 4; i++) project(i),
+      ]);
+      await ProjectTable.save(project(1, synced: false));
+      await ProjectTable.save(project(2, synced: false, deleted: true));
+      // A cloud copy must not replace what isn't uploaded yet.
+      await ProjectTable.saveFromCloud([project(1), project(2), project(4)]);
+      await ProjectTable.removeSynced(['p0', 'p1']);
+      await ProjectTable.hardDelete('p3');
+      return [
+        for (final p in await ParticipantTable.getBusinessParticipants(
+          businessId: 'b1',
+        ))
+          p.id,
+        for (final p in await ParticipantTable.getBusinessParticipants(
+          businessId: 'b1',
+          onlyActive: true,
+        ))
+          p.id,
+        (await ParticipantTable.getSpecificParticipant(
+          businessId: 'b1',
+          userId: 'u1',
+        ))?.id,
+        for (final p in await ParticipantTable.getUnsyncedParticipants()) p.id,
+        for (final n in await NotificationTable.getUserNotifications(
+          userId: 'u1',
+        ))
+          n.id,
+        for (final n in await NotificationTable.getUserNotifications(
+          userId: 'u1',
+          businessId: 'b1',
+        ))
+          n.id,
+        await NotificationTable.getUnreadCount('u1'),
+        for (final n in await NotificationTable.getUnsyncedNotifications())
+          n.id,
+        for (final p in await ProjectTable.getProjects()) p.toMap().toString(),
+        for (final p in await ProjectTable.getAllRows()) p.id,
+        for (final p in await ProjectTable.getUnsynced()) p.id,
+        await ProjectTable.hasUnsynced(),
+      ];
+    });
+  });
+
   test('conditions give the same rows as SQLite', () async {
     final random = Random(5);
     String pick(List<String> of) => of[random.nextInt(of.length)];

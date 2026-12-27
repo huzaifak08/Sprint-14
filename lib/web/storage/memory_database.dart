@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/web/storage/memory_sql.dart';
@@ -20,7 +21,11 @@ Future<void> resetWebStorage() async {
 /// with real SQLite.
 class MemoryDatabase implements Database {
   final Map<String, _Table> _tables = {};
+  final _Changes _changes = _Changes();
   bool _open = true;
+
+  /// Notifies after rows were written or removed.
+  Listenable get changes => _changes;
 
   @override
   String get path => ':memory:';
@@ -64,7 +69,17 @@ class MemoryDatabase implements Database {
     Map<String, Object?> values, {
     String? nullColumnHack,
     ConflictAlgorithm? conflictAlgorithm,
-  }) async => _table(table).insert(values, conflictAlgorithm);
+  }) async => _insert(table, values, conflictAlgorithm);
+
+  int _insert(
+    String table,
+    Map<String, Object?> values,
+    ConflictAlgorithm? conflictAlgorithm,
+  ) {
+    final id = _table(table).insert(values, conflictAlgorithm);
+    _changes.notify();
+    return id;
+  }
 
   @override
   Future<List<Map<String, Object?>>> query(
@@ -139,9 +154,11 @@ class MemoryDatabase implements Database {
     if (conflictAlgorithm != null) {
       throw UnsupportedError('update(conflictAlgorithm)');
     }
-    return _table(
+    final count = _table(
       table,
     ).update(_condition(where), whereArgs ?? const [], (_) => values);
+    _changes.notify();
+    return count;
   }
 
   @override
@@ -151,11 +168,13 @@ class MemoryDatabase implements Database {
   int _rawUpdate(String sql, List<Object?>? arguments) {
     final update = SqlParser(sql).update();
     final args = arguments ?? const [];
-    return _table(update.table).update(
+    final count = _table(update.table).update(
       update.where,
       args,
       (row) => {for (final e in update.set.entries) e.key: e.value(row, args)},
     );
+    _changes.notify();
+    return count;
   }
 
   @override
@@ -165,8 +184,13 @@ class MemoryDatabase implements Database {
     List<Object?>? whereArgs,
   }) async => _delete(table, where, whereArgs);
 
-  int _delete(String table, String? where, List<Object?>? whereArgs) =>
-      _table(table).delete(_condition(where), whereArgs ?? const []);
+  int _delete(String table, String? where, List<Object?>? whereArgs) {
+    final count = _table(
+      table,
+    ).delete(_condition(where), whereArgs ?? const []);
+    _changes.notify();
+    return count;
+  }
 
   @override
   Batch batch() => _MemoryBatch(this);
@@ -192,6 +216,7 @@ class MemoryDatabase implements Database {
 
   void _restore(Map<String, LinkedHashMap<Object, SqlRow>> before) {
     before.forEach((name, rows) => _tables[name]!.rows = rows);
+    _changes.notify();
   }
 
   final Map<String, SqlCondition> _conditions = {};
@@ -231,6 +256,10 @@ class MemoryDatabase implements Database {
       });
     return [for (final (_, row) in indexed) row];
   }
+}
+
+class _Changes extends ChangeNotifier {
+  void notify() => notifyListeners();
 }
 
 class _Column {
@@ -406,7 +435,7 @@ class _MemoryBatch implements Batch {
     ConflictAlgorithm? conflictAlgorithm,
   }) {
     final row = Map.of(values);
-    _steps.add(() => _db._table(table).insert(row, conflictAlgorithm));
+    _steps.add(() => _db._insert(table, row, conflictAlgorithm));
   }
 
   @override

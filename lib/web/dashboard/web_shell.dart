@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/business_model.dart';
+import 'package:digital_munshi/web/storage/web_save_state.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/web_section.dart';
+import 'package:digital_munshi/web/widgets/web_side_panel.dart';
 
 /// From this width the sidebar is always open; below it, it's a drawer.
 const double webDesktopWidth = 1000;
@@ -12,9 +16,23 @@ const double webDesktopWidth = 1000;
 class WebShell extends StatelessWidget {
   final WebAuth auth;
   final WebAccount account;
+
+  /// The open page, and the ones this person may open.
+  final WebSection section;
+  final List<WebSection> sections;
+  final ValueChanged<WebSection> onSection;
   final List<BusinessModel> businesses;
   final BusinessModel? business;
   final ValueChanged<BusinessModel> onBusiness;
+  final VoidCallback onNewBusiness;
+
+  /// Null when the role doesn't allow it.
+  final VoidCallback? onEditBusiness;
+  final VoidCallback? onSettings;
+  final VoidCallback? onActivity;
+
+  /// What's typed in the search field; null hides it.
+  final TextEditingController? search;
 
   /// In the top bar on a desktop, above [body] on a phone.
   final Widget? periodPicker;
@@ -28,9 +46,17 @@ class WebShell extends StatelessWidget {
     super.key,
     required this.auth,
     required this.account,
+    required this.section,
+    required this.sections,
+    required this.onSection,
     required this.businesses,
     required this.business,
     required this.onBusiness,
+    required this.onNewBusiness,
+    this.onEditBusiness,
+    this.onSettings,
+    this.onActivity,
+    this.search,
     required this.body,
     this.periodPicker,
     this.onRefresh,
@@ -48,21 +74,29 @@ class WebShell extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Center(child: periodPicker),
           ),
+        if (!desktop && search != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: _Search(controller: search!, section: section),
+          ),
         Expanded(child: body),
       ],
     );
     return Scaffold(
       drawer: desktop
           ? null
-          : const Drawer(width: 264, child: SafeArea(child: _Sidebar())),
+          : Drawer(
+              width: 264,
+              child: SafeArea(child: _Sidebar(shell: this)),
+            ),
       body: desktop
           ? Row(
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(14, 14, 0, 14),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
                   child: GlassBlur(
-                    borderRadius: BorderRadius.all(Radius.circular(20)),
-                    child: SizedBox(width: 224, child: _Sidebar()),
+                    borderRadius: const BorderRadius.all(Radius.circular(20)),
+                    child: SizedBox(width: 224, child: _Sidebar(shell: this)),
                   ),
                 ),
                 Expanded(child: page),
@@ -74,7 +108,8 @@ class WebShell extends StatelessWidget {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar();
+  final WebShell shell;
+  const _Sidebar({required this.shell});
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +118,19 @@ class _Sidebar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 18, 14, 6),
       child: Text(text, style: TextStyle(fontSize: 12, color: theme.hintColor)),
     );
+    Iterable<Widget> items(bool Function(WebSection) which) => [
+      for (final s in shell.sections)
+        if (which(s))
+          _NavItem(
+            section: s,
+            selected: s == shell.section,
+            onTap: () {
+              Scaffold.maybeOf(context)?.closeDrawer();
+              shell.onSection(s);
+            },
+          ),
+    ];
+    final business = items((s) => s != WebSection.dashboard && !s.isPersonal);
     return Material(
       type: MaterialType.transparency,
       child: ListView(
@@ -97,35 +145,25 @@ class _Sidebar extends StatelessWidget {
               ),
             ),
           ),
-          const _NavItem(
-            icon: Icons.space_dashboard_rounded,
-            label: 'Dashboard',
-            selected: true,
-          ),
-          heading('Business'),
-          const _NavItem(icon: Icons.receipt_long_rounded, label: 'Sales'),
-          const _NavItem(icon: Icons.inventory_2_rounded, label: 'Products'),
-          const _NavItem(icon: Icons.payments_rounded, label: 'Expenses'),
-          const _NavItem(icon: Icons.group_rounded, label: 'Team'),
+          ...items((s) => s == WebSection.dashboard),
+          if (business.isNotEmpty) heading('Business'),
+          ...business,
           heading('Personal'),
-          const _NavItem(icon: Icons.menu_book_rounded, label: 'Ledger'),
-          const _NavItem(icon: Icons.event_rounded, label: 'Events'),
-          const _NavItem(icon: Icons.view_kanban_rounded, label: 'Projects'),
+          ...items((s) => s.isPersonal),
         ],
       ),
     );
   }
 }
 
-/// Pages that aren't built yet are listed as "Soon" and can't be opened.
 class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
+  final WebSection section;
   final bool selected;
+  final VoidCallback onTap;
   const _NavItem({
-    required this.icon,
-    required this.label,
-    this.selected = false,
+    required this.section,
+    required this.selected,
+    required this.onTap,
   });
 
   @override
@@ -133,7 +171,6 @@ class _NavItem extends StatelessWidget {
     final theme = Theme.of(context);
     return ListTile(
       dense: true,
-      enabled: selected,
       selected: selected,
       selectedColor: theme.colorScheme.onSurface,
       selectedTileColor: Colors.white.withValues(alpha: 0.1),
@@ -141,22 +178,15 @@ class _NavItem extends StatelessWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14),
       horizontalTitleGap: 12,
       minLeadingWidth: 20,
-      leading: Icon(icon, size: 20),
+      leading: Icon(section.icon, size: 20),
       title: Text(
-        label,
+        section.label,
         style: TextStyle(
           fontSize: 14,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         ),
       ),
-      trailing: selected
-          ? null
-          : Text(
-              'Soon',
-              style: TextStyle(fontSize: 11, color: theme.hintColor),
-            ),
-      // Already here: on a phone, close the drawer.
-      onTap: selected ? () => Scaffold.maybeOf(context)?.closeDrawer() : null,
+      onTap: onTap,
     );
   }
 }
@@ -182,14 +212,24 @@ class _TopBar extends StatelessWidget {
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _BusinessSwitcher(shell: shell),
+              child: shell.section.isPersonal
+                  ? _Title(shell.section.label)
+                  : _BusinessSwitcher(shell: shell),
             ),
           ),
+          if (desktop && shell.search != null) ...[
+            const SizedBox(width: 16),
+            SizedBox(
+              width: 220,
+              child: _Search(controller: shell.search!, section: shell.section),
+            ),
+          ],
           if (desktop && picker != null) ...[
             const SizedBox(width: 16),
             picker,
             const SizedBox(width: 8),
           ],
+          _SaveStatus(desktop: desktop),
           if (shell.onRefresh != null)
             SizedBox.square(
               dimension: 48,
@@ -209,6 +249,105 @@ class _TopBar extends StatelessWidget {
           _AccountMenu(auth: shell.auth, account: shell.account),
         ],
       ),
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  final String text;
+  const _Title(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+    ),
+  );
+}
+
+class _Search extends StatelessWidget {
+  final TextEditingController controller;
+  final WebSection section;
+  const _Search({required this.controller, required this.section});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 42,
+      child: TextField(
+        controller: controller,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: section == WebSection.dashboard
+              ? 'Search'
+              : 'Search ${section.label.toLowerCase()}',
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: controller.clear,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+      ),
+    );
+  }
+}
+
+/// Whether what was entered is in the cloud. On a phone, "saved" isn't shown.
+class _SaveStatus extends ConsumerWidget {
+  final bool desktop;
+  const _SaveStatus({required this.desktop});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(webSaveStateProvider);
+    final theme = Theme.of(context);
+    return ValueListenableBuilder(
+      valueListenable: state,
+      builder: (context, status, _) {
+        switch (status) {
+          case SaveStatus.saved:
+            if (!desktop) return const SizedBox.shrink();
+            return Tooltip(
+              message: 'All changes saved',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Icon(
+                  Icons.cloud_done_outlined,
+                  size: 20,
+                  color: theme.hintColor,
+                ),
+              ),
+            );
+          case SaveStatus.saving:
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text(
+                'Saving…',
+                style: TextStyle(fontSize: 13, color: theme.hintColor),
+              ),
+            );
+          case SaveStatus.notSaved:
+            return Tooltip(
+              message:
+                  'Some changes are not in the cloud yet. '
+                  'Keep this page open; tap to try again.',
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.amber.shade400,
+                ),
+                onPressed: state.retry,
+                icon: const Icon(Icons.cloud_off_rounded, size: 18),
+                label: const Text('Not saved'),
+              ),
+            );
+        }
+      },
     );
   }
 }
@@ -241,6 +380,12 @@ class _BusinessSwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     final business = shell.business;
     if (business == null) return const SizedBox(height: 48);
+    MenuItemButton action(IconData icon, String label, VoidCallback onTap) =>
+        MenuItemButton(
+          leadingIcon: Icon(icon, size: 20),
+          onPressed: onTap,
+          child: Text(label),
+        );
     return MenuAnchor(
       menuChildren: [
         for (final b in shell.businesses)
@@ -255,6 +400,14 @@ class _BusinessSwitcher extends StatelessWidget {
               child: Text(b.name, overflow: TextOverflow.ellipsis),
             ),
           ),
+        const Divider(height: 1),
+        if (shell.onEditBusiness case final edit?)
+          action(Icons.edit_outlined, 'Edit business', edit),
+        if (shell.onSettings case final open?)
+          action(Icons.settings_outlined, 'Business settings', open),
+        if (shell.onActivity case final open?)
+          action(Icons.history_rounded, 'Activity log', open),
+        action(Icons.add_rounded, 'New business', shell.onNewBusiness),
       ],
       builder: (context, menu, _) => Tooltip(
         message: 'Switch business',
@@ -288,13 +441,32 @@ class _BusinessSwitcher extends StatelessWidget {
   }
 }
 
-class _AccountMenu extends StatelessWidget {
+class _AccountMenu extends ConsumerWidget {
   final WebAuth auth;
   final WebAccount account;
   const _AccountMenu({required this.auth, required this.account});
 
+  /// Signing out empties the page's memory, so first waits for what isn't
+  /// saved yet.
+  Future<void> _signOut(BuildContext context, WebSaveState state) async {
+    if (!await state.flush()) {
+      if (!context.mounted) return;
+      final leave = await confirmWeb(
+        context,
+        title: 'Some changes are not saved',
+        text:
+            "They couldn't be sent to the cloud. If you sign out now, they "
+            'are lost.',
+        action: 'Sign out anyway',
+      );
+      if (!leave) return;
+    }
+    await auth.signOut();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saveState = ref.watch(webSaveStateProvider);
     final theme = Theme.of(context);
     final name = account.name.trim();
     return MenuAnchor(
@@ -315,7 +487,7 @@ class _AccountMenu extends StatelessWidget {
         const Divider(height: 1),
         MenuItemButton(
           leadingIcon: const Icon(Icons.logout_rounded, size: 18),
-          onPressed: auth.signOut,
+          onPressed: () => _signOut(context, saveState),
           child: const Text('Sign out'),
         ),
       ],
