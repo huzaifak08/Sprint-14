@@ -194,8 +194,8 @@ that needs "publish".
 ### Checked with
 - The built app in Chromium against local emulators with the real rules and
   made-up data: create a business, add a product, record and edit a sale,
-  add expenses and a ledger entry, create both kinds of event, offline and back.
+  add expenses and a ledger entry, create both kinds of event, delete selected
+  sales, products, expenses and ledger entries, export CSV, offline and back.
   Every page on desktop and phone sizes.
 - Not checked: real accounts and data, Google sign-in, logo upload, sending and
-  accepting an invite, deleting against the emulator, Cloud Functions, an
-  Android build.
+  accepting an invite, Cloud Functions, an Android build.
