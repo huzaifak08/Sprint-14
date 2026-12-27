@@ -93,8 +93,8 @@ date with progress and new decisions.
   tested, built and deployed to one fixed preview channel (`preview`). It goes
   live only when the pushed commit's message starts with `publish web:`. Use
   that only after the owner says "publish".
-- The public web API key isn't in the repo: the workflow reads it from the
-  project's own `/__/firebase/init.json` and passes it to the build.
+- The public web API key isn't in the repo: the workflow asks Firebase
+  for it with the deploy key (`apps:sdkconfig`) and passes it to the build.
 - `web/index.html` lists Firebase parts that aren't downloaded
   (`flutterfire_ignore_scripts`). Step 2 must take `firestore`, `storage` and
   `functions` off that list.
