@@ -51,3 +51,6 @@ upload-keystore.jks
 .fvm/
 # Graphify knowledge graph (regenerated locally by git hooks)
 graphify-out/
+
+# Local APK copies kept outside build/
+/releases/
