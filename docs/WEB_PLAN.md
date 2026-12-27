@@ -3,7 +3,8 @@
 Read this first in any session that works on the web version. Keep it up to
 date with progress and new decisions.
 
-**Status:** step 1 built, waiting for the owner's review of the preview.
+**Status:** step 1 done (owner checked the preview). Step 2 planned, waiting for
+approval.
 
 ## Decisions (from the owner)
 
@@ -62,7 +63,7 @@ date with progress and new decisions.
 - Show a preview after each step.
 
 ## Steps
-1. [ ] Web setup, hosting workflow and a simple sign-in page.
+1. [x] Web setup, hosting workflow and a simple sign-in page.
 2. [ ] Web storage layer and dashboard layout.
 3. [ ] Business screens.
 4. [ ] Ledger, events and projects.
@@ -111,3 +112,29 @@ date with progress and new decisions.
   empty login for it by then; no profile).
 - Opens in the Glass theme; light and dark can come later.
 - Stays signed in after the browser closes.
+
+## Proposed for step 2 (not approved yet)
+### Storage
+- An in-memory `Database` written in Dart, set as `LocalCacheManager.database`
+  by the web entry point. Table classes and providers keep working as they are;
+  closing or reloading the page empties it. Any query it doesn't know throws,
+  rather than returning wrong data.
+- Tests run the same operations on it and on real SQLite (`sqflite_common_ffi`,
+  already a dev dependency) and compare the results.
+- Rejected: `sqflite_common_ffi_web`. It bumps several locked packages, and its
+  `sqlite3` dependency has a build hook that could add a native library to the
+  Android app.
+### Small changes to shared code (behind `kIsWeb`, so no change on phones)
+- `getDeviceToken()` returns null on web: no push token is written.
+- Signing out skips calls, chat, reminders and presence.
+### Layout
+- Sidebar on desktop, drawer on phones. Top bar: business switcher, date range,
+  refresh, account menu. Search comes in step 3, with the lists it searches.
+- Cards: sales, profit, expenses, stock. Charts: revenue trend, and sales
+  against expenses. Reuses the phone's calculations, business time zone and
+  permissions, so the numbers match.
+- Read-only: no adding, editing or deleting until step 3.
+### Needed before editing arrives in step 3
+- Providers save in memory first and upload in the background, and a failed
+  upload is only logged. On web a reload would lose it, so step 3 needs a
+  visible saved / not saved state and a warning before closing the page.
