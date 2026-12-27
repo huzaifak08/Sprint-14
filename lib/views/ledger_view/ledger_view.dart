@@ -17,8 +17,11 @@ import 'ledger_view_model.dart';
 final _money = NumberFormat('#,##0.##');
 String _fmt(double v) => _money.format(v);
 
-const _incomeColor = Color(0xFF2E9E5B);
-const _expenseColor = Color(0xFFE5484D);
+/// Income and expense colours from the theme (light, dark or glass).
+Color _incomeColor(BuildContext context) =>
+    positiveMoneyColor(Theme.of(context));
+Color _expenseColor(BuildContext context) =>
+    negativeMoneyColor(Theme.of(context));
 
 Color _categoryColor(String category) {
   final known = categoryColors[category];
@@ -174,19 +177,26 @@ class _LedgerBodyState extends ConsumerState<_LedgerBody> {
                 )
               else
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
-                  sliver: SliverList.builder(
-                    itemCount: rows.length,
-                    itemBuilder: (context, index) {
-                      final row = rows[index];
-                      if (row is _DayHeaderRow) {
-                        return _DayHeader(row: row);
-                      }
-                      return _LedgerTile(
-                        ledger: (row as _ItemRow).ledger,
-                        searchText: query.text,
-                      );
-                    },
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+                  sliver: DecoratedSliver(
+                    decoration: _tableDecoration(Theme.of(context)),
+                    sliver: SliverList.builder(
+                      // The column header comes first.
+                      itemCount: rows.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == 0) return const _TableHeader();
+                        final row = rows[index - 1];
+                        if (row is _DayHeaderRow) {
+                          return _DayHeader(row: row);
+                        }
+                        return _LedgerRow(
+                          ledger: (row as _ItemRow).ledger,
+                          searchText: query.text,
+                          showDate: !groupByDay,
+                          isLast: index == rows.length,
+                        );
+                      },
+                    ),
                   ),
                 ),
             ],
@@ -456,7 +466,7 @@ class _QuickChips extends ConsumerWidget {
                   ? LedgerTypeFilter.all
                   : LedgerTypeFilter.income,
             ),
-            dot: _incomeColor,
+            dot: _incomeColor(context),
           ),
           chip(
             'Expense',
@@ -466,7 +476,7 @@ class _QuickChips extends ConsumerWidget {
                   ? LedgerTypeFilter.all
                   : LedgerTypeFilter.expense,
             ),
-            dot: _expenseColor,
+            dot: _expenseColor(context),
           ),
           for (final p in [
             LedgerPeriod.thisMonth,
@@ -593,7 +603,7 @@ class _ResultsBar extends ConsumerWidget {
             IconButton(
               tooltip: 'Delete selected',
               icon: const Icon(Icons.delete_outline_rounded),
-              color: _expenseColor,
+              color: _expenseColor(context),
               onPressed: selected.isEmpty
                   ? null
                   : () => _confirmBulkDelete(
@@ -622,12 +632,12 @@ class _ResultsBar extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          _stat('Income', t.income, _incomeColor),
-          _stat('Expense', t.expense, _expenseColor),
+          _stat('Income', t.income, _incomeColor(context)),
+          _stat('Expense', t.expense, _expenseColor(context)),
           _stat(
             'Net',
             t.net,
-            t.net >= 0 ? theme.colorScheme.primary : _expenseColor,
+            t.net >= 0 ? theme.colorScheme.primary : _expenseColor(context),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -770,7 +780,7 @@ class _InsightsCard extends ConsumerWidget {
       final up = change >= 0;
       compare =
           '${change.abs().toStringAsFixed(0)}% ${up ? 'more' : 'less'} than last month so far';
-      compareColor = up ? _expenseColor : _incomeColor;
+      compareColor = up ? _expenseColor(context) : _incomeColor(context);
       compareIcon = up
           ? Icons.trending_up_rounded
           : Icons.trending_down_rounded;
@@ -843,9 +853,9 @@ class _InsightsCard extends ConsumerWidget {
           const SizedBox(height: 16),
           Row(
             children: [
-              _legendDot(_incomeColor, 'Income'),
+              _legendDot(_incomeColor(context), 'Income'),
               const SizedBox(width: 12),
-              _legendDot(_expenseColor, 'Expense'),
+              _legendDot(_expenseColor(context), 'Expense'),
               const Spacer(),
               Text(
                 'Tap a month to filter',
@@ -1005,7 +1015,7 @@ class _CashFlowChart extends StatelessWidget {
                   toY: visible(flow[i].income),
                   width: 9,
                   backDrawRodData: track,
-                  color: _incomeColor.withValues(
+                  color: _incomeColor(context).withValues(
                     alpha: selectedIndex == null || selectedIndex == i
                         ? 1
                         : 0.35,
@@ -1016,7 +1026,7 @@ class _CashFlowChart extends StatelessWidget {
                   toY: visible(flow[i].expense),
                   width: 9,
                   backDrawRodData: track,
-                  color: _expenseColor.withValues(
+                  color: _expenseColor(context).withValues(
                     alpha: selectedIndex == null || selectedIndex == i
                         ? 1
                         : 0.35,
@@ -1110,6 +1120,152 @@ class _CategoryBar extends StatelessWidget {
 // LIST
 // =========================================================================
 
+// The list is one bordered table: a column header, then for each day a
+// subtotal row followed by that day's entries.
+
+/// Width of the Amount column.
+const double _amountColumnWidth = 104;
+
+/// Hairline between the table's rows and columns.
+Color _gridColor(ThemeData theme) =>
+    theme.colorScheme.outlineVariant.withValues(alpha: 0.5);
+
+/// The table's frame: a pane of glass in the glass theme, the surface with
+/// a border otherwise.
+Decoration _tableDecoration(ThemeData theme) => glassPanel(
+  theme,
+  BoxDecoration(
+    color: theme.colorScheme.surface,
+    borderRadius: BorderRadius.circular(_tableRadius),
+    border: Border.all(color: _gridColor(theme)),
+  ),
+);
+
+const double _tableRadius = 16;
+
+/// Amounts line up in their column (same width for every digit).
+const _tabular = [FontFeature.tabularFigures()];
+
+/// One table row: [details] on the left and [amount] on the right, with a
+/// line between them and under the row.
+class _TableRowFrame extends StatelessWidget {
+  final Widget details;
+  final Widget amount;
+  final Color? background;
+  final bool isLast;
+  final BorderRadius borderRadius;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  const _TableRowFrame({
+    required this.details,
+    required this.amount,
+    this.background,
+    this.isLast = false,
+    this.borderRadius = BorderRadius.zero,
+    this.onTap,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final grid = _gridColor(Theme.of(context));
+    final side = BorderSide(color: grid);
+    Widget amountCell(Widget child) => Container(
+      width: _amountColumnWidth,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      alignment: Alignment.centerRight,
+      decoration: BoxDecoration(border: Border(left: side)),
+      child: child,
+    );
+
+    return Material(
+      // Transparent, so taps ripple on the row itself, inside the table.
+      type: MaterialType.transparency,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: borderRadius,
+          border: isLast ? null : Border(bottom: side),
+        ),
+        child: InkWell(
+          borderRadius: borderRadius,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: details),
+                amountCell(amount),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A signed amount: green with + for money in, red with − for money out.
+class _AmountText extends StatelessWidget {
+  final double value;
+  final bool bold;
+  const _AmountText(this.value, {this.bold = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(
+        '${value < 0 ? '−' : '+'}${_fmt(value.abs())}',
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: bold ? 12.5 : 13.5,
+          fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+          color: value < 0 ? _expenseColor(context) : _incomeColor(context),
+          fontFeatures: _tabular,
+        ),
+      ),
+    );
+  }
+}
+
+/// The column names, at the top of the table.
+class _TableHeader extends StatelessWidget {
+  const _TableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    Text label(String text) => Text(
+      text,
+      maxLines: 1,
+      style: TextStyle(
+        fontSize: 10.5,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 1.2,
+        color: cs.primary,
+      ),
+    );
+
+    return _TableRowFrame(
+      background: cs.primary.withValues(alpha: 0.12),
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(_tableRadius),
+      ),
+      details: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Align(alignment: Alignment.centerLeft, child: label('DETAILS')),
+      ),
+      amount: label('AMOUNT'),
+    );
+  }
+}
+
+/// A day's subtotal row: the date, and that day's income minus expense.
 class _DayHeader extends StatelessWidget {
   final _DayHeaderRow row;
   const _DayHeader({required this.row});
@@ -1129,39 +1285,46 @@ class _DayHeader extends StatelessWidget {
     } else {
       label = DateFormat('EEE, d MMM yyyy').format(row.day);
     }
-    final net = row.income - row.expense;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
-      child: Row(
-        children: [
-          Text(
+    return _TableRowFrame(
+      background: theme.colorScheme.primary.withValues(alpha: 0.05),
+      details: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontWeight: FontWeight.bold,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w900,
               color: theme.colorScheme.primary,
             ),
           ),
-          const Spacer(),
-          Text(
-            '${net >= 0 ? '+' : '−'}${_fmt(net.abs())}',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: theme.hintColor,
-            ),
-          ),
-        ],
+        ),
       ),
+      amount: _AmountText(row.income - row.expense, bold: true),
     );
   }
 }
 
-class _LedgerTile extends ConsumerWidget {
+/// One income or expense in the table. Tap to edit (or select in select
+/// mode), long-press to start selecting.
+class _LedgerRow extends ConsumerWidget {
   final LedgerModel ledger;
   final String searchText;
 
-  const _LedgerTile({required this.ledger, required this.searchText});
+  /// Show the date with the time (the list isn't grouped by day).
+  final bool showDate;
+  final bool isLast;
+
+  const _LedgerRow({
+    required this.ledger,
+    required this.searchText,
+    required this.showDate,
+    required this.isLast,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1172,129 +1335,119 @@ class _LedgerTile extends ConsumerWidget {
       ledgerUiProvider.select((s) => s.selectedIds.contains(id)),
     );
     final notifier = ref.read(ledgerUiProvider.notifier);
-    final color = _categoryColor(ledger.category);
     final words = ParsedSearch.parse(searchText).words;
+    final hint = theme.hintColor;
 
-    final subtitleParts = [
+    final meta = [
       ledger.category,
       ledger.paymentMethod,
-      DateFormat('d MMM, h:mm a').format(ledger.dateTime),
-    ];
+      DateFormat(showDate ? 'd MMM, h:mm a' : 'h:mm a').format(ledger.dateTime),
+    ].where((s) => s.trim().isNotEmpty).join(' · ');
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 6),
-      elevation: 0,
-      color: selected
-          ? theme.colorScheme.primary.withValues(alpha: 0.12)
-          : theme.colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.12)),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          if (id == null) return;
-          if (isSel) {
-            notifier.toggleId(id);
-          } else {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => AddOrUpdateLedgerView(ledger: ledger),
+    final details = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
+      child: Row(
+        children: [
+          if (isSel)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 20,
+                color: selected ? theme.colorScheme.primary : hint,
               ),
-            );
-          }
-        },
-        onLongPress: id == null ? null : () => notifier.startSelection(id),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              if (isSel)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Icon(
-                    selected
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    color: selected
-                        ? theme.colorScheme.primary
-                        : theme.hintColor,
+            ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _HighlightText(
+                  text: ledger.title,
+                  words: words,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
                   ),
                 ),
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: color.withValues(alpha: 0.15),
-                child: Text(
-                  ledger.category.isEmpty
-                      ? '?'
-                      : ledger.category.characters.first.toUpperCase(),
-                  style: TextStyle(color: color, fontWeight: FontWeight.bold),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 2),
+                Row(
                   children: [
-                    _HighlightText(
-                      text: ledger.title,
-                      words: words,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15,
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: _categoryColor(ledger.category),
+                        shape: BoxShape.circle,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitleParts.join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: theme.hintColor),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: hint),
+                      ),
                     ),
-                    if ((ledger.note ?? '').trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      _HighlightText(
-                        text: ledger.note!.trim(),
-                        words: words,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontStyle: FontStyle.italic,
-                          color: theme.hintColor,
+                    if (!ledger.isSynced) ...[
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: 'Waiting to sync',
+                        child: Icon(
+                          Icons.cloud_off_rounded,
+                          size: 12,
+                          color: hint,
                         ),
                       ),
                     ],
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '${ledger.isIncome ? '+' : '−'}${_fmt(ledger.amount)}',
+                if ((ledger.note ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  _HighlightText(
+                    text: ledger.note!.trim(),
+                    words: words,
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      color: ledger.isIncome ? _incomeColor : _expenseColor,
+                      fontSize: 11,
+                      fontStyle: FontStyle.italic,
+                      color: hint,
                     ),
                   ),
-                  if (!ledger.isSynced)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Icon(
-                        Icons.cloud_off_rounded,
-                        size: 14,
-                        color: theme.hintColor,
-                      ),
-                    ),
                 ],
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
+    );
+
+    return _TableRowFrame(
+      background: selected
+          ? theme.colorScheme.primary.withValues(alpha: 0.14)
+          : null,
+      isLast: isLast,
+      borderRadius: isLast
+          ? const BorderRadius.vertical(bottom: Radius.circular(_tableRadius))
+          : BorderRadius.zero,
+      onTap: () {
+        if (id == null) return;
+        if (isSel) {
+          notifier.toggleId(id);
+        } else {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AddOrUpdateLedgerView(ledger: ledger),
+            ),
+          );
+        }
+      },
+      onLongPress: id == null ? null : () => notifier.startSelection(id),
+      details: details,
+      amount: _AmountText(ledger.isIncome ? ledger.amount : -ledger.amount),
     );
   }
 }
