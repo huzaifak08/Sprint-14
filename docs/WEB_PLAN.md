@@ -85,6 +85,11 @@ date with progress and new decisions.
   the profile. Web must skip that.
 
 ## Step 1: how it works
+- Preview: https://sprint14-d3ab2--preview-2dl6fn40.web.app (same link after
+  every push; lapses 30 days after the last one).
+- First load is about 2.4 MB, measured on the preview.
+- The cloud environment "Sprint-14 web" allows the site's addresses and
+  installs Flutter 3.47.9.
 - Entry point `lib/web/main_web.dart`; web code lives in `lib/web/`, tests in
   `test/web/`. `lib/main.dart` and the Android build are untouched.
 - `firebase.web.json` holds the Hosting config, apart from `firebase.json`, so
