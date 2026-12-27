@@ -224,10 +224,10 @@ class _SummaryHeader extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final active = projects.where((p) => p.isActive).length;
     final paid = projects.where((p) => p.isPaid).length;
-    int sum(Iterable<ProjectModel> list) =>
-        list.fold(0, (total, p) => total + (p.amountPkr ?? 0));
-    final totalAmount = sum(projects);
-    final paidAmount = sum(projects.where((p) => p.isPaid));
+    final totalAmount = projects.fold(
+      0,
+      (total, p) => total + (p.amountPkr ?? 0),
+    );
 
     return Container(
       padding: const EdgeInsets.all(22),
@@ -281,12 +281,6 @@ class _SummaryHeader extends StatelessWidget {
             Row(
               children: [
                 _Stat(label: "TOTAL", value: formatPkr(totalAmount), small: true),
-                _Stat(label: "PAID", value: formatPkr(paidAmount), small: true),
-                _Stat(
-                  label: "UNPAID",
-                  value: formatPkr(totalAmount - paidAmount),
-                  small: true,
-                ),
               ],
             ),
           ],
