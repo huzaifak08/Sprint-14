@@ -30,6 +30,7 @@ import 'package:digital_munshi/web/dashboard/web_shell.dart';
 import 'package:digital_munshi/web/pages/web_invites.dart';
 import 'package:digital_munshi/web/personal/personal_pages.dart'
     deferred as personal_pages;
+import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_section.dart';
 import 'package:digital_munshi/web/widgets/web_messages.dart';
@@ -45,7 +46,15 @@ const _staleAfter = Duration(minutes: 5);
 class WebHomePage extends ConsumerStatefulWidget {
   final WebAuth auth;
   final WebAccount account;
-  const WebHomePage({super.key, required this.auth, required this.account});
+
+  /// What to open first.
+  final WebAddress address;
+  const WebHomePage({
+    super.key,
+    required this.auth,
+    required this.account,
+    this.address = const WebAddress(),
+  });
 
   @override
   ConsumerState<WebHomePage> createState() => _WebHomePageState();
@@ -57,15 +66,27 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
   late final AppLifecycleListener _lifecycle;
   bool _ready = false;
 
-  WebSection _section = WebSection.dashboard;
+  late WebSection _section = widget.address.section;
+
+  /// The open event or project.
+  late String? _openId = widget.address.openId;
   final _search = TextEditingController();
 
   /// The business last opened; the first in the list if it's gone.
-  String? _businessId;
+  late String? _businessId = widget.address.businessId;
 
   /// Null: the business's own default period.
   WebPeriod? _period;
-  WebPeriod _ledgerPeriod = WebPeriod.all;
+
+  /// The address's dates, until the business's time zone is known.
+  late String? _addressDates = _section.isPersonal
+      ? null
+      : widget.address.dates;
+  late WebPeriod _ledgerPeriod =
+      (_section == WebSection.ledger
+          ? WebPeriod.fromAddress(widget.address.dates ?? '', DateTime.now())
+          : null) ??
+      WebPeriod.all;
 
   /// When the figures were last asked for.
   DateTime _askedAt = DateTime.now();
@@ -99,7 +120,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
   Future<void> _readLastBusiness() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _businessId = prefs.getString(_lastBusinessKey);
+      _businessId ??= prefs.getString(_lastBusinessKey);
     } catch (_) {
       // Browser storage is blocked: opens the first business.
     }
@@ -131,9 +152,14 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     setState(() {
       _businessId = businessId;
       _period = null;
+      _addressDates = null;
       _askedAt = DateTime.now();
-      if (_section.isPersonal) _section = WebSection.dashboard;
+      if (_section.isPersonal) {
+        _section = WebSection.dashboard;
+        _openId = null;
+      }
     });
+    _showAddress();
     if (seen) _refresh(); // the first time, opening it downloads everything
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -145,7 +171,34 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
 
   void _goTo(WebSection section, {bool keepSearch = false}) {
     if (!keepSearch) _search.clear();
-    setState(() => _section = section);
+    setState(() {
+      if (section != _section) _openId = null;
+      _section = section;
+    });
+    _showAddress();
+  }
+
+  /// Keeps the browser's address on what is open, so that reloading the page
+  /// comes back to it.
+  void _showAddress() {
+    if (_section.isPersonal) {
+      WebAddress(
+        section: _section,
+        openId: _openId,
+        dates: _section == WebSection.ledger && _ledgerPeriod != WebPeriod.all
+            ? _ledgerPeriod.toAddress(DateTime.now())
+            : null,
+      ).show();
+      return;
+    }
+    final business = _current(ref.read(businessProvider).value ?? const []);
+    WebAddress(
+      section: _section,
+      businessId: business?.id ?? _businessId,
+      dates: business == null || !_section.hasPeriod
+          ? _addressDates
+          : _period?.toAddress(_today(business)),
+    ).show();
   }
 
   BusinessModel? _current(List<BusinessModel> businesses) =>
@@ -201,7 +254,12 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
         : ref.watch(businessAccessProvider(business.id));
 
     // A page the role can't open (any more), or another business's role.
-    final section = access.isMember && !_section.allowed(access)
+    // Until it's known who this is, the address's page stays.
+    final ownsApp = ref.watch(isAppOwnerProvider);
+    final knownUser = ref.watch(currentUserProvider).value != null;
+    final section =
+        (access.isMember && !_section.allowed(access)) ||
+            (_section == WebSection.projects && !ownsApp && knownUser)
         ? WebSection.dashboard
         : _section;
     final view = section.isPersonal
@@ -221,7 +279,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
         sections: [
           for (final s in WebSection.values)
             if (s == WebSection.projects
-                ? ref.watch(isAppOwnerProvider)
+                ? ownsApp
                 : s.isPersonal ||
                       s == WebSection.dashboard ||
                       (access.isMember && s.allowed(access)))
@@ -332,7 +390,10 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
           ? WebPeriodPicker(
               period: _ledgerPeriod,
               today: DateTime.now(),
-              onChanged: (p) => setState(() => _ledgerPeriod = p),
+              onChanged: (p) {
+                setState(() => _ledgerPeriod = p);
+                _showAddress();
+              },
             )
           : null,
       content: () => _Deferred(
@@ -342,6 +403,12 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
           section: section,
           period: _ledgerPeriod,
           query: _search.text.trim(),
+          openId: _openId,
+          onOpened: (id) {
+            if (_section != section || _openId == id) return;
+            _openId = id;
+            _showAddress();
+          },
         ),
       ),
     );
@@ -390,6 +457,10 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     if (access.can(Permission.expensesView)) ref.watch(expenseProvider(id));
 
     final today = _today(business);
+    if (_addressDates case final dates?) {
+      _period = WebPeriod.fromAddress(dates, today);
+      _addressDates = null;
+    }
     final period =
         _period ??
         WebPeriod.opening(business.settings.defaultDashboardPeriod, today);
@@ -413,7 +484,10 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
           ? WebPeriodPicker(
               period: period,
               today: today,
-              onChanged: (p) => setState(() => _period = p),
+              onChanged: (p) {
+                setState(() => _period = p);
+                _showAddress();
+              },
             )
           : null,
       content: () {

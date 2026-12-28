@@ -23,6 +23,7 @@ import 'package:digital_munshi/providers/current_user_provider/current_user_prov
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
+import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_app.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/models/event_ledger_model.dart';
@@ -257,6 +258,7 @@ Future<void> openWeb(
   Size size = const Size(1280, 800),
   BusinessAccess? access,
   bool appOwner = false,
+  String address = '/',
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -283,7 +285,7 @@ Future<void> openWeb(
           expenseProvider(id).overrideWith(_Expenses.new),
         ],
       ],
-      child: WebApp(auth: _Auth()),
+      child: WebApp(auth: _Auth(), address: WebAddress.parse(address)),
     ),
   );
   await settle(tester);

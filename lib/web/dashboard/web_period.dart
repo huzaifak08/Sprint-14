@@ -83,6 +83,56 @@ class WebPeriod {
     };
   }
 
+  /// For the page's address: `today`, `month`, `year` and `all` keep meaning
+  /// the current ones; others are written out.
+  String toAddress(DateTime today) {
+    final from = this.from;
+    final to = this.to;
+    if (from == null || to == null) return 'all';
+    final day = DateFormat('yyyy-MM-dd', 'en_US');
+    return switch (kind) {
+      WebPeriodKind.day =>
+        this == WebPeriod.day(today) ? 'today' : day.format(from),
+      WebPeriodKind.month =>
+        this == WebPeriod.month(today)
+            ? 'month'
+            : DateFormat('yyyy-MM', 'en_US').format(from),
+      WebPeriodKind.year =>
+        this == WebPeriod.year(today) ? 'year' : '${from.year}',
+      _ => '${day.format(from)}_${day.format(to)}',
+    };
+  }
+
+  /// Reads [toAddress] back; null when it makes no sense.
+  static WebPeriod? fromAddress(String text, DateTime today) {
+    switch (text) {
+      case 'all':
+        return all;
+      case 'today':
+        return WebPeriod.day(today);
+      case 'month':
+        return WebPeriod.month(today);
+      case 'year':
+        return WebPeriod.year(today);
+    }
+    if (RegExp(r'^\d{4}$').hasMatch(text)) {
+      return WebPeriod.year(DateTime(int.parse(text)));
+    }
+    if (RegExp(r'^\d{4}-\d\d$').hasMatch(text)) {
+      final month = DateTime.tryParse('$text-01');
+      return month == null ? null : WebPeriod.month(month);
+    }
+    final days = [for (final d in text.split('_')) DateTime.tryParse(d)];
+    return switch (days) {
+      [final day?] => WebPeriod.day(day),
+      [final from?, final to?] when !to.isBefore(from) => WebPeriod.custom(
+        from,
+        to,
+      ),
+      _ => null,
+    };
+  }
+
   String label(DateTime today) {
     final from = this.from;
     final to = this.to;

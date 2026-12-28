@@ -54,6 +54,9 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   flutter_svg: ^2.2.4
   flutter_timezone: ^5.0.2
+  # Page addresses on the web. Part of Flutter; nothing is added to the phone app.
+  flutter_web_plugins:
+    sdk: flutter
   google_mlkit_text_recognition: ^1.0.3
   google_sign_in: ^7.2.0
   google_sign_in_platform_interface: ^3.1.0

@@ -185,6 +185,7 @@ void main() {
   ) async {
     await _open(tester, _FakeAuth(), size: const Size(320, 568));
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox()); // a new start
     await _open(tester, null);
     expect(find.textContaining("couldn't start"), findsOneWidget);
   });

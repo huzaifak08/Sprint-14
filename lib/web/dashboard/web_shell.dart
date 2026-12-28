@@ -5,6 +5,7 @@ import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/web/storage/web_save_state.dart';
+import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_section.dart';
 import 'package:digital_munshi/web/widgets/web_side_panel.dart';
@@ -461,6 +462,7 @@ class _AccountMenu extends ConsumerWidget {
       );
       if (!leave) return;
     }
+    const WebAddress().show(); // the next account starts afresh
     await auth.signOut();
   }
 

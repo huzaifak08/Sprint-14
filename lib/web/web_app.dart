@@ -7,6 +7,7 @@ import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/web/pages/web_account_page.dart';
 import 'package:digital_munshi/web/pages/web_home_page.dart';
 import 'package:digital_munshi/web/pages/web_sign_in_page.dart';
+import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 
 /// The Glass theme, with solid menus, drawer and date picker: on web nothing
@@ -46,18 +47,32 @@ const _solid = Color(0xFF1C1C22);
 /// The web version of the app. Null [auth]: it couldn't start.
 class WebApp extends StatelessWidget {
   final WebAuth? auth;
-  const WebApp({super.key, required this.auth});
+
+  /// What the browser's address asked for when the app started.
+  final WebAddress address;
+  const WebApp({
+    super.key,
+    required this.auth,
+    this.address = const WebAddress(),
+  });
 
   @override
   Widget build(BuildContext context) {
     final auth = this.auth;
+    // Without a name, so the navigator leaves the browser's address alone.
+    Route<void> home() => MaterialPageRoute(
+      builder: (_) => auth == null
+          ? const _StartFailed()
+          : _Session(auth: auth, address: address),
+    );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorKey: AppData.shared.navigatorKey,
       title: appName,
       theme: _theme,
       builder: (context, child) => GlassBackground(child: child!),
-      home: auth == null ? const _StartFailed() : _Session(auth: auth),
+      onGenerateInitialRoutes: (_) => [home()],
+      onGenerateRoute: (_) => home(),
     );
   }
 }
@@ -65,7 +80,8 @@ class WebApp extends StatelessWidget {
 /// Sign-in page or the signed-in part, following the session.
 class _Session extends StatelessWidget {
   final WebAuth auth;
-  const _Session({required this.auth});
+  final WebAddress address;
+  const _Session({required this.auth, required this.address});
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +97,7 @@ class _Session extends StatelessWidget {
         return account == null
             ? WebSignInPage(auth: auth)
             : account.emailVerified
-            ? WebHomePage(auth: auth, account: account)
+            ? WebHomePage(auth: auth, account: account, address: address)
             : WebAccountPage(auth: auth, account: account);
       },
     );

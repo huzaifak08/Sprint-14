@@ -15,6 +15,10 @@
       {
         "source": "/",
         "headers": [{ "key": "X-Frame-Options", "value": "DENY" }]
+      },
+      {
+        "source": "/@(sales|products|expenses|team|ledger|events|projects)",
+        "headers": [{ "key": "X-Frame-Options", "value": "DENY" }]
       }
     ]
   }

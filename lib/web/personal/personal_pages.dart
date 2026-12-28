@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
+import 'package:digital_munshi/models/event_ledger_model.dart';
 import 'package:digital_munshi/models/ledger_model.dart';
 import 'package:digital_munshi/models/project_model.dart';
 import 'package:digital_munshi/providers/event_ledger_provider/event_ledger_provider.dart';
@@ -37,17 +38,29 @@ class PersonalPage extends StatelessWidget {
   final WebSection section;
   final WebPeriod period;
   final String query;
+
+  /// The event or project to start with.
+  final String? openId;
+
+  /// Told which event or project is open now; null for none.
+  final ValueChanged<String?> onOpened;
   const PersonalPage({
     super.key,
     required this.section,
     required this.period,
     required this.query,
+    required this.openId,
+    required this.onOpened,
   });
 
   @override
   Widget build(BuildContext context) => switch (section) {
-    WebSection.events => const _EventsPage(),
-    WebSection.projects => _ProjectsPage(query: query),
+    WebSection.events => _EventsPage(openId: openId, onOpened: onOpened),
+    WebSection.projects => _ProjectsPage(
+      query: query,
+      openId: openId,
+      onOpened: onOpened,
+    ),
     _ => _LedgerPage(period: period, query: query),
   };
 }
@@ -253,14 +266,27 @@ class _Totals extends StatelessWidget {
 
 /// The phone's events list; with room, the open event is shown beside it.
 class _EventsPage extends ConsumerStatefulWidget {
-  const _EventsPage();
+  final String? openId;
+  final ValueChanged<String?> onOpened;
+  const _EventsPage({required this.openId, required this.onOpened});
 
   @override
   ConsumerState<_EventsPage> createState() => _EventsPageState();
 }
 
 class _EventsPageState extends ConsumerState<_EventsPage> {
-  String? _openId;
+  late String? _openId = widget.openId;
+
+  /// Still to be opened on a phone, where an event is a page of its own.
+  late String? _toReopen = widget.openId;
+
+  Future<void> _openPage(EventLedgerModel event) async {
+    widget.onOpened(event.id);
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => eventScreenFor(event)));
+    if (mounted) widget.onOpened(null);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -268,7 +294,16 @@ class _EventsPageState extends ConsumerState<_EventsPage> {
     final open = events.where((e) => e.id == _openId).firstOrNull;
     return LayoutBuilder(
       builder: (context, box) {
-        if (box.maxWidth < 720) return const EventLedgersView();
+        final narrow = box.maxWidth < 720;
+        if (_toReopen != null && open != null) {
+          _toReopen = null;
+          if (narrow) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _openPage(open);
+            });
+          }
+        }
+        if (narrow) return EventLedgersView(onOpen: _openPage);
         final media = MediaQuery.of(context);
         final listWidth = (box.maxWidth * 0.38).clamp(300.0, 400.0);
         Widget sized(double width, Widget child) => SizedBox(
@@ -284,7 +319,10 @@ class _EventsPageState extends ConsumerState<_EventsPage> {
             sized(
               listWidth,
               EventLedgersView(
-                onOpen: (event) => setState(() => _openId = event.id),
+                onOpen: (event) {
+                  setState(() => _openId = event.id);
+                  widget.onOpened(event.id);
+                },
               ),
             ),
             const VerticalDivider(width: 1),
@@ -318,7 +356,13 @@ enum _ProjectState { all, active, finished }
 
 class _ProjectsPage extends ConsumerStatefulWidget {
   final String query;
-  const _ProjectsPage({required this.query});
+  final String? openId;
+  final ValueChanged<String?> onOpened;
+  const _ProjectsPage({
+    required this.query,
+    required this.openId,
+    required this.onOpened,
+  });
 
   @override
   ConsumerState<_ProjectsPage> createState() => _ProjectsPageState();
@@ -327,10 +371,30 @@ class _ProjectsPage extends ConsumerStatefulWidget {
 class _ProjectsPageState extends ConsumerState<_ProjectsPage> {
   _ProjectState _state = _ProjectState.all;
   PaymentStatus? _payment;
+  late String? _toReopen = widget.openId;
+
+  Future<void> _open(ProjectModel project) async {
+    widget.onOpened(project.id);
+    await showWebPanel<void>(
+      context,
+      width: 560,
+      builder: (_) => ProjectDetailView(project: project),
+    );
+    if (mounted) widget.onOpened(null);
+  }
 
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(projectProvider).value ?? const <ProjectModel>[];
+    if (_toReopen case final id?) {
+      final project = all.where((p) => p.id == id).firstOrNull;
+      if (project != null) {
+        _toReopen = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _open(project);
+        });
+      }
+    }
     final rows = [
       for (final p in all)
         if ((_payment == null || p.paymentStatus == _payment) &&
@@ -436,11 +500,7 @@ class _ProjectsPageState extends ConsumerState<_ProjectsPage> {
         icon: const Icon(Icons.add_rounded, size: 18),
         label: const Text('Add project'),
       ),
-      onOpen: (p) => showWebPanel(
-        context,
-        width: 560,
-        builder: (_) => ProjectDetailView(project: p),
-      ),
+      onOpen: _open,
       exportName: 'projects-${_fileDate.format(DateTime.now())}',
       emptyText: all.isEmpty ? 'No projects yet' : 'No projects match',
     );

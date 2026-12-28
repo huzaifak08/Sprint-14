@@ -182,6 +182,17 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
   expenses.
 - The pages are downloaded after the dashboard (deferred), so the first load
   stays small.
+### Addresses (28 Dec 2026)
+- Each page has its own address (`WebAddress`): `/sales?business=…&dates=month`,
+  `/events?open=…`. Chrome's reload starts the app again, as it does for any
+  site, and the address brings back the page, business, dates and open event or
+  project. Search text, table filters and half-filled forms are not kept.
+- Search text stays out of the address, because browsers keep a history of them.
+- Changing pages replaces the address instead of adding to the history, so Back
+  works as before (closes what is open, then goes to the dashboard).
+- A new page in `WebSection` also needs adding to the `X-Frame-Options` rule in
+  `firebase.web.json`.
+
 ### Decisions made while building
 - CSV for export (opens in Excel and Google Sheets). Passwords, keystore
   passwords and backup codes of projects are never exported.
