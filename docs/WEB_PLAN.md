@@ -76,8 +76,9 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - With Flutter **3.50.4** (current stable) `pubspec.lock` can't be used: pub
   upgrades Riverpod to 3.4.3, which doesn't compile with the committed
   `.g.dart` files. The web workflow must pin 3.47.9 and use
-  `--enforce-lockfile`. `deploy.yml` uses unpinned stable, so the next Android
-  release probably hits this too.
+  `--enforce-lockfile`. `deploy.yml` (Android) is pinned to 3.47.9 too, since
+  28 Dec 2026, at the owner's request; it takes effect once merged to `master`.
+  Change both versions together.
 - The whole phone app compiled for web is 7.9 MB of JavaScript (2.1 MB
   gzipped), so the web build should leave out phone-only code.
 - All 15 cache tables call `LocalCacheManager.getDatabase()` and use sqflite's
