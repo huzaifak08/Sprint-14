@@ -26,6 +26,7 @@ import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_app.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/web_photo.dart';
 import 'package:digital_munshi/models/event_ledger_model.dart';
 import 'package:digital_munshi/models/event_participant_model.dart';
 import 'package:digital_munshi/models/event_transaction_model.dart';
@@ -310,6 +311,7 @@ Future<void> openWeb(
     ProviderScope(
       overrides: [
         currentUserProvider.overrideWith(_User.new),
+        storedPhotoProvider.overrideWith((ref, uid) async => null),
         notificationProvider.overrideWith(_Notifications.new),
         isAppOwnerProvider.overrideWithValue(appOwner),
         userProfileProvider.overrideWith((ref, id) async => _ali),

@@ -8,6 +8,7 @@ import 'package:digital_munshi/providers/current_user_provider/current_user_prov
 import 'package:digital_munshi/web/storage/web_save_state.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/web_photo.dart';
 import 'package:digital_munshi/web/web_section.dart';
 import 'package:digital_munshi/web/widgets/web_side_panel.dart';
 
@@ -481,7 +482,6 @@ class _AccountMenu extends ConsumerWidget {
     final saveState = ref.watch(webSaveStateProvider);
     final theme = Theme.of(context);
     final user = ref.watch(currentUserProvider).value;
-    final photo = user?.profilePic ?? '';
     final name = (user?.name ?? '').trim().isEmpty
         ? account.name.trim()
         : user!.name.trim();
@@ -516,7 +516,7 @@ class _AccountMenu extends ConsumerWidget {
         tooltip: 'Account',
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         icon: AppNetworkImage(
-          path: photo.startsWith('http') ? photo : null,
+          path: ref.watch(myPhotoProvider),
           size: 32,
           fallbackLetter: name.isEmpty ? 'U' : name.characters.first,
         ),

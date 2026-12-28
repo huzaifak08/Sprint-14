@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/cache/tables/user_table.dart';
 import 'package:digital_munshi/models/user_model.dart';
+import 'package:digital_munshi/services/storage_service.dart';
 import 'package:digital_munshi/services/user_service.dart';
 import 'dart:developer' as dev;
 
@@ -39,7 +41,9 @@ class UserNotifier extends _$UserNotifier {
   /// --- BACKGROUND FIREBASE RECONCILIATION ---
   Future<UserModel?> _refreshUserFileInBackground(String uid) async {
     try {
-      final cloudRecord = await _userService.getUserData(uid);
+      final cloudRecord = await _withStoredPhoto(
+        await _userService.getUserData(uid),
+      );
       if (cloudRecord != null) {
         // Cache the other user's data securely for future hits
         await UserTable.saveUser(cloudRecord.copyWith(isSynced: true));
@@ -70,5 +74,13 @@ class UserNotifier extends _$UserNotifier {
 
 @riverpod
 Future<UserModel?> userProfile(Ref ref, String id) async {
-  return await UserService().getUserData(id);
+  return _withStoredPhoto(await UserService().getUserData(id));
+}
+
+/// On web, uses the photo in Storage over the link saved on the profile.
+/// Phones keep using the link.
+Future<UserModel?> _withStoredPhoto(UserModel? user) async {
+  if (!kIsWeb || user == null) return user;
+  final url = await StorageService().profilePicUrl(user.uid);
+  return url == null ? user : user.copyWith(profilePic: url);
 }

@@ -16,6 +16,7 @@ import 'package:digital_munshi/providers/ledger_provider/ledger_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
 import 'package:digital_munshi/web/dashboard/web_panel.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/web_photo.dart';
 import 'package:digital_munshi/web/widgets/web_side_panel.dart';
 
 // Loaded after the dashboard, like business_pages.dart.
@@ -32,7 +33,7 @@ class WebProfilePage extends ConsumerStatefulWidget {
 }
 
 class _WebProfilePageState extends ConsumerState<WebProfilePage> {
-  bool _uploading = false;
+  bool _savingPhoto = false;
   bool _busy = false;
 
   Future<void> _changePhoto(UserModel user) async {
@@ -53,22 +54,43 @@ class _WebProfilePageState extends ConsumerState<WebProfilePage> {
       return;
     }
     if (!mounted) return;
-    setState(() => _uploading = true);
+    setState(() => _savingPhoto = true);
     try {
-      // The same place as the phone app's.
-      final file = FirebaseStorage.instance.ref(
-        'users/${user.uid}/profile_pic.jpg',
-      );
+      final file = _photoFile(user);
       await file
           .putData(bytes, SettableMetadata(contentType: type))
           .timeout(const Duration(seconds: 40));
       final url = await file.getDownloadURL();
       if (!mounted) return;
       await ref.read(currentUserProvider.notifier).setUploadedPicture(url);
+      ref.invalidate(storedPhotoProvider(user.uid));
     } catch (_) {
       AppToast.error("Couldn't upload the photo. Try again.");
     } finally {
-      if (mounted) setState(() => _uploading = false);
+      if (mounted) setState(() => _savingPhoto = false);
+    }
+  }
+
+  /// The same place as the phone app's.
+  Reference _photoFile(UserModel user) =>
+      FirebaseStorage.instance.ref('users/${user.uid}/profile_pic.jpg');
+
+  /// The file goes first: while it's there, it is shown.
+  Future<void> _removePhoto(UserModel user) async {
+    setState(() => _savingPhoto = true);
+    try {
+      try {
+        await _photoFile(user).delete().timeout(const Duration(seconds: 20));
+      } on FirebaseException catch (e) {
+        if (e.code != 'object-not-found') rethrow;
+      }
+      if (!mounted) return;
+      await ref.read(currentUserProvider.notifier).removeProfilePicture();
+      ref.invalidate(storedPhotoProvider(user.uid));
+    } catch (_) {
+      AppToast.error("Couldn't remove the photo. Try again.");
+    } finally {
+      if (mounted) setState(() => _savingPhoto = false);
     }
   }
 
@@ -226,7 +248,7 @@ class _WebProfilePageState extends ConsumerState<WebProfilePage> {
 
   Widget _header(UserModel user) {
     final theme = Theme.of(context);
-    final photo = user.profilePic ?? '';
+    final photo = ref.watch(myPhotoProvider);
     final name = user.name.trim().isEmpty ? 'User' : user.name.trim();
     return WebPanel(
       child: Row(
@@ -236,12 +258,11 @@ class _WebProfilePageState extends ConsumerState<WebProfilePage> {
             alignment: Alignment.center,
             children: [
               AppNetworkImage(
-                // Only uploaded photos: a phone's file means nothing here.
-                path: photo.startsWith('http') ? photo : null,
+                path: photo,
                 size: 88,
                 fallbackLetter: name.characters.first,
               ),
-              if (_uploading) const CircularProgressIndicator(),
+              if (_savingPhoto) const CircularProgressIndicator(),
             ],
           ),
           Expanded(
@@ -261,22 +282,20 @@ class _WebProfilePageState extends ConsumerState<WebProfilePage> {
                   spacing: 8,
                   children: [
                     TextButton(
-                      onPressed: _uploading ? null : () => _changePhoto(user),
+                      onPressed: _savingPhoto ? null : () => _changePhoto(user),
                       child: Text(
-                        _uploading
-                            ? 'Uploading…'
-                            : photo.isEmpty
+                        _savingPhoto
+                            ? 'Saving…'
+                            : photo == null
                             ? 'Add a photo'
                             : 'Change photo',
                       ),
                     ),
-                    if (photo.isNotEmpty)
+                    if (photo != null)
                       TextButton(
-                        onPressed: _uploading
+                        onPressed: _savingPhoto
                             ? null
-                            : ref
-                                  .read(currentUserProvider.notifier)
-                                  .removeProfilePicture,
+                            : () => _removePhoto(user),
                         child: const Text('Remove photo'),
                       ),
                   ],

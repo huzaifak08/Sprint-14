@@ -199,6 +199,9 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
   phone.
 - Deleting the account stays on the phone: it also removes the chats kept there
   and their Drive backup. The page says so.
+- Photos come from Storage itself (`users/{uid}/profile_pic.jpg`), then from the
+  link saved on the profile. The owner saw only a letter on the web although
+  the photo was in Storage; phones still follow the saved link.
 - Saving a profile from the web never writes the push tokens, because the
   browser's copy may be older than the phone's.
 

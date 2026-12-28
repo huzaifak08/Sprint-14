@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:digital_munshi/models/user_model.dart';
+import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/web_photo.dart';
 
 import 'fakes.dart';
 
@@ -97,6 +101,40 @@ void main() {
     await settle(tester);
     expect(fetched, ['user']);
     expect(find.byTooltip('Refresh'), findsOneWidget);
+  });
+
+  test('the photo in Storage goes before the saved link', () async {
+    Future<String?> photo(String? saved, String? stored) async {
+      final container = ProviderContainer(
+        overrides: [
+          currentUserProvider.overrideWithBuild(
+            (ref, _) => UserModel(
+              uid: 'u1',
+              name: 'Ali',
+              email: '',
+              password: '',
+              profilePic: saved,
+              deviceTokens: const [],
+              createdAt: DateTime(2026),
+              isEmailVerified: true,
+              isSynced: true,
+            ),
+          ),
+          storedPhotoProvider.overrideWith((ref, uid) async => stored),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(myPhotoProvider, (_, _) {});
+      await container.read(currentUserProvider.future);
+      await container.read(storedPhotoProvider('u1').future);
+      return container.read(myPhotoProvider);
+    }
+
+    expect(await photo(null, 'https://new'), 'https://new');
+    expect(await photo('https://old', 'https://new'), 'https://new');
+    expect(await photo('/data/phone.jpg', 'https://new'), 'https://new');
+    expect(await photo('https://google', null), 'https://google');
+    expect(await photo('/data/phone.jpg', null), isNull);
   });
 
   test('closing the Google window is not an error', () {

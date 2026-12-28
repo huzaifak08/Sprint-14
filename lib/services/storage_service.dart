@@ -23,6 +23,20 @@ class StorageService {
     }
   }
 
+  /// Web: the link to [uid]'s photo itself. The one saved on the profile can
+  /// be missing or out of date. Null when there is no photo, or no answer.
+  Future<String?> profilePicUrl(String uid) async {
+    try {
+      return await _storage
+          .ref('users/$uid/profile_pic.jpg')
+          .getDownloadURL()
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      dev.log("No stored profile pic: $e");
+      return null;
+    }
+  }
+
   /// Best effort: a missing file is fine.
   Future<void> deleteProfilePic(String uid) async {
     try {

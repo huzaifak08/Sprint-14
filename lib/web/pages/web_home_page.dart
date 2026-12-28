@@ -34,6 +34,7 @@ import 'package:digital_munshi/web/personal/web_profile_page.dart'
     deferred as profile_page;
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/web_photo.dart';
 import 'package:digital_munshi/web/web_section.dart';
 import 'package:digital_munshi/web/widgets/web_messages.dart';
 
@@ -225,6 +226,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
       ref.invalidate(eventLedgerProvider);
     } else if (_section == WebSection.profile) {
       ref.read(currentUserProvider.notifier).refresh();
+      ref.invalidate(storedPhotoProvider);
     } else if (_section == WebSection.projects) {
       ref.invalidate(projectProvider);
     } else {
