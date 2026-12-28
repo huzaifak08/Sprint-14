@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class AppNetworkImage extends StatelessWidget {
@@ -36,6 +37,28 @@ class AppNetworkImage extends StatelessWidget {
         );
       }
       return _buildPlaceholder(theme);
+    }
+
+    if (kIsWeb) {
+      // Storage doesn't let a page read a photo's bytes unless its CORS
+      // settings say so. The browser may still show it, as an HTML image.
+      return Image.network(
+        path!,
+        key: ValueKey(path),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+        frameBuilder: (context, image, frame, _) => frame == null
+            ? _buildPlaceholder(theme)
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  isCircle ? size / 2 : borderRadius,
+                ),
+                child: image,
+              ),
+        errorBuilder: (_, _, _) => _buildPlaceholder(theme),
+      );
     }
 
     return CachedNetworkImage(

@@ -200,8 +200,12 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - Deleting the account stays on the phone: it also removes the chats kept there
   and their Drive backup. The page says so.
 - Photos come from Storage itself (`users/{uid}/profile_pic.jpg`), then from the
-  link saved on the profile. The owner saw only a letter on the web although
-  the photo was in Storage; phones still follow the saved link.
+  link saved on the profile. Phones follow the saved link.
+- The bucket has no CORS settings, so a page may not read a photo's bytes and
+  only letters showed. `AppNetworkImage` then shows it as an HTML image on web
+  (business logos too). In browser tests, answer photo requests with
+  `access-control-allow-origin: https://nobody.example`: Playwright otherwise
+  adds the permission itself and hides this.
 - Saving a profile from the web never writes the push tokens, because the
   browser's copy may be older than the phone's.
 
