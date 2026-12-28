@@ -30,6 +30,8 @@ import 'package:digital_munshi/web/dashboard/web_shell.dart';
 import 'package:digital_munshi/web/pages/web_invites.dart';
 import 'package:digital_munshi/web/personal/personal_pages.dart'
     deferred as personal_pages;
+import 'package:digital_munshi/web/personal/web_profile_page.dart'
+    deferred as profile_page;
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_section.dart';
@@ -131,6 +133,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
       Future.wait([
         business_pages.loadLibrary(),
         personal_pages.loadLibrary(),
+        profile_page.loadLibrary(),
       ]).onError((e, st) {
         _pages = null;
         Error.throwWithStackTrace(e!, st);
@@ -220,6 +223,8 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
       ref.invalidate(ledgerProvider);
     } else if (_section == WebSection.events) {
       ref.invalidate(eventLedgerProvider);
+    } else if (_section == WebSection.profile) {
+      ref.read(currentUserProvider.notifier).refresh();
     } else if (_section == WebSection.projects) {
       ref.invalidate(projectProvider);
     } else {
@@ -380,6 +385,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     // Watching is what starts the download.
     final (key, _) = switch (section) {
       WebSection.events => (CloudLoads.events, ref.watch(eventLedgerProvider)),
+      WebSection.profile => (CloudLoads.user, null),
       WebSection.projects => (CloudLoads.projects, ref.watch(projectProvider)),
       _ => (CloudLoads.ledger, ref.watch(ledgerProvider)),
     };
@@ -398,18 +404,23 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
           : null,
       content: () => _Deferred(
         load: _loadPages,
-        builder: () => personal_pages.PersonalPage(
-          key: ValueKey(section),
-          section: section,
-          period: _ledgerPeriod,
-          query: _search.text.trim(),
-          openId: _openId,
-          onOpened: (id) {
-            if (_section != section || _openId == id) return;
-            _openId = id;
-            _showAddress();
-          },
-        ),
+        builder: () => section == WebSection.profile
+            ? profile_page.WebProfilePage(
+                auth: widget.auth,
+                account: widget.account,
+              )
+            : personal_pages.PersonalPage(
+                key: ValueKey(section),
+                section: section,
+                period: _ledgerPeriod,
+                query: _search.text.trim(),
+                openId: _openId,
+                onOpened: (id) {
+                  if (_section != section || _openId == id) return;
+                  _openId = id;
+                  _showAddress();
+                },
+              ),
       ),
     );
   }

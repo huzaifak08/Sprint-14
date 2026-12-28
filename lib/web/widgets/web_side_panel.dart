@@ -92,12 +92,13 @@ class _Panel extends StatelessWidget {
   }
 }
 
-/// Asks before something that can't be taken back.
+/// Asks before [action]. [destructive]: it can't be taken back.
 Future<bool> confirmWeb(
   BuildContext context, {
   required String title,
   required String text,
   required String action,
+  bool destructive = true,
 }) async {
   final ok = await showAppDialog<bool>(
     context: context,
@@ -115,10 +116,12 @@ Future<bool> confirmWeb(
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: colors.error,
-              foregroundColor: colors.onError,
-            ),
+            style: destructive
+                ? FilledButton.styleFrom(
+                    backgroundColor: colors.error,
+                    foregroundColor: colors.onError,
+                  )
+                : null,
             onPressed: () => Navigator.pop(context, true),
             child: Text(action),
           ),

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/pending_sync.dart';
+import 'package:digital_munshi/cache/tables/user_table.dart';
+import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/web/browser/browser.dart';
 import 'package:digital_munshi/web/storage/memory_database.dart';
 
@@ -149,8 +151,18 @@ final webSaveStateProvider = Provider<WebSaveState>((ref) {
   final db = LocalCacheManager.database;
   final state = WebSaveState(
     changes: db is MemoryDatabase ? db.changes : ValueNotifier(0),
-    hasPending: LocalCacheManager.hasUnsyncedData,
-    upload: () => syncAllPending(ref.read),
+    // The profile isn't among the tables the first one looks at.
+    hasPending: () async =>
+        await LocalCacheManager.hasUnsyncedData() ||
+        (await LocalCacheManager.queryAllRows(
+          UserTable.tableName,
+          where: 'isSynced = ?',
+          whereArgs: [0],
+        )).isNotEmpty,
+    upload: () => Future.wait([
+      syncAllPending(ref.read),
+      ref.read(currentUserProvider.notifier).syncPendingData(),
+    ]),
   );
   ref.onDispose(state.dispose);
   return state;

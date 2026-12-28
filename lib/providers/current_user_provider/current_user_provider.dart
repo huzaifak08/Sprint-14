@@ -73,6 +73,11 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
         // Signed out meanwhile (logout clears this provider first): don't
         // bring the old profile back.
         if (ref.read(authControllerProvider).value?.uid != uid) return null;
+        if (kIsWeb && state.value?.isSynced == false) {
+          // Edited while this was downloading: keep the edit.
+          CloudLoads.done(CloudLoads.user);
+          return state.value;
+        }
         await UserTable.saveUser(cloudUser.copyWith(isSynced: true));
         state = AsyncData(cloudUser);
         CloudLoads.done(CloudLoads.user);
@@ -145,6 +150,24 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
     await _applyLocal(user.copyWith(profilePic: imageFile.path));
     await syncPendingData();
     return state.value?.isSynced ?? false;
+  }
+
+  /// Web: the photo is uploaded first, as browsers have no files to keep.
+  Future<void> setUploadedPicture(String url) async {
+    final user = state.value;
+    if (user == null) return;
+    await _applyLocal(user.copyWith(profilePic: url));
+    syncPendingData();
+  }
+
+  /// Web: downloads the profile again, once edits are uploaded.
+  Future<void> refresh() async {
+    await syncPendingData();
+    final user = state.value;
+    if (user == null || !user.isSynced) {
+      return CloudLoads.failed(CloudLoads.user);
+    }
+    await _syncWithCloud(user.uid);
   }
 
   Future<void> removeProfilePicture() async {

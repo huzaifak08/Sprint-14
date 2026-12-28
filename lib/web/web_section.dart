@@ -11,7 +11,8 @@ enum WebSection {
   team('Team', Icons.group_rounded),
   ledger('Ledger', Icons.menu_book_rounded),
   events('Events', Icons.event_rounded),
-  projects('Projects', Icons.view_kanban_rounded);
+  projects('Projects', Icons.view_kanban_rounded),
+  profile('Profile', Icons.person_rounded);
 
   final String label;
   final IconData icon;
@@ -26,7 +27,10 @@ enum WebSection {
     _ => false,
   };
 
-  bool get hasSearch => this != team && this != events;
+  bool get hasSearch => switch (this) {
+    team || events || profile => false,
+    _ => true,
+  };
 
   /// Whether someone with [access] to the business may open it.
   bool allowed(BusinessAccess access) => switch (this) {

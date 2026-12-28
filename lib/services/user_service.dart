@@ -1,5 +1,6 @@
 import 'dart:developer' as dev;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/user_model.dart';
 
@@ -7,11 +8,15 @@ class UserService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   Future<void> saveOrUpdateUser(UserModel user) async {
+    final data = user.toMap();
+    // A browser has no push token, and its copy of the list may be older than
+    // one a phone has just added.
+    if (kIsWeb) data.remove('deviceTokens');
     try {
       await _firestore
           .collection(usersCollection)
           .doc(user.uid)
-          .set(user.toMap(), SetOptions(merge: true));
+          .set(data, SetOptions(merge: true));
     } catch (e) {
       dev.log("Failed to sync user data to Firestore: $e");
       throw Exception("Failed to sync user data to Firestore: $e");

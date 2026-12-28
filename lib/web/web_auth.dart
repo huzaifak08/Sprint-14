@@ -11,10 +11,16 @@ class WebAccount {
   final String name;
   final String email;
   final bool emailVerified;
+
+  /// How it can sign in.
+  final bool hasPassword;
+  final bool hasGoogle;
   const WebAccount({
     required this.name,
     required this.email,
     required this.emailVerified,
+    this.hasPassword = true,
+    this.hasGoogle = false,
   });
 }
 
@@ -31,6 +37,13 @@ abstract class WebAuth {
   Future<void> signInWithGoogle();
   Future<void> resetPassword(String email);
   Future<void> signOut();
+
+  /// Adds Google as a way to sign in. False when the user closes its window.
+  Future<bool> connectGoogle();
+
+  /// Adds email sign-in to a Google account. False when the user closes the
+  /// Google window that may be needed to confirm it's them.
+  Future<bool> setPassword(String password);
 
   /// Checks again whether the email is verified; true once it is.
   Future<bool> checkVerified();
@@ -79,6 +92,8 @@ class FirebaseWebAuth implements WebAuth {
       name: name.isNotEmpty ? name : email.split('@').first,
       email: email,
       emailVerified: user.emailVerified,
+      hasPassword: _service.hasProvider(AuthService.passwordProvider),
+      hasGoogle: _service.hasProvider(AuthService.googleProvider),
     );
   }
 
@@ -116,6 +131,46 @@ class FirebaseWebAuth implements WebAuth {
   @override
   Future<void> resetPassword(String email) => _service.resetPassword(email);
 
+  @override
+  Future<bool> connectGoogle() =>
+      _addSignIn((user) => user.linkWithPopup(GoogleAuthProvider()));
+
+  @override
+  Future<bool> setPassword(String password) => _addSignIn((user) async {
+    final credential = EmailAuthProvider.credential(
+      email: user.email ?? '',
+      password: password,
+    );
+    try {
+      await user.linkWithCredential(credential);
+    } on FirebaseAuthException catch (e) {
+      if (e.code != 'requires-recent-login') rethrow;
+      // Signed in a while ago: confirm with Google, then try again.
+      await user.reauthenticateWithPopup(GoogleAuthProvider());
+      await user.linkWithCredential(credential);
+    }
+  });
+
+  Future<bool> _addSignIn(Future<void> Function(User user) add) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AuthFailure('You are signed out.');
+    try {
+      await add(user);
+    } on FirebaseAuthException catch (e) {
+      dev.log('Adding a sign-in: ${e.code}', name: 'WebAuth');
+      final failure = addSignInFailure(e.code);
+      if (failure == null) return false;
+      throw failure;
+    }
+    try {
+      await user.reload();
+    } catch (_) {
+      // It was added; only showing it failed.
+    }
+    _show(_auth.currentUser);
+    return true;
+  }
+
   /// The page then reloads, which empties everything kept in memory.
   @override
   Future<void> signOut() => _auth.signOut();
@@ -127,6 +182,31 @@ class FirebaseWebAuth implements WebAuth {
     return verified;
   }
 }
+
+/// Like [googlePopupFailure], for adding a way to sign in.
+AuthFailure? addSignInFailure(String code) => switch (code) {
+  'credential-already-in-use' || 'email-already-in-use' => const AuthFailure(
+    'That Google account is already used by another account.',
+  ),
+  'provider-already-linked' => const AuthFailure(
+    'That sign-in method is already set up.',
+  ),
+  'user-mismatch' => const AuthFailure(
+    'Choose the Google account you use for this app.',
+  ),
+  'weak-password' => const AuthFailure(
+    'Password is too weak. Use at least 6 characters.',
+  ),
+  'requires-recent-login' => const AuthFailure(
+    'Please sign out, sign in again, then try once more.',
+  ),
+  'popup-closed-by-user' ||
+  'cancelled-popup-request' ||
+  'user-cancelled' ||
+  'popup-blocked' ||
+  'network-request-failed' => googlePopupFailure(code),
+  _ => const AuthFailure('Something went wrong. Please try again.'),
+};
 
 /// What to tell the user when Google's window fails with [code]; null when
 /// they closed it themselves.

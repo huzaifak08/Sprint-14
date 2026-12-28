@@ -63,18 +63,31 @@ BusinessModel _business(String id, String name) => BusinessModel(
   isDeleted: false,
 );
 
+final _ali = UserModel(
+  uid: 'u1',
+  name: 'Ali',
+  email: 'ali@mail.com',
+  password: '',
+  deviceTokens: const [],
+  createdAt: DateTime(2026),
+  isEmailVerified: true,
+  isSynced: true,
+);
+
 class _User extends CurrentUserNotifier {
   @override
-  Future<UserModel?> build() async => UserModel(
-    uid: 'u1',
-    name: 'Ali',
-    email: 'ali@mail.com',
-    password: '',
-    deviceTokens: const [],
-    createdAt: DateTime(2026),
-    isEmailVerified: true,
-    isSynced: true,
-  );
+  Future<UserModel?> build() async {
+    _load('user', CloudLoads.user);
+    fetched.remove('user'); // always first: not worth listing
+    return _ali;
+  }
+
+  @override
+  Future<void> refresh() async => _load('user', CloudLoads.user);
+
+  @override
+  Future<void> updateName(String name) async =>
+      state = AsyncData(state.value!.copyWith(name: name));
 }
 
 class _Businesses extends BusinessNotifier {
@@ -240,11 +253,40 @@ class _Projects extends ProjectNotifier {
   }
 }
 
+/// What was asked of the sign-in.
+List<String> authCalls = [];
+
 class _Auth implements WebAuth {
+  _Auth({bool google = false})
+    : account = ValueNotifier(
+        WebAccount(
+          name: 'Ali',
+          email: 'ali@mail.com',
+          emailVerified: true,
+          hasPassword: !google,
+          hasGoogle: google,
+        ),
+      );
+
   @override
-  final account = ValueNotifier<WebAccount?>(
-    const WebAccount(name: 'Ali', email: 'ali@mail.com', emailVerified: true),
-  );
+  final ValueNotifier<WebAccount?> account;
+
+  @override
+  Future<void> resetPassword(String email) async =>
+      authCalls.add('reset $email');
+
+  @override
+  Future<bool> connectGoogle() async {
+    authCalls.add('connect Google');
+    return true;
+  }
+
+  @override
+  Future<bool> setPassword(String password) async {
+    authCalls.add('set $password');
+    return true;
+  }
+
   @override
   final ready = ValueNotifier(true);
   @override
@@ -259,6 +301,7 @@ Future<void> openWeb(
   BusinessAccess? access,
   bool appOwner = false,
   String address = '/',
+  bool googleAccount = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -269,7 +312,7 @@ Future<void> openWeb(
         currentUserProvider.overrideWith(_User.new),
         notificationProvider.overrideWith(_Notifications.new),
         isAppOwnerProvider.overrideWithValue(appOwner),
-        userProfileProvider.overrideWith((ref, id) => _User().build()),
+        userProfileProvider.overrideWith((ref, id) async => _ali),
         ledgerProvider.overrideWith(_Ledger.new),
         eventLedgerProvider.overrideWith(_Events.new),
         projectProvider.overrideWith(_Projects.new),
@@ -285,7 +328,10 @@ Future<void> openWeb(
           expenseProvider(id).overrideWith(_Expenses.new),
         ],
       ],
-      child: WebApp(auth: _Auth(), address: WebAddress.parse(address)),
+      child: WebApp(
+        auth: _Auth(google: googleAccount),
+        address: WebAddress.parse(address),
+      ),
     ),
   );
   await settle(tester);
@@ -320,5 +366,6 @@ void setUpWeb() {
     online = true;
     fetched = [];
     invites = [];
+    authCalls = [];
   });
 }

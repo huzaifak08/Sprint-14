@@ -4,6 +4,7 @@ import 'package:digital_munshi/components/app_network_image.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/business_model.dart';
+import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/web/storage/web_save_state.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
@@ -247,7 +248,11 @@ class _TopBar extends StatelessWidget {
                       icon: const Icon(Icons.refresh_rounded),
                     ),
             ),
-          _AccountMenu(auth: shell.auth, account: shell.account),
+          _AccountMenu(
+            auth: shell.auth,
+            account: shell.account,
+            onProfile: () => shell.onSection(WebSection.profile),
+          ),
         ],
       ),
     );
@@ -445,7 +450,12 @@ class _BusinessSwitcher extends StatelessWidget {
 class _AccountMenu extends ConsumerWidget {
   final WebAuth auth;
   final WebAccount account;
-  const _AccountMenu({required this.auth, required this.account});
+  final VoidCallback onProfile;
+  const _AccountMenu({
+    required this.auth,
+    required this.account,
+    required this.onProfile,
+  });
 
   /// Signing out empties the page's memory, so first waits for what isn't
   /// saved yet.
@@ -470,7 +480,11 @@ class _AccountMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final saveState = ref.watch(webSaveStateProvider);
     final theme = Theme.of(context);
-    final name = account.name.trim();
+    final user = ref.watch(currentUserProvider).value;
+    final photo = user?.profilePic ?? '';
+    final name = (user?.name ?? '').trim().isEmpty
+        ? account.name.trim()
+        : user!.name.trim();
     return MenuAnchor(
       menuChildren: [
         Padding(
@@ -488,6 +502,11 @@ class _AccountMenu extends ConsumerWidget {
         ),
         const Divider(height: 1),
         MenuItemButton(
+          leadingIcon: const Icon(Icons.person_rounded, size: 18),
+          onPressed: onProfile,
+          child: const Text('My profile'),
+        ),
+        MenuItemButton(
           leadingIcon: const Icon(Icons.logout_rounded, size: 18),
           onPressed: () => _signOut(context, saveState),
           child: const Text('Sign out'),
@@ -497,7 +516,7 @@ class _AccountMenu extends ConsumerWidget {
         tooltip: 'Account',
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         icon: AppNetworkImage(
-          path: null,
+          path: photo.startsWith('http') ? photo : null,
           size: 32,
           fallbackLetter: name.isEmpty ? 'U' : name.characters.first,
         ),

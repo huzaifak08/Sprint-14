@@ -48,6 +48,12 @@ class _FakeAuth implements WebAuth {
   @override
   Future<void> signOut() async => account.value = null;
 
+  @override
+  Future<bool> connectGoogle() async => true;
+
+  @override
+  Future<bool> setPassword(String password) async => true;
+
   /// Whether the email has been verified meanwhile.
   bool verifiedNow = false;
 

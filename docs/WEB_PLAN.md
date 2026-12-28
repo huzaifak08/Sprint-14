@@ -193,6 +193,15 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - A new page in `WebSection` also needs adding to the `X-Frame-Options` rule in
   `firebase.web.json`.
 
+### Profile (28 Dec 2026)
+- `/profile`, in the sidebar and the account menu: photo, name, email, member
+  since, activity counts, change or set a password, connect Google. As on the
+  phone.
+- Deleting the account stays on the phone: it also removes the chats kept there
+  and their Drive backup. The page says so.
+- Saving a profile from the web never writes the push tokens, because the
+  browser's copy may be older than the phone's.
+
 ### Decisions made while building
 - CSV for export (opens in Excel and Google Sheets). Passwords, keystore
   passwords and backup codes of projects are never exported.
