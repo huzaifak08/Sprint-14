@@ -185,8 +185,11 @@ class FirebaseWebAuth implements WebAuth {
 
 /// Like [googlePopupFailure], for adding a way to sign in.
 AuthFailure? addSignInFailure(String code) => switch (code) {
-  'credential-already-in-use' || 'email-already-in-use' => const AuthFailure(
+  'credential-already-in-use' => const AuthFailure(
     'That Google account is already used by another account.',
+  ),
+  'email-already-in-use' => const AuthFailure(
+    'That email is already used by another account.',
   ),
   'provider-already-linked' => const AuthFailure(
     'That sign-in method is already set up.',
