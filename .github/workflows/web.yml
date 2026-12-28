@@ -6,7 +6,7 @@ name: Web
 # Every push to the web branch is checked, tested, built and put on one fixed
 # preview link. It goes LIVE only when the pushed commit's message starts with
 # "publish web:", which is used only when the owner asks to publish.
-# First published on 28 Dec 2026. Last: project PDF download, 28 Dec 2026.
+# First published on 28 Dec 2026. Last: page addresses, 28 Dec 2026.
 on:
   push:
     branches:
