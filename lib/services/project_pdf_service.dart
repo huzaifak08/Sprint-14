@@ -1,6 +1,7 @@
 import 'dart:developer' as dev;
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -11,7 +12,7 @@ import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/project_model.dart';
 import 'package:digital_munshi/models/project_stage.dart';
 
-/// Builds a one-page A4 PDF of a project and opens the share sheet.
+/// Builds a one-page A4 PDF of a project, to share or to save as a file.
 ///
 /// The content is scaled down when needed (e.g. a long list of backup
 /// codes), so the report always stays on a single page.
@@ -86,13 +87,32 @@ class ProjectPdfService {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile.fromData(bytes, mimeType: 'application/pdf')],
-          fileNameOverrides: ['${_fileSafe(project.appName)}_project.pdf'],
+          fileNameOverrides: [_fileName(project)],
           subject: '${project.appName} - Project details',
           sharePositionOrigin: origin,
         ),
       );
     } catch (e) {
       dev.log("Share project PDF failed: $e", name: "ProjectPdfService");
+      rethrow;
+    }
+  }
+
+  /// --- 3. DOWNLOAD PDF ---
+  /// A phone asks where to save it; a browser downloads it. Returns null when
+  /// the user cancels. Throws on failure.
+  Future<Uri?> download(
+    ProjectModel project, {
+    required bool includeSecrets,
+  }) async {
+    try {
+      return await FilePicker.saveFile(
+        fileName: _fileName(project),
+        bytes: await buildPdf(project, includeSecrets: includeSecrets),
+        mimeType: 'application/pdf',
+      );
+    } catch (e) {
+      dev.log("Download project PDF failed: $e", name: "ProjectPdfService");
       rethrow;
     }
   }
@@ -515,6 +535,9 @@ class ProjectPdfService {
   static String _date(DateTime d) => DateFormat('d MMM yyyy').format(d);
 
   static String _weekday(DateTime d) => DateFormat('EEEE').format(d);
+
+  static String _fileName(ProjectModel p) =>
+      '${_fileSafe(p.appName)}_project.pdf';
 
   /// File name made of letters, digits and underscores only.
   static String _fileSafe(String name) {

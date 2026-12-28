@@ -188,6 +188,9 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - No savings reminders on web: the browser can't schedule them. The phone still
   does.
 - No chat buttons on the web's Team page.
+- Project PDF: Download as well as Share, on phone and web (28 Dec 2026). It
+  uses `FilePicker.saveFile`: a phone asks where to save, a browser downloads.
+
 ### Phone code that changed
 - `EventLedgersView` has an optional `onOpen`; the Team page hides chat buttons
   on web; `SavingsReminderService` does nothing on web; ledger, event and

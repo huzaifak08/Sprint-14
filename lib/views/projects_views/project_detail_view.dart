@@ -42,7 +42,7 @@ class ProjectDetailView extends ConsumerWidget {
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: "Share as PDF",
+            tooltip: "Download or share PDF",
             icon: const Icon(Icons.picture_as_pdf_outlined),
             onPressed: () => showShareProjectSheet(context, live),
           ),

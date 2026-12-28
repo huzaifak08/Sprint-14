@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
@@ -7,7 +8,7 @@ import 'package:digital_munshi/models/project_model.dart';
 import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 import 'package:digital_munshi/views/projects_views/components/project_widgets.dart';
 
-/// Opens the "Share as PDF" sheet for [project].
+/// Opens the "Project PDF" sheet (download or share) for [project].
 Future<void> showShareProjectSheet(BuildContext context, ProjectModel project) {
   return showAppSheet(
     context: context,
@@ -30,6 +31,26 @@ class _ShareProjectSheetState extends ConsumerState<_ShareProjectSheet> {
   final _buttonKey = GlobalKey();
   bool _includeSecrets = true;
   bool _sharing = false;
+  bool _downloading = false;
+
+  bool get _busy => _sharing || _downloading;
+
+  Future<void> _download() async {
+    setState(() => _downloading = true);
+    try {
+      final saved = await ref
+          .read(projectPdfServiceProvider)
+          .download(widget.project, includeSecrets: _includeSecrets);
+      // A browser shows its own download message, and doesn't say more.
+      if (saved == null && !kIsWeb) return;
+      if (!kIsWeb) AppToast.success("PDF saved");
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      AppToast.error("Couldn't save the PDF. Please try again.");
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
 
   Future<void> _share() async {
     // Anchor for the iPad share popover.
@@ -69,7 +90,7 @@ class _ShareProjectSheetState extends ConsumerState<_ShareProjectSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              "SHARE AS PDF",
+              "PROJECT PDF",
               textAlign: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.5),
             ),
@@ -116,7 +137,7 @@ class _ShareProjectSheetState extends ConsumerState<_ShareProjectSheet> {
               padding: EdgeInsets.zero,
               child: SwitchListTile(
                 value: _includeSecrets,
-                onChanged: _sharing
+                onChanged: _busy
                     ? null
                     : (v) => setState(() => _includeSecrets = v),
                 title: const Text(
@@ -137,9 +158,34 @@ class _ShareProjectSheetState extends ConsumerState<_ShareProjectSheet> {
             const SizedBox(height: 24),
             SizedBox(
               height: 55,
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _download,
+                style: OutlinedButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                icon: _downloading
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download_rounded),
+                label: Text(
+                  _downloading ? "PREPARING PDF…" : "DOWNLOAD PDF",
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 55,
               child: ElevatedButton.icon(
                 key: _buttonKey,
-                onPressed: _sharing ? null : _share,
+                onPressed: _busy ? null : _share,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: cs.primary,
                   foregroundColor: cs.onPrimary,
