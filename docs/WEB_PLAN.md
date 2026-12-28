@@ -5,8 +5,8 @@ date with progress and new decisions.
 
 **Status:** all four steps are built and on the preview; the owner still has to
 test steps 2 to 4 with a real account. (On 27 Dec 2026 they asked for the whole
-plan to be completed without stopping for approval between steps.) Not live:
-that needs "publish".
+plan to be completed without stopping for approval between steps.) Published
+on 28 Dec 2026, when the owner said so; later changes go live the same way.
 
 ## Decisions (from the owner)
 
