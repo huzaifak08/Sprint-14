@@ -225,6 +225,10 @@ void main() {
 
     await tester.tap(find.byTooltip('Sign out'));
     await untilShown(tester, 'SIGN IN');
-    expect(FirebaseAuth.instance.currentUser, isNull);
+    await until(
+      tester,
+      'signed out of Firebase too', // a moment after the page changes
+      () async => FirebaseAuth.instance.currentUser == null,
+    );
   }, skip: _run != 2);
 }
