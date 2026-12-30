@@ -1,3 +1,4 @@
+import 'package:digital_munshi/helpers/app_assets.dart';
 import 'package:digital_munshi/services/savings_reminder_service.dart';
 import 'dart:async';
 import 'package:digital_munshi/helpers/constants.dart';
@@ -180,7 +181,7 @@ class _HomeViewState extends ConsumerState<HomeView>
           children: [
             Hero(
               tag: 'app_logo',
-              child: SvgPicture.asset("assets/images/logo.svg", width: 100),
+              child: SvgPicture.asset(AppAssets.logo, width: 100),
             ),
             const SizedBox(height: 40),
             Container(
@@ -243,7 +244,7 @@ class _HomeViewState extends ConsumerState<HomeView>
         titleSpacing: 10,
         leading: Padding(
           padding: const EdgeInsets.only(left: 10),
-          child: SvgPicture.asset("assets/images/logo.svg"),
+          child: SvgPicture.asset(AppAssets.logo),
         ),
         actions: [
           if (ref.watch(isAppOwnerProvider))

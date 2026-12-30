@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:digital_munshi/helpers/app_assets.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -273,7 +274,7 @@ class _SplashViewState extends ConsumerState<SplashView>
                 ),
               ],
             ),
-            child: SvgPicture.asset('assets/images/logo.svg'),
+            child: SvgPicture.asset(AppAssets.logo),
           ),
         ],
       ),

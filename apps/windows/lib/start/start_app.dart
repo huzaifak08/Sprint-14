@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/cache_owner.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/components/app_toast.dart';
+import 'package:digital_munshi/helpers/app_assets.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/web/browser/browser_stub.dart' as browser;
@@ -29,6 +30,7 @@ import 'package:digital_munshi_windows/start/windows_storage.dart';
 /// Firebase at their own servers.
 Future<void> startApp({Future<void> Function()? connect}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppAssets.folder = 'packages/digital_munshi/assets/images';
   browser.saveTextFile = _saveTextFile;
   WebAuth? auth;
   var problem = '';

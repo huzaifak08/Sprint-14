@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/helpers/app_assets.dart';
 import 'package:digital_munshi/helpers/recent_emails.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
@@ -78,7 +79,7 @@ class GoogleSignInButton extends StatelessWidget {
             : Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  SvgPicture.asset('assets/images/google_g.svg', width: 20),
+                  SvgPicture.asset(AppAssets.googleLogo, width: 20),
                   const SizedBox(width: 12),
                   const Text(
                     'Continue with Google',

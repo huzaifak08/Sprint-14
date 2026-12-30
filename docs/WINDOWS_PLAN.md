@@ -32,6 +32,7 @@ file keeps what a developer needs to know.
 | Google sign-in in the user's browser | `apps/windows/lib/auth/google_sign_in_page.dart` |
 | Which data was downloaded, kept across restarts | `apps/windows/lib/start/saved_loads.dart` |
 | The website's font (Roboto, named "Segoe UI") | `apps/windows/fonts`, `pubspec.yaml` |
+| The logo and pictures (`AppAssets.folder`) | `lib/helpers/app_assets.dart` |
 | All pages, forms, charts, tables | `lib/web` |
 | Uploading later, and the cloud icon | `lib/web/storage/web_save_state.dart` |
 

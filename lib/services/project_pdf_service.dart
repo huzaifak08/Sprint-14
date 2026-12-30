@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
+import 'package:digital_munshi/helpers/app_assets.dart';
 import 'package:digital_munshi/helpers/backup_code_parser.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/project_model.dart';
@@ -39,7 +40,7 @@ class ProjectPdfService {
     ProjectModel project, {
     required bool includeSecrets,
   }) async {
-    final logo = await rootBundle.loadString('assets/images/logo.svg');
+    final logo = await rootBundle.loadString(AppAssets.logo);
     final format = PdfPageFormat.a4;
 
     final doc = pw.Document(

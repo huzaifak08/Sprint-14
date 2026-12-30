@@ -17,4 +17,12 @@ void main() {
       'fonts/Roboto-Regular.ttf',
     );
   });
+
+  test("the phone app's pictures are there", () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const folder = 'packages/digital_munshi/assets/images';
+    for (final name in ['logo.svg', 'google_g.svg']) {
+      expect(await rootBundle.loadString('$folder/$name'), contains('<svg'));
+    }
+  });
 }
