@@ -665,6 +665,14 @@ test('documents: own file, known kinds, at most 25 MB', async () => {
   })));
 });
 
+test('the Claude connector\'s sign-ins and change log are closed to the app', async () => {
+  for (const path of ['mcpAuth/AccessToken_x', 'mcpChanges/owner1', 'mcpChanges/owner1/entries/e1']) {
+    const ref = doc(as('owner1'), path);
+    await assertFails(getDoc(ref));
+    await assertFails(setDoc(ref, { a: 1 }));
+  }
+});
+
 test('media addresses: only this chat\'s own file in this project\'s bucket', async () => {
   await seedChat();
   const col = `chats/${CHAT}/messages`;

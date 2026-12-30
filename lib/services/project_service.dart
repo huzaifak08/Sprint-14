@@ -7,11 +7,14 @@ import 'package:digital_munshi/models/project_model.dart';
 /// Firestore access for `users/{uid}/projects`.
 class ProjectService {
   final String uid;
+  final FirebaseFirestore _db;
 
-  ProjectService({required this.uid});
+  /// Tests pass a fake [firestore].
+  ProjectService({required this.uid, FirebaseFirestore? firestore})
+    : _db = firestore ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _projectsRef =>
-      FirebaseFirestore.instance
+      _db
           .collection(usersCollection)
           .doc(uid)
           .collection(projectsCollection);
@@ -37,14 +40,29 @@ class ProjectService {
   /// which case nothing is written and the newer cloud copy is returned.
   /// Returns null when the local copy was saved. Merges, so fields this app
   /// doesn't know about are kept. Throws on failure.
+  ///
+  /// Releases have their own edit time: the newest ones are kept whichever
+  /// copy wins, and the combined copy is returned when it isn't the local one.
   Future<ProjectModel?> saveProject(ProjectModel project) {
     final doc = _projectsRef.doc(project.id);
-    return FirebaseFirestore.instance.runTransaction((tx) async {
+    return _db.runTransaction((tx) async {
       final snap = await tx.get(doc);
       final data = snap.data();
       if (data != null) {
         final cloud = ProjectModel.fromMap({...data, 'id': snap.id});
-        if (isNewerEdit(cloud.updatedAt, project.updatedAt)) return cloud;
+        final local = project.releases;
+        if (isNewerEdit(cloud.updatedAt, project.updatedAt)) {
+          if (!isNewerEdit(local.updatedAt, cloud.releases.updatedAt)) {
+            return cloud;
+          }
+          tx.update(doc, {'releases': local.toMap()});
+          return cloud.copyWith(releases: local);
+        }
+        if (isNewerEdit(cloud.releases.updatedAt, local.updatedAt)) {
+          final merged = project.copyWith(releases: cloud.releases);
+          tx.set(doc, merged.toMap(), SetOptions(merge: true));
+          return merged;
+        }
       }
       tx.set(doc, project.toMap(), SetOptions(merge: true));
       return null;

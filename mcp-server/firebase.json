@@ -1,0 +1,9 @@
+{
+  "emulators": {
+    "firestore": { "port": 8085 },
+    "auth": { "port": 9095 },
+    "hub": { "port": 4405 },
+    "logging": { "port": 4505 },
+    "ui": { "enabled": false }
+  }
+}

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:digital_munshi/models/project_releases.dart';
 import 'package:digital_munshi/models/project_stage.dart';
 
 enum PaymentStatus {
@@ -46,6 +47,9 @@ class ProjectModel {
   final int? testingDayAtUpdate;
   final DateTime? testingUpdateDate;
 
+  /// Closed testing releases and the plan for the next ones.
+  final ProjectReleases releases;
+
   /// Last local edit time, used to keep the newest edit when two devices
   /// change the same project.
   final DateTime? updatedAt;
@@ -71,6 +75,7 @@ class ProjectModel {
     this.stageDates = const {},
     this.testingDayAtUpdate,
     this.testingUpdateDate,
+    this.releases = const ProjectReleases(),
     this.updatedAt,
     this.isSynced = false,
     this.lastSyncAttempt,
@@ -115,6 +120,43 @@ class ProjectModel {
       ? null
       : daysBetween(testingStart!, now ?? DateTime.now()) + 1;
 
+  /// The day of the closed test [date] was, or null without a test.
+  int? testingDayOn(DateTime date) =>
+      testingStart == null ? null : daysBetween(testingStart!, date) + 1;
+
+  /// The calendar date of testing day [day].
+  DateTime? dateOfTestingDay(int day) => testingStart == null
+      ? null
+      : dateOnly(testingStart!).add(Duration(days: day - 1));
+
+  /// The testing day planned for the 2nd release, or null when there is no
+  /// test or the owner has to choose. A plan made for another start doesn't
+  /// count. Without a saved one (projects from before releases, or a day
+  /// entered on the website) it follows from the testing day last reported.
+  int? get secondReleaseDay {
+    final start = testingStart;
+    if (start == null) return null;
+    final plannedFor = releases.secondDayFor;
+    if (releases.secondDay != null &&
+        plannedFor != null &&
+        daysBetween(plannedFor, start) == 0) {
+      return releases.secondDay;
+    }
+    final day = testingDayAtUpdate;
+    final reported = testingUpdateDate;
+    if (day == null || reported == null || testingDayOn(reported) != day) {
+      return null;
+    }
+    return planSecondRelease(day);
+  }
+
+  /// The testing day release [number] is planned for (2 and 3 only).
+  int? plannedReleaseDay(int number) => switch (number) {
+    2 => secondReleaseDay,
+    maxTestingReleases when testingStart != null => thirdReleaseDay,
+    _ => null,
+  };
+
   /// Days since the release to production while IARC's email is still
   /// awaited, or null when not in that state.
   int? daysWaitingForIarc({DateTime? now}) {
@@ -156,16 +198,52 @@ class ProjectModel {
   /// A copy where [now] is day [day] of the closed test: the test started
   /// [day] - 1 days before today. Null [day] removes the test.
   ProjectModel withTestingDay(int? day, {DateTime? now}) {
-    if (day == null || day < 1) {
-      return withStageDate(ProjectStage.closedTesting, null);
-    }
     final at = now ?? DateTime.now();
+    if (day == null || day < 1) {
+      final removed = withStageDate(ProjectStage.closedTesting, null);
+      return releases.secondDay == null
+          ? removed
+          : removed.copyWith(releases: releases.withPlan(null, null, at));
+    }
     final start = dateOnly(at).subtract(Duration(days: day - 1));
-    return withStageDate(
-      ProjectStage.closedTesting,
-      start,
-    ).copyWith(testingDayAtUpdate: day, testingUpdateDate: at);
+    return withStageDate(ProjectStage.closedTesting, start).copyWith(
+      testingDayAtUpdate: day,
+      testingUpdateDate: at,
+      releases: _releasesFor(start, day, at),
+    );
   }
+
+  /// [releases] once the test starts on [start], today being day [day]. The
+  /// plan is made when the start is first set or corrected, and is kept once
+  /// the 2nd release is recorded. A 1st release recorded on the old start
+  /// moves with it.
+  ProjectReleases _releasesFor(DateTime start, int day, DateTime now) {
+    final old = testingStart;
+    final sameStart = old != null && daysBetween(old, start) == 0;
+    final keepsPlan = sameStart || releases.isDone(2);
+    final plan = (keepsPlan ? secondReleaseDay : null) ??
+        (releases.isDone(2) ? null : planSecondRelease(day));
+    final planned = releases.withPlan(plan, start, now);
+
+    final first = releases.done.firstOrNull;
+    if (old == null ||
+        sameStart ||
+        first == null ||
+        daysBetween(old, first.date) != 0 ||
+        (releases.isDone(2) && start.isAfter(releases.done[1].date))) {
+      return planned;
+    }
+    return planned.withDone([
+      first.movedTo(start),
+      ...releases.done.skip(1),
+    ], now);
+  }
+
+  /// A copy with the 2nd release planned for testing day [day], chosen by the
+  /// owner.
+  ProjectModel withSecondReleaseDay(int day, {DateTime? now}) => copyWith(
+    releases: releases.withPlan(day, testingStart, now ?? DateTime.now()),
+  );
 
   /// [d] at midnight (local).
   static DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -197,6 +275,7 @@ class ProjectModel {
     int? testingDayAtUpdate,
     DateTime? testingUpdateDate,
     bool clearTesting = false,
+    ProjectReleases? releases,
     DateTime? updatedAt,
     bool? isSynced,
     DateTime? lastSyncAttempt,
@@ -222,6 +301,7 @@ class ProjectModel {
       testingUpdateDate: clearTesting
           ? null
           : (testingUpdateDate ?? this.testingUpdateDate),
+      releases: releases ?? this.releases,
       updatedAt: updatedAt ?? this.updatedAt,
       isSynced: isSynced ?? this.isSynced,
       lastSyncAttempt: lastSyncAttempt ?? this.lastSyncAttempt,
@@ -253,6 +333,9 @@ class ProjectModel {
       },
       'testingDayAtUpdate': testingDayAtUpdate,
       'testingUpdateDate': _timestamp(testingUpdateDate),
+      // Left out until used, so saving never clears what this device
+      // hasn't heard of yet.
+      if (releases.updatedAt != null) 'releases': releases.toMap(),
       'updatedAt': _timestamp(updatedAt),
     };
   }
@@ -283,6 +366,7 @@ class ProjectModel {
       ),
       testingDayAtUpdate: (map['testingDayAtUpdate'] as num?)?.toInt(),
       testingUpdateDate: _date(map['testingUpdateDate']),
+      releases: ProjectReleases.parse(map['releases']),
       updatedAt: _date(map['updatedAt']),
       isSynced: true,
     );
@@ -311,6 +395,7 @@ class ProjectModel {
       }),
       'testingDayAtUpdate': testingDayAtUpdate,
       'testingUpdateDate': testingUpdateDate?.toIso8601String(),
+      'releases': jsonEncode(releases.toJson()),
       'updatedAt': updatedAt?.toIso8601String(),
       'isSynced': isSynced ? 1 : 0,
       'lastSyncAttempt': lastSyncAttempt?.toIso8601String(),
@@ -342,6 +427,7 @@ class ProjectModel {
       ),
       testingDayAtUpdate: testingDay,
       testingUpdateDate: testingDate,
+      releases: _decodeReleases(json['releases']),
       updatedAt: _date(json['updatedAt']),
       isSynced: json['isSynced'] == 1,
       lastSyncAttempt: _date(json['lastSyncAttempt']),
@@ -375,6 +461,15 @@ class ProjectModel {
       return _parseStageDates(jsonDecode(value));
     } on FormatException {
       return const {};
+    }
+  }
+
+  static ProjectReleases _decodeReleases(Object? value) {
+    if (value is! String || value.isEmpty) return const ProjectReleases();
+    try {
+      return ProjectReleases.parse(jsonDecode(value));
+    } on FormatException {
+      return const ProjectReleases();
     }
   }
 

@@ -3,7 +3,9 @@
  * the daily reminders and the emails Claude reports. Pure functions; the
  * Firestore and push parts are in index.js.
  *
- * Stage ids and their order must match lib/models/project_stage.dart.
+ * Stage ids and their order must match lib/models/project_stage.dart, and the
+ * release plan lib/models/project_releases.dart (both are checked against
+ * test/shared/release_cases.json).
  */
 
 const STAGES = [
@@ -17,6 +19,10 @@ const STAGES = [
 ];
 
 const CLOSED_TESTING_DAYS = 14;
+
+/** The testing day the 3rd (last) closed testing release is planned for. */
+const THIRD_RELEASE_DAY = 12;
+
 const IARC_EXPECTED_WITHIN_DAYS = 7;
 
 /** Days are counted in the owner's time zone (reminders go out at 10:00). */
@@ -58,6 +64,44 @@ function currentStage(project) {
   return STAGES[0];
 }
 
+/** The 2nd release's day when today is testing day [day], or null: ask. */
+function planSecondRelease(day) {
+  return day < 1 || day >= THIRD_RELEASE_DAY - 1
+    ? null
+    : Math.floor((day + THIRD_RELEASE_DAY) / 2);
+}
+
+/**
+ * The testing day planned for the 2nd release, or null when there is no test
+ * or the owner has to choose. A plan made for another start doesn't count;
+ * without one it follows from the testing day last reported.
+ */
+function secondReleaseDay(project) {
+  const start = stageDate(project, 'closedTesting');
+  if (!start) return null;
+  const releases = project.releases || {};
+  const plannedFor = toDate(releases.secondDayFor);
+  if (releases.secondDay != null && plannedFor && daysBetween(plannedFor, start) === 0) {
+    return releases.secondDay;
+  }
+  const day = project.testingDayAtUpdate;
+  const reported = toDate(project.testingUpdateDate);
+  if (day == null || !reported || daysBetween(start, reported) + 1 !== day) return null;
+  return planSecondRelease(day);
+}
+
+/**
+ * The release to upload on testing day [day] (2 or 3), or null when none is
+ * due. Releases go in order, so with both due it's the 2nd.
+ */
+function dueRelease(project, day) {
+  if (day < 1 || day > CLOSED_TESTING_DAYS) return null;
+  const used = ((project.releases || {}).done || []).length;
+  if (used >= 3) return null;
+  if (used === 2) return day >= THIRD_RELEASE_DAY ? 3 : null;
+  return day >= (secondReleaseDay(project) ?? THIRD_RELEASE_DAY) ? 2 : null;
+}
+
 const appLabel = (project) => project.appName || 'Your app';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -67,6 +111,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
  *  - closed testing day 13: tomorrow is the last day;
  *  - closed testing day 14: apply for production access (with a
  *    "Mark as applied" button in the app);
+ *  - the 2nd or 3rd closed testing release is due: daily from its planned day
+ *    until it's recorded, day 14 at the latest;
  *  - released 7 days ago (then every 7 days) and still no IARC email.
  * Each has a `key` unique for the project, kind and day, so a run that
  * repeats never sends one twice.
@@ -93,6 +139,15 @@ function remindersFor(project, now) {
         'project.applyForProduction',
         'Apply for production access',
         `${app}: closed testing day ${CLOSED_TESTING_DAYS} today. Apply for production access.`,
+      );
+    }
+    const due = dueRelease(project, day);
+    if (due) {
+      const second = due === 2;
+      add(
+        second ? 'project.secondRelease' : 'project.thirdRelease',
+        `Upload the ${second ? '2nd' : '3rd'} release today`,
+        `${app}: closed testing day ${day} of ${CLOSED_TESTING_DAYS}. Record it once it's uploaded.`,
       );
     }
   }
@@ -225,6 +280,8 @@ module.exports = {
   daysBetween,
   stageDate,
   currentStage,
+  planSecondRelease,
+  secondReleaseDay,
   remindersFor,
   waitingFor,
   matchProject,

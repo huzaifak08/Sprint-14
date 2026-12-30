@@ -8,6 +8,7 @@ import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/project_table.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/project_model.dart';
+import 'package:digital_munshi/models/project_releases.dart';
 import 'package:digital_munshi/models/project_stage.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/services/backup_code_scanner_service.dart';
@@ -171,6 +172,35 @@ class ProjectNotifier extends _$ProjectNotifier {
     await saveProject(project.withTestingDay(day));
   }
 
+  /// --- 2c. Closed testing releases ---
+  /// These throw a [ReleaseError] when the rules don't allow the change.
+  Future<void> recordRelease(String id, TestingRelease release) =>
+      _changeReleases(id, (r, now) => r.record(release, now));
+
+  Future<void> correctRelease(String id, TestingRelease release) =>
+      _changeReleases(id, (r, now) => r.correct(release, now));
+
+  Future<void> undoLastRelease(String id) =>
+      _changeReleases(id, (r, now) => r.undoLast(now));
+
+  /// Plans the 2nd release for testing day [day].
+  Future<void> setSecondReleaseDay(String id, int day) async {
+    final project = await _find(id);
+    if (project == null) return;
+    await saveProject(project.withSecondReleaseDay(day));
+  }
+
+  Future<void> _changeReleases(
+    String id,
+    ProjectReleases Function(ProjectReleases releases, DateTime now) change,
+  ) async {
+    final project = await _find(id);
+    if (project == null) return;
+    final releases = change(project.releases, DateTime.now());
+    if (identical(releases, project.releases)) return;
+    await saveProject(project.copyWith(releases: releases));
+  }
+
   Future<ProjectModel?> _find(String id) async =>
       (await future).where((p) => p.id == id).firstOrNull;
 
@@ -215,7 +245,7 @@ class ProjectNotifier extends _$ProjectNotifier {
           p.toJsonDb(),
         );
         if (newerCloud != null && unchanged) {
-          // Another device edited it more recently: keep their version.
+          // Another device changed it more recently: keep that version.
           await ProjectTable.saveFromCloud([
             newerCloud.copyWith(isSynced: true),
           ]);

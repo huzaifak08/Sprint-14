@@ -22,10 +22,32 @@ Account created → App submitted → Closed testing → Production applied
 |---|---|
 | Closed testing day 13 | Tomorrow is the last testing day |
 | Closed testing day 14 | Apply for production access (with **Mark as applied**) |
+| From the 2nd release's planned day, daily until it's recorded (day 14 at the latest) | Upload the 2nd release today |
+| From closed testing day 12, the same for the 3rd release | Upload the 3rd release today |
 | 7 days after release without IARC (then every 7 days) | IARC not received yet |
 
 The testing day is entered as "today is day N"; the app works out the start
 (today − (N − 1)) and day 14 from it. Enter it again any time to correct it.
+
+## Closed testing releases (phone app)
+
+Each project has at most 3 releases: the main one and two updates. Tap one
+under **Releases** on the project to record, correct or undo it.
+
+- The 3rd is always planned for day 12, the 2nd halfway between the day entered
+  and day 12, rounded down (day 3 → day 7). The plan stays as days pass; it's
+  made again only when the testing start is corrected before the 2nd release.
+- From day 11 there is no free day in between, so the app asks.
+- If both are due, only the 2nd is reminded of. Release reminders stop once the
+  project leaves closed testing.
+- The website doesn't show releases, and editing a project there keeps them.
+
+Stored in the project's `releases` field: `done` (number, date, versionName,
+versionCode), `secondDay`, `secondDayFor` (the testing start it was planned
+for) and `updatedAt`.
+
+Claude can record releases too, through the connector in
+[mcp-server](mcp-server/README.md).
 
 ## 1. Secret
 

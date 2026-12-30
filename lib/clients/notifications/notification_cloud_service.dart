@@ -9,12 +9,15 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
+import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
+import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 import 'package:digital_munshi/services/calls/call_pushes.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/services/project_notifications.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
+import 'package:digital_munshi/views/projects_views/project_detail_view.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as ts;
@@ -128,9 +131,11 @@ class NotificationCloudService {
         if (response.payload?.startsWith(reminderPayloadPrefix) ?? false) {
           return;
         }
-        // A project reminder: its button; a tap just opens the app.
-        if (ProjectNotifications.projectOf(response.payload) != null) {
-          await ProjectNotifications.handleAction(response);
+        // A project reminder: its button, or a tap that opens the project.
+        final project = ProjectNotifications.projectOf(response.payload);
+        if (project != null) {
+          if (await ProjectNotifications.handleAction(response)) return;
+          await _openProject(project);
           return;
         }
         // A chat notification: its buttons, or a tap that opens the chat.
@@ -310,8 +315,8 @@ class NotificationCloudService {
       );
     });
 
-    // Opened from a chat notification the app drew (Android), app closed.
-    unawaited(_openChatFromLaunch());
+    // Opened from a notification the app drew (Android), app closed.
+    unawaited(_openFromLaunch());
 
     // Terminated State:
     _firebaseMessaging.getInitialMessage().then((RemoteMessage? message) {
@@ -333,6 +338,11 @@ class NotificationCloudService {
         message.data['chatId'] as String?,
         _chatMessageId(message.data),
       );
+      return;
+    }
+    // A project reminder on iPhone (Android's are drawn by the app).
+    if ('${message.data['type']}'.startsWith(ProjectNotifications.typePrefix)) {
+      await _openProject('${message.data['projectId'] ?? ''}');
       return;
     }
     // if (message.data['view'] == "chat") {
@@ -408,14 +418,20 @@ class NotificationCloudService {
     // }
   }
 
-  /// The app was started by tapping a chat notification: opens that chat.
-  Future<void> _openChatFromLaunch() async {
+  /// The app was started by tapping a chat notification or a project
+  /// reminder: opens that chat or project.
+  Future<void> _openFromLaunch() async {
     try {
       await ensureLocalNotificationsReady();
       final launch = await _flutterLocalNotiPlugin
           .getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp != true) return;
       final response = launch!.notificationResponse;
+      final project = ProjectNotifications.projectOf(response?.payload);
+      if (project != null) {
+        if (response?.actionId == null) await _openProject(project);
+        return;
+      }
       final chat = ChatNotifications.targetOf(response?.payload);
       // A tap, or a missed call's "Message" (other buttons don't open it).
       final action = response?.actionId;
@@ -437,6 +453,21 @@ class NotificationCloudService {
     final n = data['notificationId'];
     if (n is String && n.startsWith('chat_')) return n.split('_').last;
     return null;
+  }
+
+  /// Opens the project a reminder is about, for the app's owner.
+  Future<void> _openProject(String projectId) async {
+    try {
+      final providers = AppProviderContainer.instance;
+      final projects = await providers.read(projectProvider.future);
+      final project = projects.where((p) => p.id == projectId).firstOrNull;
+      if (project == null || !providers.read(isAppOwnerProvider)) return;
+      AppData.shared.navigatorKey.currentState?.push(
+        MaterialPageRoute(builder: (_) => ProjectDetailView(project: project)),
+      );
+    } catch (e) {
+      dev.log('Project not opened: $e', name: 'Notifications');
+    }
   }
 
   /// Opens the chat a push was about (chat ids are "uidA_uidB") at the

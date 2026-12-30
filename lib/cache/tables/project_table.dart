@@ -27,6 +27,7 @@ class ProjectTable {
         stageDates TEXT NOT NULL DEFAULT '{}',
         testingDayAtUpdate INTEGER,
         testingUpdateDate TEXT,
+        releases TEXT NOT NULL DEFAULT '{}',
         updatedAt TEXT,
         isSynced INTEGER NOT NULL,
         lastSyncAttempt TEXT,
@@ -92,6 +93,19 @@ class ProjectTable {
         whereArgs: [row['id']],
       );
     }
+  }
+
+  /// v27: closed testing releases. `{}` is how the model writes a project
+  /// without any, so existing rows need no change.
+  static Future<void> migrateV27(Database db) async {
+    final info = await db.rawQuery('PRAGMA table_info($tableName)');
+    if (info.isEmpty) return;
+    await LocalCacheManager.addColumnIfMissing(
+      db,
+      tableName,
+      'releases',
+      "TEXT NOT NULL DEFAULT '{}'",
+    );
   }
 
   /// --- VISIBLE PROJECTS (newest first) ---

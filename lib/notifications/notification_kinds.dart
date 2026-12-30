@@ -65,6 +65,16 @@ class NotificationKind {
       Colors.deepOrange,
     ),
     NotificationKind(
+      'project.secondRelease',
+      Icons.upload_rounded,
+      Colors.blue,
+    ),
+    NotificationKind(
+      'project.thirdRelease',
+      Icons.upload_rounded,
+      Colors.indigo,
+    ),
+    NotificationKind(
       'project.productionGranted',
       Icons.verified_outlined,
       Colors.green,

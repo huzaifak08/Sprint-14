@@ -247,7 +247,7 @@ final class ProjectNotifierProvider
   ProjectNotifier create() => ProjectNotifier();
 }
 
-String _$projectNotifierHash() => r'065df2f403b8be54d11a2ce5001a6c1dcc837423';
+String _$projectNotifierHash() => r'f439a4d464ecc05b898841c030716c205a878f76';
 
 /// The signed-in user's projects, newest first.
 ///

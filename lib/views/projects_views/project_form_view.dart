@@ -249,6 +249,13 @@ class _ProjectFormViewState extends ConsumerState<ProjectFormView> {
       createdAt: _startDate,
       paymentStatus: _payment,
     );
+    // Releases recorded while this form was open stay.
+    final live = ref
+        .read(projectProvider)
+        .value
+        ?.where((p) => p.id == project.id)
+        .firstOrNull;
+    if (live != null) project = project.copyWith(releases: live.releases);
     // Only when the day was changed: re-saving keeps the test's start.
     if (testingChanged) project = project.withTestingDay(testingDay);
 

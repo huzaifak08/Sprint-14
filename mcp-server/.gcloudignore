@@ -1,0 +1,7 @@
+node_modules
+test
+scripts
+.env*
+*.log
+firebase.json
+README.md

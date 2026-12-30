@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/models/project_stage.dart';
@@ -10,6 +11,7 @@ import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/project_model.dart';
 import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 import 'package:digital_munshi/views/projects_views/components/project_widgets.dart';
+import 'package:digital_munshi/views/projects_views/components/releases_section.dart';
 import 'package:digital_munshi/views/projects_views/components/share_project_sheet.dart';
 import 'package:digital_munshi/views/projects_views/project_form_view.dart';
 
@@ -72,6 +74,7 @@ class ProjectDetailView extends ConsumerWidget {
           const ProjectSectionLabel("Stages"),
           _StagesCard(project: live),
           _NextStepButton(project: live),
+          if (isPhoneApp) ReleasesSection(project: live),
           const ProjectSectionLabel("Client account"),
           ProjectCardShell(
             child: Column(
@@ -405,6 +408,13 @@ Future<void> editProjectStage(
     final day = await _askTestingDay(context, project);
     if (day == null) return;
     await notifier.setTestingDay(project.id, day == 0 ? null : day);
+    if (!isPhoneApp || !context.mounted) return;
+    final saved = ref
+        .read(projectProvider)
+        .value
+        ?.where((p) => p.id == project.id)
+        .firstOrNull;
+    if (saved != null) await askSecondReleaseDay(context, ref, saved);
     return;
   }
 

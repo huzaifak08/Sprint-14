@@ -392,7 +392,7 @@ async function allProjects(db) {
     .map((d) => ({ ...d.data(), id: d.id, ownerId: d.ref.parent.parent.id, ref: d.ref }));
 }
 
-/** Daily at 10:00 Pakistan time: testing day 13/14 and late IARC. */
+/** Daily at 10:00 Pakistan time: testing day 13/14, releases due, late IARC. */
 exports.projectReminders = onSchedule(
   { schedule: '0 10 * * *', timeZone: projects.TIME_ZONE },
   async () => {

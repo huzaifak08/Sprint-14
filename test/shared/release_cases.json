@@ -1,0 +1,104 @@
+{
+  "about": "The release rules, checked in the app (Dart), the reminders (functions) and the connector (mcp-server). Dates are calendar days in Pakistan.",
+  "plans": [
+    { "day": 1, "second": 6 }, { "day": 2, "second": 7 }, { "day": 3, "second": 7 },
+    { "day": 4, "second": 8 }, { "day": 5, "second": 8 }, { "day": 6, "second": 9 },
+    { "day": 7, "second": 9 }, { "day": 8, "second": 10 }, { "day": 9, "second": 10 },
+    { "day": 10, "second": 11 }, { "day": 11, "second": null }, { "day": 12, "second": null },
+    { "day": 14, "second": null }, { "day": 30, "second": null }
+  ],
+  "stored": [
+    { "name": "no test", "project": {}, "second": null },
+    {
+      "name": "entered where no plan is saved (older apps, the website)",
+      "project": { "start": "2026-12-28", "reportedDay": 3, "reportedOn": "2026-12-30" },
+      "second": 7
+    },
+    {
+      "name": "entered on day 11: no plan without asking",
+      "project": { "start": "2026-12-20", "reportedDay": 11, "reportedOn": "2026-12-30" },
+      "second": null
+    },
+    {
+      "name": "the saved plan wins over the reported day",
+      "project": { "start": "2026-12-28", "reportedDay": 9, "reportedOn": "2027-01-05", "secondDay": 7, "secondDayFor": "2026-12-28" },
+      "second": 7
+    },
+    {
+      "name": "a start corrected where no plan is saved",
+      "project": { "start": "2026-12-26", "reportedDay": 5, "reportedOn": "2026-12-30", "secondDay": 7, "secondDayFor": "2026-12-28" },
+      "second": 8
+    },
+    {
+      "name": "a start with no matching report",
+      "project": { "start": "2026-12-26" },
+      "second": null
+    }
+  ],
+  "flows": [
+    {
+      "name": "first release submitted, today is day 3, then the other two",
+      "steps": [
+        { "testingDay": 3, "today": "2026-12-30", "start": "2026-12-28", "second": 7, "done": [] },
+        { "record": 1, "date": "2026-12-28", "today": "2026-12-30", "second": 7, "done": ["1:2026-12-28"] },
+        { "record": 2, "date": "2027-01-04", "today": "2027-01-04", "second": 7, "done": ["1:2026-12-28", "2:2027-01-04"] },
+        { "record": 3, "date": "2027-01-08", "today": "2027-01-08", "second": 7, "done": ["1:2026-12-28", "2:2027-01-04", "3:2027-01-08"] },
+        { "record": 4, "date": "2027-01-09", "today": "2027-01-09", "error": "limit" }
+      ]
+    },
+    {
+      "name": "the plan stays as days pass and the same start is entered again",
+      "steps": [
+        { "testingDay": 3, "today": "2026-12-30", "second": 7 },
+        { "testingDay": 9, "today": "2027-01-05", "start": "2026-12-28", "second": 7 },
+        { "testingDay": 11, "today": "2027-01-07", "start": "2026-12-28", "second": 7 }
+      ]
+    },
+    {
+      "name": "correcting the start before the 2nd release plans again and moves the 1st",
+      "steps": [
+        { "testingDay": 3, "today": "2026-12-30", "second": 7 },
+        { "record": 1, "date": "2026-12-28", "today": "2026-12-30", "done": ["1:2026-12-28"] },
+        { "testingDay": 5, "today": "2026-12-30", "start": "2026-12-26", "second": 8, "done": ["1:2026-12-26"] }
+      ]
+    },
+    {
+      "name": "a 1st release on another day than the start stays where it is",
+      "steps": [
+        { "testingDay": 3, "today": "2026-12-30" },
+        { "record": 1, "date": "2026-12-29", "today": "2026-12-30" },
+        { "testingDay": 5, "today": "2026-12-30", "start": "2026-12-26", "done": ["1:2026-12-29"] }
+      ]
+    },
+    {
+      "name": "correcting the start after the 2nd release keeps the plan",
+      "steps": [
+        { "testingDay": 3, "today": "2026-12-30" },
+        { "record": 1, "date": "2026-12-28", "today": "2026-12-30" },
+        { "record": 2, "date": "2027-01-02", "today": "2027-01-02", "second": 7 },
+        { "testingDay": 8, "today": "2027-01-02", "start": "2026-12-26", "second": 7 }
+      ]
+    },
+    {
+      "name": "from day 11 there is no plan until a day is chosen",
+      "steps": [
+        { "testingDay": 11, "today": "2026-12-30", "second": null },
+        { "choose": 12, "today": "2026-12-30", "second": 12 },
+        { "testingDay": null, "today": "2026-12-30", "start": null, "second": null }
+      ]
+    },
+    {
+      "name": "in order, once, not in the future, not before the one before",
+      "steps": [
+        { "testingDay": 3, "today": "2026-12-30" },
+        { "record": 2, "date": "2026-12-30", "today": "2026-12-30", "error": "order" },
+        { "record": 0, "date": "2026-12-30", "today": "2026-12-30", "error": "number" },
+        { "record": 1, "date": "2026-12-31", "today": "2026-12-30", "error": "future" },
+        { "record": 1, "date": "2026-12-28", "today": "2026-12-30", "done": ["1:2026-12-28"] },
+        { "record": 1, "date": "2026-12-30", "today": "2026-12-30", "done": ["1:2026-12-28"] },
+        { "record": 2, "date": "2026-12-27", "today": "2026-12-30", "error": "beforePrevious" },
+        { "record": 2, "date": "2026-12-30", "today": "2026-12-30", "done": ["1:2026-12-28", "2:2026-12-30"] }
+      ]
+    }
+  ]
+}
