@@ -37,11 +37,10 @@ against local servers with the real `firestore.rules`:
 Not in the trial: Google sign-in (needs a "Desktop app" OAuth client), the
 dashboard and the other pages, updates.
 
-Known, in the shared code: an expense added at the very moment another upload
-ends is missing from the list until the next refresh. It is saved and
-uploaded. `ExpenseNotifier.addExpense` shows it before saving it;
-`SaleNotifier.recordSale` does it the other way round. The phone has this too;
-not changed yet, as that needs the owner's yes.
+Found and fixed in the shared code: an expense added, edited or deleted at the
+very moment an upload ended could be missing, old or back in the list until
+the next refresh. `ExpenseNotifier` now saves before it shows, as sales do.
+Ledger, projects and events still show before they save.
 
 ## Testing
 

@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:digital_munshi/models/expense_model.dart';
@@ -194,17 +193,6 @@ void main() {
           (await Cloud.expenses()).contains('Online tea'),
     );
     await untilShown(tester, 'All saved');
-
-    // The expense list shows what's in the cache once an upload ends, and an
-    // expense added at that very moment is missing until the next refresh.
-    // That's in the shared code, on phones too, and not what this tests.
-    await until(
-      tester,
-      'the list knows that the expense is in the cloud',
-      () async => read<AsyncValue<List<ExpenseModel>>>(
-        expenseProvider(Cloud.businessId),
-      ).value!.every((e) => e.isSynced),
-    );
 
     // Saving offline.
     await goOnline(false);

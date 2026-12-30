@@ -95,11 +95,11 @@ class ExpenseNotifier extends _$ExpenseNotifier {
       updatedAt: now,
     );
 
-    // Update UI immediately
-    final current = state.value ?? [];
-    state = AsyncData([local, ...current]);
-
+    // Saved before the state update: an upload that ends in between shows
+    // what's in the cache, and would drop this expense from the list.
     await ExpenseTable.saveSingleExpense(local);
+    state = AsyncData([local, ...?state.value]);
+
     syncPending(expense.businessId);
   }
 
@@ -113,12 +113,12 @@ class ExpenseNotifier extends _$ExpenseNotifier {
     );
     final local = updated.copyWith(isSynced: false, updatedAt: DateTime.now());
 
+    await ExpenseTable.saveSingleExpense(local);
     state = AsyncData([
       for (final e in state.value ?? [])
         if (e.id == local.id) local else e,
     ]);
 
-    await ExpenseTable.saveSingleExpense(local);
     syncPending(updated.businessId);
   }
 
@@ -138,10 +138,12 @@ class ExpenseNotifier extends _$ExpenseNotifier {
       updatedAt: DateTime.now(),
     );
 
-    // Remove from UI list immediately
-    state = AsyncData(current.where((e) => e.id != id).toList());
-
     await ExpenseTable.saveSingleExpense(deletedMarker);
+    state = AsyncData([
+      for (final e in state.value ?? [])
+        if (e.id != id) e,
+    ]);
+
     syncPending(businessId);
   }
 
