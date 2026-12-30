@@ -76,9 +76,11 @@ jobs:
       # Installs it like a person would and looks at the first page. Signs in
       # to nothing.
       - name: Install and open it
+        timeout-minutes: 5
         shell: pwsh
         run: |
-          Start-Process -Wait build\digital-munshi-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $setup = Start-Process -PassThru build\digital-munshi-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $setup.WaitForExit()
           $app = Start-Process -PassThru "$env:LOCALAPPDATA\Programs\Digital Munshi\digital_munshi.exe"
           Start-Sleep 20
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing

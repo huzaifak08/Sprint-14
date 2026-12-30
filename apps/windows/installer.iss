@@ -46,4 +46,4 @@ Name: "{autoprograms}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"
 Name: "{autodesktop}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"; Tasks: desktop
 
 [Run]
-Filename: "{app}\digital_munshi.exe"; Description: "Open Digital Munshi"; Flags: nowait postinstall
+Filename: "{app}\digital_munshi.exe"; Description: "Open Digital Munshi"; Flags: nowait postinstall skipifsilent
