@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
 import 'package:digital_munshi/cache/tables/user_table.dart';
@@ -95,7 +96,7 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
   Future<UserModel?> _createMissingProfile(String uid) async {
     final fbUser = FirebaseAuth.instance.currentUser;
     if (fbUser == null || fbUser.uid != uid) return null;
-    if (kIsWeb) return null; // opening the web version never writes
+    if (!isPhoneApp) return null; // opening web or Windows never writes
     // Offline, a missing cached doc doesn't mean it's missing on the server.
     if (!await isOnline()) return null;
 

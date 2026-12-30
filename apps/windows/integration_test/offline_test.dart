@@ -1,0 +1,228 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:digital_munshi/models/expense_model.dart';
+import 'package:digital_munshi/models/sale_model.dart';
+import 'package:digital_munshi/providers/app_provider_container.dart';
+import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
+import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
+import 'package:digital_munshi_windows/start/start_app.dart';
+
+import 'cloud.dart';
+
+/// The trial's question, on real Windows with real Firebase libraries and
+/// local servers: does what's entered offline survive closing the app, and
+/// reach the cloud once?
+///
+/// Run twice, as two starts of the app: first with RUN=1, then with RUN=2.
+const _run = int.fromEnvironment('RUN');
+
+/// Stands in for Windows' own answer: a test can't unplug the PC.
+class _Connection extends ConnectivityPlatform {
+  bool online = _run == 1;
+
+  @override
+  Future<List<ConnectivityResult>> checkConnectivity() async => [
+    online ? ConnectivityResult.ethernet : ConnectivityResult.none,
+  ];
+
+  @override
+  Stream<List<ConnectivityResult>> get onConnectivityChanged =>
+      const Stream.empty();
+}
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+
+  final connection = _Connection();
+  ConnectivityPlatform.instance = connection;
+
+  Future<void> goOnline(bool online) async {
+    connection.online = online;
+    final firestore = FirebaseFirestore.instance;
+    await (online ? firestore.enableNetwork() : firestore.disableNetwork());
+  }
+
+  Future<void> connect() async {
+    await FirebaseAuth.instance.useAuthEmulator(Cloud.host, Cloud.authPort);
+    FirebaseFirestore.instance.useFirestoreEmulator(
+      Cloud.host,
+      Cloud.firestorePort,
+    );
+    if (!connection.online) await goOnline(false);
+  }
+
+  /// Keeps the app running until [ready].
+  Future<void> until(
+    WidgetTester tester,
+    String what,
+    Future<bool> Function() ready,
+  ) async {
+    final limit = DateTime.now().add(const Duration(seconds: 40));
+    while (!await ready()) {
+      if (DateTime.now().isAfter(limit)) {
+        final shown = [
+          for (final t in find.byType(Text).evaluate())
+            (t.widget as Text).data ?? '',
+        ];
+        fail('Never happened: $what. On screen: ${shown.join(' | ')}');
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    debugPrint('OK $what');
+  }
+
+  Future<void> untilShown(WidgetTester tester, String text) => until(
+    tester,
+    'shows "$text"',
+    () async => find.text(text).evaluate().isNotEmpty,
+  );
+
+  T read<T>(dynamic provider) =>
+      AppProviderContainer.instance.read(provider) as T;
+
+  Future<void> addSale(String title) {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    return read<SaleNotifier>(
+      saleProvider(Cloud.businessId).notifier,
+    ).recordSale(
+      SaleModel(
+        id: title.replaceAll(' ', '-'),
+        businessId: Cloud.businessId,
+        productIds: const ['p1'],
+        productTitles: [title],
+        soldAtPrice: 1000,
+        profit: 0,
+        quantity: 1,
+        measurement: 1,
+        dateTime: DateTime.now(),
+        recordedById: uid,
+        isSynced: false,
+        isDeleted: false,
+      ),
+    );
+  }
+
+  Future<void> addExpense(String category) {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    return read<ExpenseNotifier>(
+      expenseProvider(Cloud.businessId).notifier,
+    ).addExpense(
+      ExpenseModel(
+        id: category.replaceAll(' ', '-'),
+        businessId: Cloud.businessId,
+        category: category,
+        amount: 200,
+        dateTime: DateTime.now(),
+        recordedById: uid,
+        isSynced: false,
+        isDeleted: false,
+      ),
+    );
+  }
+
+  testWidgets('signs in, reads, saves, and keeps offline entries', (
+    tester,
+  ) async {
+    await Cloud.seed();
+    await startApp(connect: connect);
+
+    // A wrong password first.
+    await untilShown(tester, 'SIGN IN');
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), Cloud.email);
+    await tester.enterText(fields.at(1), 'wrong-password');
+    await tester.tap(find.text('SIGN IN'));
+    await until(
+      tester,
+      'a wrong password is refused in words',
+      () async =>
+          find
+                  .textContaining(RegExp('password', caseSensitive: false))
+                  .evaluate()
+                  .length >
+              2 ||
+          find
+              .textContaining(RegExp('incorrect', caseSensitive: false))
+              .evaluate()
+              .isNotEmpty,
+    );
+    expect(FirebaseAuth.instance.currentUser, isNull);
+
+    await untilShown(tester, 'SIGN IN');
+    await tester.enterText(fields.at(1), Cloud.password);
+    await tester.tap(find.text('SIGN IN'));
+
+    // Reading.
+    await untilShown(tester, 'Record sale');
+    await untilShown(tester, 'Sale from the phone');
+
+    // The phone's own forms open.
+    for (final button in ['Record sale', 'Add expense']) {
+      await tester.tap(find.text(button).first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      Navigator.of(
+        tester.element(find.text('Digital Munshi · Windows trial')),
+        rootNavigator: true,
+      ).pop();
+      await tester.pumpAndSettle();
+    }
+
+    // Saving online.
+    await addSale('Online sale');
+    await addExpense('Online tea');
+    await until(
+      tester,
+      'online entries are in the cloud',
+      () async =>
+          (await Cloud.sales()).contains('Online sale') &&
+          (await Cloud.expenses()).contains('Online tea'),
+    );
+    await untilShown(tester, 'All saved');
+
+    // Saving offline.
+    await goOnline(false);
+    await addSale('Offline sale');
+    await addExpense('Offline tea');
+    await untilShown(tester, 'Offline sale');
+    await untilShown(tester, 'Offline tea');
+    await untilShown(tester, 'Offline · saved on this PC');
+    expect(await Cloud.sales(), isNot(contains('Offline sale')));
+    expect(await Cloud.expenses(), isNot(contains('Offline tea')));
+  }, skip: _run != 1);
+
+  testWidgets('after closing: still there offline, then uploaded once', (
+    tester,
+  ) async {
+    await startApp(connect: connect);
+
+    // Still signed in, with nothing but what's on this PC.
+    await untilShown(tester, 'Offline sale');
+    await untilShown(tester, 'Offline tea');
+    await untilShown(tester, 'Sale from the phone');
+    await untilShown(tester, 'Offline · saved on this PC');
+    expect(await Cloud.sales(), isNot(contains('Offline sale')));
+
+    await goOnline(true);
+    await untilShown(tester, 'All saved');
+    await until(
+      tester,
+      'offline entries are in the cloud',
+      () async =>
+          (await Cloud.sales()).contains('Offline sale') &&
+          (await Cloud.expenses()).contains('Offline tea'),
+    );
+    expect(await Cloud.sales(), hasLength(3)); // each only once
+    expect(await Cloud.expenses(), hasLength(2));
+    expect(await Cloud.pushTokens(), ['phone']);
+
+    await tester.tap(find.byTooltip('Sign out'));
+    await untilShown(tester, 'SIGN IN');
+    expect(FirebaseAuth.instance.currentUser, isNull);
+  }, skip: _run != 2);
+}

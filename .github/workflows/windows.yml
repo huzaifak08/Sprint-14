@@ -1,0 +1,99 @@
+name: Windows app
+
+# Checks, builds and tests the Windows app in apps/windows. Separate from
+# deploy.yml (Android release) and web.yml (website). Uses no secrets, and the
+# tests run against local servers, never the live project.
+#
+# The installer is under "Artifacts" on the run's page (GitHub sign-in needed).
+on:
+  push:
+    branches:
+      - staging-ai-db58x7
+    paths:
+      - "apps/windows/**"
+      - "lib/**"
+      - "assets/**"
+      - "pubspec.*"
+      - "firestore.rules"
+      - ".github/workflows/windows.yml"
+      - "!**.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.9
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/windows
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test test
+
+      # The key is public: every visitor of the website gets this file.
+      - name: Get the public web API key
+        run: |
+          key=$(curl -fsS --retry 3 https://sprint14-d3ab2.web.app/__/firebase/init.json | jq -r .apiKey | tr -d '\r')
+          [ -n "$key" ] && [ "$key" != null ]
+          echo "FIREBASE_WEB_API_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          flutter build windows --release --build-name "0.1.$GITHUB_RUN_NUMBER" \
+            --dart-define "FIREBASE_WEB_API_KEY=$FIREBASE_WEB_API_KEY"
+          # Windows does not have these by itself.
+          redist=$(ls -d "/c/Program Files/Microsoft Visual Studio/"*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
+          cp "$redist"/{msvcp140,vcruntime140,vcruntime140_1}.dll build/windows/x64/runner/Release/
+          ls -l build/windows/x64/runner/Release
+
+      - name: Make the installer
+        env:
+          MSYS_NO_PATHCONV: 1 # keeps /D as it is
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$iscc" ] || choco install innosetup --yes --no-progress
+          "$iscc" /Qp "/DVersion=0.1.$GITHUB_RUN_NUMBER" installer.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digital-munshi-setup
+          path: apps/windows/build/digital-munshi-setup.exe
+          if-no-files-found: error
+
+  offline:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: flutter pub get --enforce-lockfile
+      - name: Sign in, read, save, work offline, restart, upload
+        run: bash integration_test/run.sh

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 
 /// Someone's last known activity, from presence/{uid}.
 class Presence {
@@ -61,6 +62,7 @@ class PresenceService {
 
   /// The app went to the background (or the user signs out).
   void goOffline() {
+    if (!isPhoneApp) return; // the phone may still be online
     _timer?.cancel();
     _timer = null;
     _beat(false);

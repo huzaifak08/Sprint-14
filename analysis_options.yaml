@@ -10,6 +10,7 @@
 analyzer:
   exclude:
     - build/**
+    - apps/** # projects of their own, checked by their own workflows
     - android/**
     - ios/**
     - web/**

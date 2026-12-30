@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/calls/call_pushes.dart';
@@ -90,7 +91,7 @@ class NotificationCloudService {
 
   //* Get Device Token:
   Future<String?> getDeviceToken() async {
-    if (kIsWeb) return null; // the web version has no push notifications
+    if (!isPhoneApp) return null; // only phones get push notifications
     return _firebaseMessaging.getToken();
   }
 

@@ -1,6 +1,6 @@
 import 'dart:developer' as dev;
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/user_model.dart';
 
@@ -9,9 +9,9 @@ class UserService {
 
   Future<void> saveOrUpdateUser(UserModel user) async {
     final data = user.toMap();
-    // A browser has no push token, and its copy of the list may be older than
-    // one a phone has just added.
-    if (kIsWeb) data.remove('deviceTokens');
+    // Only a phone has a push token. Another device's copy of the list may be
+    // older than one a phone has just added.
+    if (!isPhoneApp) data.remove('deviceTokens');
     try {
       await _firestore
           .collection(usersCollection)

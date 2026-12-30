@@ -1,12 +1,12 @@
 import 'dart:developer' as dev;
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/cache/tables/event_ledger_table.dart';
 import 'package:digital_munshi/cache/tables/savings_entry_table.dart';
 import 'package:digital_munshi/clients/notifications/notification_cloud_service.dart';
@@ -59,7 +59,7 @@ class SavingsReminderService {
     SavingsEntryModel entry, {
     String eventTitle = '',
   }) async {
-    if (kIsWeb) return; // reminders are shown by the phones
+    if (!isPhoneApp) return; // reminders are shown by the phones
     try {
       await _notifications.ensureLocalNotificationsReady();
       final id = notificationId(entry.id);
@@ -96,7 +96,7 @@ class SavingsReminderService {
   }
 
   Future<void> cancel(String entryId) async {
-    if (kIsWeb) return;
+    if (!isPhoneApp) return;
     try {
       await _notifications.ensureLocalNotificationsReady();
       await _plugin.cancel(id: notificationId(entryId));
@@ -108,7 +108,7 @@ class SavingsReminderService {
   /// Rebuilds every planner reminder from the saved entries: schedules the
   /// ones that should exist and cancels any left over.
   Future<void> rescheduleAll() async {
-    if (kIsWeb) return;
+    if (!isPhoneApp) return;
     try {
       await _notifications.ensureLocalNotificationsReady();
       final titles = {
@@ -137,7 +137,7 @@ class SavingsReminderService {
 
   /// Removes every planner reminder (on sign-out).
   Future<void> cancelAll() async {
-    if (kIsWeb) return;
+    if (!isPhoneApp) return;
     try {
       await _notifications.ensureLocalNotificationsReady();
       for (final p in await _plugin.pendingNotificationRequests()) {

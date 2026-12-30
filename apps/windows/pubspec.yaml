@@ -1,0 +1,38 @@
+name: digital_munshi_windows
+description: "Digital Munshi for Windows. The data, sync and rules are the phone app's own (the digital_munshi package)."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.7
+
+# A project of its own, so what only Windows needs (its SQLite library, for
+# one) never gets into the phone app. Shared packages must stay on the phone
+# app's versions: test/versions_test.dart compares the two lock files.
+dependencies:
+  connectivity_plus: ^7.1.1
+  digital_munshi:
+    path: ../..
+  firebase_auth: ^6.4.0
+  firebase_core: ^4.7.0
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.3.1
+  intl: ^0.20.2
+  path_provider: ^2.1.6
+  sqflite: ^2.4.2+1
+  sqflite_common_ffi: ^2.4.8
+
+dev_dependencies:
+  cloud_firestore: ^6.3.0
+  connectivity_plus_platform_interface: any
+  fake_async: ^1.3.3
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  yaml: any
+
+flutter:
+  uses-material-design: true
