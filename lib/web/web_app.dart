@@ -54,6 +54,10 @@ class WebApp extends StatelessWidget {
 
   /// Shown when it couldn't start.
   final String startFailure;
+
+  /// The Windows app's button for new versions. A browser always has the
+  /// newest one.
+  final Widget? updateButton;
   const WebApp({
     super.key,
     required this.auth,
@@ -61,6 +65,7 @@ class WebApp extends StatelessWidget {
     this.startFailure =
         "$appName couldn't start. Check your internet connection and "
         'reload the page.',
+    this.updateButton,
   });
 
   @override
@@ -69,8 +74,8 @@ class WebApp extends StatelessWidget {
     // Without a name, so the navigator leaves the browser's address alone.
     Route<void> home() => MaterialPageRoute(
       builder: (_) => auth == null
-          ? _StartFailed(startFailure)
-          : _Session(auth: auth, address: address),
+          ? _Cornered(button: updateButton, page: _StartFailed(startFailure))
+          : _Session(auth: auth, address: address, updateButton: updateButton),
     );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -88,7 +93,12 @@ class WebApp extends StatelessWidget {
 class _Session extends StatelessWidget {
   final WebAuth auth;
   final WebAddress address;
-  const _Session({required this.auth, required this.address});
+  final Widget? updateButton;
+  const _Session({
+    required this.auth,
+    required this.address,
+    required this.updateButton,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -101,12 +111,43 @@ class _Session extends StatelessWidget {
           );
         }
         final account = auth.account.value;
-        return account == null
-            ? WebSignInPage(auth: auth)
-            : account.emailVerified
-            ? WebHomePage(auth: auth, account: account, address: address)
-            : WebAccountPage(auth: auth, account: account);
+        if (account != null && account.emailVerified) {
+          return WebHomePage(
+            auth: auth,
+            account: account,
+            address: address,
+            updateButton: updateButton,
+          );
+        }
+        return _Cornered(
+          button: updateButton,
+          page: account == null
+              ? WebSignInPage(auth: auth)
+              : WebAccountPage(auth: auth, account: account),
+        );
       },
+    );
+  }
+}
+
+/// [page], which has no top bar, with [button] in the corner.
+class _Cornered extends StatelessWidget {
+  final Widget? button;
+  final Widget page;
+  const _Cornered({required this.button, required this.page});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        page,
+        if (button != null)
+          Positioned(
+            top: 16,
+            right: 16,
+            child: Material(type: MaterialType.transparency, child: button),
+          ),
+      ],
     );
   }
 }

@@ -81,7 +81,12 @@ void main() {
           upload: () async {},
           keepsUnsaved: onPc,
         )..value = status;
-        await openWeb(t, size: Size(width, 700), saveState: state);
+        await openWeb(
+          t,
+          size: Size(width, 700),
+          saveState: state,
+          updateButton: const SizedBox.square(dimension: 40),
+        );
         expect(t.takeException(), isNull);
         final shown = width < 1200 || status == SaveStatus.notSaved
             ? find.byTooltip(RegExp(message))

@@ -305,6 +305,7 @@ Future<void> openWeb(
   String address = '/',
   bool googleAccount = false,
   WebSaveState? saveState,
+  Widget? updateButton,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -337,6 +338,7 @@ Future<void> openWeb(
       child: WebApp(
         auth: _Auth(google: googleAccount),
         address: WebAddress.parse(address),
+        updateButton: updateButton,
       ),
     ),
   );

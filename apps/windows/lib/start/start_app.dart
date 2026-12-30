@@ -22,6 +22,8 @@ import 'package:digital_munshi_windows/auth/windows_auth.dart';
 import 'package:digital_munshi_windows/files/cloud_files.dart';
 import 'package:digital_munshi_windows/start/saved_loads.dart';
 import 'package:digital_munshi_windows/start/windows_storage.dart';
+import 'package:digital_munshi_windows/updates/update_button.dart';
+import 'package:digital_munshi_windows/updates/updates.dart';
 
 /// Shows the website's own pages ([WebApp]) on top of the phone's offline
 /// storage: storage, Firebase, and a cache that belongs to the signed-in
@@ -55,6 +57,7 @@ Future<void> startApp({Future<void> Function()? connect}) async {
     dev.log('Start failed', name: 'Windows', error: e, stackTrace: stack);
     problem = e.toString();
   }
+  final updates = Updates()..start();
   runApp(
     UncontrolledProviderScope(
       container: AppProviderContainer.instance,
@@ -63,6 +66,7 @@ Future<void> startApp({Future<void> Function()? connect}) async {
         startFailure:
             "$appName couldn't start. Please send a picture of this.\n\n"
             '$problem',
+        updateButton: UpdateButton(updates),
       ),
     ),
   );

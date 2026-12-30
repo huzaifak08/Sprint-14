@@ -5,6 +5,11 @@ name: Windows app
 # tests run against local servers, never the live project.
 #
 # The installer is under "Artifacts" on the run's page (GitHub sign-in needed).
+#
+# A pushed commit whose message starts with "publish windows:" also becomes the
+# newest version for everyone: installed apps offer it as an update. When the
+# app itself has nothing to change, change the next line in that commit.
+# Last: nothing yet
 on:
   push:
     branches:
@@ -64,7 +69,14 @@ jobs:
           GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.GOOGLE_DESKTOP_CLIENT_ID }}
           GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: |
-          flutter build windows --release --build-name "0.1.$GITHUB_RUN_NUMBER" \
+          # An older version for the update test; app.so is all its Dart code.
+          flutter build windows --release --dart-define APP_VERSION=0.0.1 \
+            --dart-define UPDATES_FROM=http://localhost:8123 \
+            --dart-define "FIREBASE_WEB_API_KEY=$FIREBASE_WEB_API_KEY"
+          cp build/windows/x64/runner/Release/data/app.so build/old-app.so
+          version=0.1.$GITHUB_RUN_NUMBER
+          flutter build windows --release --build-name "$version" \
+            --dart-define "APP_VERSION=$version" \
             --dart-define "FIREBASE_WEB_API_KEY=$FIREBASE_WEB_API_KEY" \
             --dart-define "GOOGLE_DESKTOP_CLIENT_ID=$GOOGLE_DESKTOP_CLIENT_ID" \
             --dart-define "GOOGLE_DESKTOP_CLIENT_SECRET=$GOOGLE_DESKTOP_CLIENT_SECRET"
@@ -89,8 +101,8 @@ jobs:
         run: |
           $setup = Start-Process -PassThru build\digital-munshi-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
           $setup.WaitForExit()
-          $app = Start-Process -PassThru "$env:LOCALAPPDATA\Programs\Digital Munshi\digital_munshi.exe"
-          Start-Sleep 20
+          Start-Sleep 20 # the installer opens the app
+          $app = Get-Process digital_munshi
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
@@ -99,8 +111,12 @@ jobs:
           $small = New-Object System.Drawing.Bitmap $picture, 1024, ([int](1024 * $screen.Height / $screen.Width))
           $small.Save("$pwd\build\small.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
           "PICTURE " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\small.jpg"))
-          if ($app.HasExited) { throw "The app closed by itself: $($app.ExitCode)" }
           Stop-Process $app
+
+      - name: Update it from the app itself
+        timeout-minutes: 5
+        shell: pwsh
+        run: integration_test/update.ps1 "0.1.$env:GITHUB_RUN_NUMBER"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -142,6 +158,38 @@ jobs:
         if: failure()
         shell: pwsh
         run: integration_test/crashes.ps1
+
+  # In a release of its own, "windows": GitHub's "latest" one is Android's.
+  # update.json goes last, so apps never look for an installer that isn't
+  # there yet.
+  publish:
+    if: startsWith(github.event.head_commit.message, 'publish windows:')
+    needs: [build, offline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: digital-munshi-setup
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=0.1.$GITHUB_RUN_NUMBER
+          mv digital-munshi-setup.exe "digital-munshi-setup-$version.exe"
+          hash=$(sha256sum "digital-munshi-setup-$version.exe" | cut -d' ' -f1)
+          echo "{\"version\":\"$version\",\"sha256\":\"$hash\"}" > update.json
+          gh release view windows > /dev/null 2>&1 || gh release create windows \
+            --target "$GITHUB_SHA" --latest=false --title "Digital Munshi for Windows" \
+            --notes "Download and open the newest digital-munshi-setup. Windows may warn that the publisher is unknown, because the app is not signed: choose More info, then Run anyway."
+          gh release upload windows "digital-munshi-setup-$version.exe" --clobber
+          gh release upload windows update.json --clobber
 
   # Firebase is a beta on Windows: looks for rare crashes, and says where.
   # Takes half an hour on four machines, so only when the pushed commit's

@@ -29,6 +29,7 @@ file keeps what a developer needs to know.
 |---|---|
 | Start: storage, Firebase, saved session, then `WebApp` | `apps/windows/lib/start/start_app.dart` |
 | Sign-in, through the phone's `AuthController` | `apps/windows/lib/auth/windows_auth.dart` |
+| Looking for a new version, and installing it after a yes | `apps/windows/lib/updates/` |
 | Google sign-in in the user's browser | `apps/windows/lib/auth/google_sign_in_page.dart` |
 | Which data was downloaded, kept across restarts | `apps/windows/lib/start/saved_loads.dart` |
 | The website's font (Roboto, named "Segoe UI") | `apps/windows/fonts`, `pubspec.yaml` |
@@ -45,6 +46,17 @@ Different from the website, because a PC app has to be:
 - Signing out doesn't reload a page; `WindowsAuth` clears the old account's data.
 - No address bar. The window opens maximized, on the overview.
 
+## Updates
+
+As in Raza. The app looks for `update.json` in the GitHub release `windows` when
+it opens, every six hours, and when the icon in the top bar is pressed. It asks
+first; only after "Update now" does it download the installer, check its
+checksum, close, and let the installer replace and reopen it. A release of its
+own, because GitHub's "latest" one is always Android's. A commit that starts with
+`publish windows:` publishes a version once all tests pass; other commits only
+build it. Windows Firewall asks nothing, because the app never waits for
+connections from outside.
+
 ## Development plan
 
 | Stage | What | Status |
@@ -52,7 +64,7 @@ Different from the website, because a PC app has to be:
 | 0. Trial | Is Firebase reliable on Windows? Offline storage, installer | Done |
 | 1. Same as the website | Sign-in, overview, sales, products, expenses, ledger, events, projects with releases, profile, export, pictures, offline | Built |
 | 1b. Google sign-in | Built and tested without Google; needs the OAuth client | Waits for the owner |
-| 2. Daily use | Update notice, remembered window size, installer signing | Next |
+| 2. Daily use | Update icon (built), one copy at a time, remembered window size, installer signing | Started |
 | 3. Desktop extras | Shortcuts, printing, barcode scanner, backup to a folder: picked from the sheet's ideas | Later, one by one |
 
 Needed from the owner, none of it blocking stage 1:
@@ -60,7 +72,8 @@ Needed from the owner, none of it blocking stage 1:
 1. A "Desktop app" OAuth client in Google Cloud. Its id goes in the GitHub
    variable `GOOGLE_DESKTOP_CLIENT_ID`, its secret in the GitHub secret
    `GOOGLE_DESKTOP_CLIENT_SECRET`.
-2. Where updates come from, for example a file on the website.
+2. The first "publish windows:". Updates come from the public GitHub release
+   `windows`, as Raza's do, so anyone with the link can download the installer.
 3. Whether to pay for a signing certificate. Without one, Windows warns about an
    unknown publisher at installation.
 
@@ -108,6 +121,7 @@ changes to upload.
 | Parts only Windows has | `flutter test test` in `apps/windows` | Every push |
 | Every page on real Windows, saving, offline, restart, upload once, sign-out clears the PC | `integration_test/run.sh 1 2`, local servers with the real `firestore.rules` | Every push |
 | Looks like the website | That test and the install step put pictures in the log (`PAGE`, `PICTURE`) to compare | When the look changes |
+| Updates itself from an older version, crashes nowhere, needs no firewall permission | `integration_test/update.ps1` | Every push |
 | Installs, opens, stays open | Install step of the workflow | Every push |
 | Rare crashes | `[stress]` in the commit message | After a Firebase update |
 | Live account, pictures, export, PDF, a real network cable | By hand, in the business "Web test" | Before each stage is called done |

@@ -52,11 +52,15 @@ class WebHomePage extends ConsumerStatefulWidget {
 
   /// What to open first.
   final WebAddress address;
+
+  /// Only in the Windows app.
+  final Widget? updateButton;
   const WebHomePage({
     super.key,
     required this.auth,
     required this.account,
     this.address = const WebAddress(),
+    this.updateButton,
   });
 
   @override
@@ -282,6 +286,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
       child: WebShell(
         auth: widget.auth,
         account: widget.account,
+        updateButton: widget.updateButton,
         section: section,
         sections: [
           for (final s in WebSection.values)

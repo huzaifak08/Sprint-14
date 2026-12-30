@@ -43,6 +43,9 @@ class WebShell extends StatelessWidget {
   /// Null hides the refresh button.
   final VoidCallback? onRefresh;
   final bool refreshing;
+
+  /// Only in the Windows app.
+  final Widget? updateButton;
   final Widget body;
 
   const WebShell({
@@ -64,6 +67,7 @@ class WebShell extends StatelessWidget {
     this.periodPicker,
     this.onRefresh,
     this.refreshing = false,
+    this.updateButton,
   });
 
   @override
@@ -249,6 +253,7 @@ class _TopBar extends StatelessWidget {
                       icon: const Icon(Icons.refresh_rounded),
                     ),
             ),
+          ?shell.updateButton,
           _AccountMenu(
             auth: shell.auth,
             account: shell.account,
