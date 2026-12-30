@@ -13,6 +13,8 @@ on:
       - staging-ai-db58x7
     paths-ignore:
       - "**.md"
+      - "apps/windows/**"
+      - ".github/workflows/windows.yml"
 
 permissions:
   contents: read

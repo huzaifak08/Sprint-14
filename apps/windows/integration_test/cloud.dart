@@ -120,6 +120,18 @@ class Cloud {
     });
   }
 
+  static Future<bool> acceptsPassword() async {
+    try {
+      await _send('POST', '$_auth/accounts:signInWithPassword?key=demo', {
+        'email': email,
+        'password': password,
+      });
+      return true;
+    } on StateError {
+      return false;
+    }
+  }
+
   static Future<List<Map<String, dynamic>>> _list(String path) async {
     final answer = await _send('GET', '$_documents/$path?pageSize=100');
     return [
