@@ -34,13 +34,15 @@ try {
     Where-Object LocalAddress -notin '127.0.0.1', '::1'
   if ($open) { throw "Waits for connections: $($open | Out-String)" }
 
-  $keys = New-Object -ComObject WScript.Shell
-  if (-not $keys.AppActivate($old.Id)) { throw 'The window did not come to the front' }
+  # "Update now", seen from the middle of the screen (see the picture "asks").
+  Add-Type -Name Mouse -Namespace Win32 -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);'
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point `
+    ([int]($screen.Width / 2 + 128)), ([int]($screen.Height / 2 + 54))
   Start-Sleep 1
-  $keys.SendKeys('{TAB}')   # Later
-  $keys.SendKeys('{TAB}')   # Update now
-  Start-Sleep 1
-  $keys.SendKeys('{ENTER}')
+  [Win32.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero) # down
+  Start-Sleep -Milliseconds 100
+  [Win32.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) # up
 
   if (-not $old.WaitForExit(60000)) { Save-Picture 'stuck'; throw 'The old version is still open' }
   "The old version closed with $($old.ExitCode)"

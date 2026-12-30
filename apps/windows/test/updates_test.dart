@@ -109,7 +109,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Update to 0.1.50'));
     await tester.pumpAndSettle();
-    // With the keyboard, as integration_test/update.ps1 does.
+    // With the keyboard.
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
