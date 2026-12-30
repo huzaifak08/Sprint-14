@@ -23,6 +23,18 @@ dependencies:
   sqflite: ^2.4.2+1
   sqflite_common_ffi: ^2.4.8
 
+# Firebase for Windows is a beta. Before cloud_firestore 7.2, two uploads at
+# the same moment could close the app (transactions shared a list without a
+# lock). The phone app and the website don't use that code and stay on their
+# version. Remove this once they are on these versions too.
+dependency_overrides:
+  cloud_firestore: ^7.3.0
+  cloud_functions: any
+  firebase_auth: ^7.2.0
+  firebase_core: ^5.3.0
+  firebase_messaging: any
+  firebase_storage: any
+
 dev_dependencies:
   cloud_firestore: ^6.3.0
   connectivity_plus_platform_interface: any

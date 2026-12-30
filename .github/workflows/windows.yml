@@ -129,11 +129,11 @@ jobs:
   stress:
     name: stress ${{ matrix.machine }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3]
+        machine: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -157,7 +157,7 @@ jobs:
       - name: Save many entries
         run: bash integration_test/run.sh 3
       - name: The offline test's first half, again and again
-        run: for i in 1 2 3 4 5 6; do echo "TIME $i"; bash integration_test/run.sh 1; done
+        run: for i in $(seq 12); do echo "TIME $i"; bash integration_test/run.sh 1; done
       - name: Where it crashed
         if: failure()
         shell: pwsh

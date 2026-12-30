@@ -53,11 +53,8 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
-# Plugins that don't compile with Visual Studio 2026 as they are:
-# firebase_auth has a warning that counts as an error (C4238), and local_auth,
-# permission_handler and flutter_local_notifications use an older coroutine
-# header.
-add_compile_options(/wd4238)
+# local_auth, permission_handler and flutter_local_notifications use a
+# coroutine header that Visual Studio 2026 only accepts with this.
 add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 
 # Generated plugin build rules, which manage building the plugins and adding
