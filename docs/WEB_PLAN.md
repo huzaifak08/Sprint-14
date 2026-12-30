@@ -218,8 +218,8 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - Project PDF: Download as well as Share, on phone and web (28 Dec 2026). It
   uses `FilePicker.saveFile`: a phone asks where to save, a browser downloads.
 - Closed testing releases of a project are on the website too (30 Dec 2026):
-  plan, record, correct and undo, with the phone's own `ReleasesSection`. Still
-  not in the Windows app (`showsReleases` in `lib/helpers/app_platform.dart`).
+  plan, record, correct and undo, with the phone's own `ReleasesSection`. In
+  the Windows app too, since that shows the website's pages.
   Release reminders are pushed to the phone only.
 
 ### Phone code that changed
@@ -234,3 +234,6 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
   Every page on desktop and phone sizes.
 - Not checked: real accounts and data, Google sign-in, logo upload, sending and
   accepting an invite, Cloud Functions, an Android build.
+- `WebApp` and its pages are also the Windows app (30 Dec 2026,
+  `docs/WINDOWS_PLAN.md`): a change here changes both. What only a browser does
+  stays in `lib/web/browser/`.

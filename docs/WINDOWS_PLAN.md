@@ -19,10 +19,54 @@ file keeps what a developer needs to know.
 - Shared packages stay on the phone app's versions
   (`apps/windows/test/versions_test.dart`), except Firebase, see below.
 
+- Stage 1 is the website, exactly (30 Dec 2026): the app shows the website's own
+  `WebApp` and pages, not copies, so theme, design and padding can't drift
+  apart. Differences for desktop come in stage 3, one by one.
+
+## How it fits together
+
+| Part | Where |
+|---|---|
+| Start: storage, Firebase, saved session, then `WebApp` | `apps/windows/lib/start/start_app.dart` |
+| Sign-in, through the phone's `AuthController` | `apps/windows/lib/auth/windows_auth.dart` |
+| Google sign-in in the user's browser | `apps/windows/lib/auth/google_sign_in_page.dart` |
+| Which data was downloaded, kept across restarts | `apps/windows/lib/start/saved_loads.dart` |
+| The website's font (Roboto, named "Segoe UI") | `apps/windows/fonts`, `pubspec.yaml` |
+| All pages, forms, charts, tables | `lib/web` |
+| Uploading later, and the cloud icon | `lib/web/storage/web_save_state.dart` |
+
+Different from the website, because a PC app has to be:
+
+- Entries made offline stay on the PC ("On this PC") and upload later. The
+  website loses them when the page closes.
+- "Export" and "Save PDF" ask where to save.
+- Signing out doesn't reload a page; `WindowsAuth` clears the old account's data.
+- No address bar. The window opens maximized, on the overview.
+
+## Development plan
+
+| Stage | What | Status |
+|---|---|---|
+| 0. Trial | Is Firebase reliable on Windows? Offline storage, installer | Done |
+| 1. Same as the website | Sign-in, overview, sales, products, expenses, ledger, events, projects with releases, profile, export, pictures, offline | Built |
+| 1b. Google sign-in | Built and tested without Google; needs the OAuth client | Waits for the owner |
+| 2. Daily use | Update notice, remembered window size, installer signing | Next |
+| 3. Desktop extras | Shortcuts, printing, barcode scanner, backup to a folder: picked from the sheet's ideas | Later, one by one |
+
+Needed from the owner, none of it blocking stage 1:
+
+1. A "Desktop app" OAuth client in Google Cloud. Its id goes in the GitHub
+   variable `GOOGLE_DESKTOP_CLIENT_ID`, its secret in the GitHub secret
+   `GOOGLE_DESKTOP_CLIENT_SECRET`.
+2. Where updates come from, for example a file on the website.
+3. Whether to pay for a signing certificate. Without one, Windows warns about an
+   unknown publisher at installation.
+
 ## Step 1: trial (30 Dec 2026)
 
 Sign in with email, see the latest sales and expenses, add more with the
-phone's forms, work offline, upload later (`UploadWatcher`).
+phone's forms, work offline, upload later. Its screens are gone; what it
+answered still counts.
 
 Is Firebase reliable enough on Windows? Tested on GitHub's Windows machines
 against local servers with the real `firestore.rules`:
@@ -34,9 +78,6 @@ against local servers with the real `firestore.rules`:
   quick uploads arrived once each. Only `apps/windows` overrides the version;
   remove that when the phone app moves to Firebase 7 too.
 
-Not in the trial: Google sign-in (needs a "Desktop app" OAuth client), the
-dashboard and the other pages, updates.
-
 Found and fixed in the shared code: something added, edited or deleted at the
 very moment a sync ended could be missing, old or back in the list until the
 next refresh. Expenses, ledger, projects and events now save before they show,
@@ -47,8 +88,28 @@ while its upload failed, could be overwritten by the older copy. Cloud copies
 now go through `LocalCacheManager.saveFromCloud`, which never touches rows with
 changes to upload.
 
-## Testing
+## Testing plan
+
+| What | How | When |
+|---|---|---|
+| Pages at four window sizes, roles, forms, figures | `flutter test test` (`test/web`) | Every push |
+| Parts only Windows has | `flutter test test` in `apps/windows` | Every push |
+| Every page on real Windows, saving, offline, restart, upload once, sign-out clears the PC | `integration_test/run.sh 1 2`, local servers with the real `firestore.rules` | Every push |
+| Looks like the website | That test and the install step put pictures in the log (`PAGE`, `PICTURE`) to compare | When the look changes |
+| Installs, opens, stays open | Install step of the workflow | Every push |
+| Rare crashes | `[stress]` in the commit message | After a Firebase update |
+| Live account, pictures, export, PDF, a real network cable | By hand, in the business "Web test" | Before each stage is called done |
+
+By hand, for stage 1:
+
+1. Install over the older version; it still opens signed in.
+2. Compare each page with the website side by side.
+3. In "Web test": add, edit and delete a sale, a product and an expense; see them
+   on the phone.
+4. Turn the internet off, add a sale, close and open the app: it's still there,
+   with "On this PC". Turn it on: it reaches the phone once.
+5. Export a table, save a project as PDF, change the profile picture.
+6. Sign out and in again.
 
 `.github/workflows/windows.yml` runs on every push that touches the app:
-checks, installer, a silent install that opens the app, and the offline test.
-A commit message with `[stress]` also runs the crash hunt.
+it never touches the live project.

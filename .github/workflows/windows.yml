@@ -1,7 +1,7 @@
 name: Windows app
 
 # Checks, builds and tests the Windows app in apps/windows. Separate from
-# deploy.yml (Android release) and web.yml (website). Uses no secrets, and the
+# deploy.yml (Android release) and web.yml (website). The
 # tests run against local servers, never the live project.
 #
 # The installer is under "Artifacts" on the run's page (GitHub sign-in needed).
@@ -56,10 +56,17 @@ jobs:
           [ -n "$key" ] && [ "$key" != null ]
           echo "FIREBASE_WEB_API_KEY=$key" >> "$GITHUB_ENV"
 
+      # Without the Google values (a "Desktop app" OAuth client) the app says
+      # that Google sign-in isn't ready yet.
       - name: Build
+        env:
+          GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.GOOGLE_DESKTOP_CLIENT_ID }}
+          GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: |
           flutter build windows --release --build-name "0.1.$GITHUB_RUN_NUMBER" \
-            --dart-define "FIREBASE_WEB_API_KEY=$FIREBASE_WEB_API_KEY"
+            --dart-define "FIREBASE_WEB_API_KEY=$FIREBASE_WEB_API_KEY" \
+            --dart-define "GOOGLE_DESKTOP_CLIENT_ID=$GOOGLE_DESKTOP_CLIENT_ID" \
+            --dart-define "GOOGLE_DESKTOP_CLIENT_SECRET=$GOOGLE_DESKTOP_CLIENT_SECRET"
           # Windows does not have these by itself.
           redist=$(ls -d "/c/Program Files/Microsoft Visual Studio/"*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
           cp "$redist"/{msvcp140,vcruntime140,vcruntime140_1}.dll build/windows/x64/runner/Release/
@@ -88,7 +95,7 @@ jobs:
           $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
           [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
           $picture.Save("$pwd\build\first-page.png")
-          $small = New-Object System.Drawing.Bitmap $picture, 640, ([int](640 * $screen.Height / $screen.Width))
+          $small = New-Object System.Drawing.Bitmap $picture, 1024, ([int](1024 * $screen.Height / $screen.Width))
           $small.Save("$pwd\build\small.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
           "PICTURE " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\small.jpg"))
           if ($app.HasExited) { throw "The app closed by itself: $($app.ExitCode)" }

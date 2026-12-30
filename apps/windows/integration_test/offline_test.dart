@@ -1,22 +1,30 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/cache/sync/cloud_loads.dart';
+import 'package:digital_munshi/cache/tables/sale_table.dart';
 import 'package:digital_munshi/models/expense_model.dart';
 import 'package:digital_munshi/models/sale_model.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
+import 'package:digital_munshi/web/storage/web_save_state.dart';
 import 'package:digital_munshi_windows/start/start_app.dart';
 
 import 'cloud.dart';
 
-/// The trial's question, on real Windows with real Firebase libraries and
-/// local servers: does what's entered offline survive closing the app, and
-/// reach the cloud once?
+/// The website's pages on real Windows, with real Firebase libraries and local
+/// servers: do they work, does what's entered offline survive closing the app,
+/// and does it reach the cloud once?
 ///
 /// Run twice, as two starts of the app: first with RUN=1, then with RUN=2.
 /// RUN=3, on its own, saves a lot to find rare crashes.
@@ -86,8 +94,51 @@ void main() {
     () async => find.text(text).evaluate().isNotEmpty,
   );
 
+  Future<void> untilWords(WidgetTester tester, String words) => until(
+    tester,
+    'says "$words"',
+    () async => find.textContaining(words).evaluate().isNotEmpty,
+  );
+
+  /// Opens a page from the sidebar (behind a menu in a small window).
+  Future<void> goTo(WidgetTester tester, String page) async {
+    final link = find.widgetWithText(ListTile, page);
+    await until(tester, 'the menu has "$page"', () async {
+      final menu = find.byTooltip('Menu');
+      if (link.evaluate().isEmpty && menu.evaluate().isNotEmpty) {
+        await tester.tap(menu);
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      return link.evaluate().isNotEmpty;
+    });
+    await tester.ensureVisible(link);
+    await tester.tap(link);
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(tester.takeException(), isNull, reason: page);
+  }
+
+  /// Puts a picture of the window in the log, to compare with the website.
+  Future<void> picture(WidgetTester tester, String name) async {
+    final view = tester.binding.renderViews.first;
+    // ignore: invalid_use_of_protected_member
+    final image = await (view.layer! as OffsetLayer).toImage(
+      Offset.zero & (view.size * view.flutterView.devicePixelRatio),
+    );
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    final text = base64Encode(png!.buffer.asUint8List());
+    // Long lines get cut.
+    for (var i = 0; i < text.length; i += 4000) {
+      final end = i + 4000 < text.length ? i + 4000 : text.length;
+      // ignore: avoid_print
+      print('PAGE $name ${text.substring(i, end)}');
+    }
+  }
+
   T read<T>(dynamic provider) =>
       AppProviderContainer.instance.read(provider) as T;
+
+  bool saved() =>
+      read<WebSaveState>(webSaveStateProvider).value == SaveStatus.saved;
 
   Future<void> addSale(String title) {
     final uid = FirebaseAuth.instance.currentUser!.uid;
@@ -150,8 +201,8 @@ void main() {
           .isNotEmpty,
     );
     expect(FirebaseAuth.instance.currentUser, isNull);
-
     await untilShown(tester, 'SIGN IN');
+    await picture(tester, 'sign-in');
     // Like a person: the button has the focus now, and enterText alone
     // wouldn't take it back.
     await tester.tap(fields.at(1));
@@ -163,21 +214,35 @@ void main() {
     );
     await tester.tap(find.text('SIGN IN'));
 
-    // Reading.
-    await untilShown(tester, 'Record sale');
-    await untilShown(tester, 'Sale from the phone');
+    // Every page opens, with what's in the cloud.
+    await untilWords(tester, 'Web test');
+    await untilWords(tester, '1,500');
+    await picture(tester, 'overview');
+    for (final (page, words) in [
+      ('Products', 'Shirt'),
+      ('Expenses', 'Add expense'),
+      ('Ledger', 'Ledger'),
+      ('Events', 'Events'),
+      ('Sales', 'Sale from the phone'),
+    ]) {
+      await goTo(tester, page);
+      await untilWords(tester, words);
+      await picture(tester, page.toLowerCase());
+    }
 
-    // The phone's own forms open.
-    for (final button in ['Record sale', 'Add expense']) {
+    // The forms open.
+    for (final (page, button) in [
+      ('Expenses', 'Add expense'),
+      ('Sales', 'Record sale'),
+    ]) {
+      await goTo(tester, page);
+      await untilShown(tester, button);
       await tester.tap(find.text(button).first);
-      await tester.pumpAndSettle();
-      debugPrint('OPEN $button');
+      await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
-      Navigator.of(
-        tester.element(find.text('Digital Munshi · Windows trial')),
-        rootNavigator: true,
-      ).pop();
-      await tester.pumpAndSettle();
+      await picture(tester, 'form-${page.toLowerCase()}');
+      await tester.tapAt(const Offset(5, 300)); // beside the panel
+      await tester.pump(const Duration(seconds: 1));
     }
 
     // Saving online.
@@ -192,15 +257,16 @@ void main() {
           (await Cloud.sales()).contains('Online sale') &&
           (await Cloud.expenses()).contains('Online tea'),
     );
-    await untilShown(tester, 'All saved');
+    await until(tester, 'the page knows all is saved', () async => saved());
 
     // Saving offline.
     await goOnline(false);
     await addSale('Offline sale');
     await addExpense('Offline tea');
-    await untilShown(tester, 'Offline sale');
-    await untilShown(tester, 'Offline tea');
-    await untilShown(tester, 'Offline · saved on this PC');
+    await untilWords(tester, 'Offline sale');
+    await untilShown(tester, 'On this PC');
+    await goTo(tester, 'Expenses');
+    await untilWords(tester, 'Offline tea');
     expect(await Cloud.sales(), isNot(contains('Offline sale')));
     expect(await Cloud.expenses(), isNot(contains('Offline tea')));
   }, skip: _run != 1);
@@ -211,14 +277,18 @@ void main() {
     await startApp(connect: connect);
 
     // Still signed in, with nothing but what's on this PC.
-    await untilShown(tester, 'Offline sale');
-    await untilShown(tester, 'Offline tea');
-    await untilShown(tester, 'Sale from the phone');
-    await untilShown(tester, 'Offline · saved on this PC');
+    await untilWords(tester, "Couldn't refresh");
+    await picture(tester, 'offline');
+    await goTo(tester, 'Expenses');
+    await untilWords(tester, 'Offline tea');
+    await goTo(tester, 'Sales');
+    await untilWords(tester, 'Offline sale');
+    await untilWords(tester, 'Sale from the phone');
+    await untilShown(tester, 'On this PC');
     expect(await Cloud.sales(), isNot(contains('Offline sale')));
 
     await goOnline(true);
-    await untilShown(tester, 'All saved');
+    await tester.tap(find.text('On this PC'));
     await until(
       tester,
       'offline entries are in the cloud',
@@ -230,13 +300,26 @@ void main() {
     expect(await Cloud.expenses(), hasLength(2));
     expect(await Cloud.pushTokens(), ['phone']);
 
-    await tester.tap(find.byTooltip('Sign out'));
+    await until(tester, 'the page knows all is saved', () async => saved());
+
+    // Signing out leaves nothing of the account on this PC.
+    await tester.tap(find.byTooltip('Account'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Sign out'));
     await untilShown(tester, 'SIGN IN');
     await until(
       tester,
       'signed out of Firebase too', // a moment after the page changes
       () async => FirebaseAuth.instance.currentUser == null,
     );
+    await until(
+      tester,
+      'the cache is empty',
+      () async => (await LocalCacheManager.queryAllRows(
+        SaleTable.tableName,
+      )).isEmpty,
+    );
+    expect(CloudLoads.all.value, isEmpty);
   }, skip: _run != 2);
 
   testWidgets('many entries in a row, with the connection coming and going', (
@@ -249,7 +332,8 @@ void main() {
     await read<AuthController>(
       authControllerProvider.notifier,
     ).signIn(Cloud.email, Cloud.password);
-    await untilShown(tester, 'Sale from the phone');
+    await goTo(tester, 'Sales');
+    await untilWords(tester, 'Sale from the phone');
 
     for (var i = 1; i <= rounds; i++) {
       final offline = i % 5 == 0;

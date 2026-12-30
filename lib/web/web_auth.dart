@@ -22,9 +22,29 @@ class WebAccount {
     this.hasPassword = true,
     this.hasGoogle = false,
   });
+
+  factory WebAccount.of(User user) {
+    final email = user.email ?? '';
+    final name = user.displayName?.trim() ?? '';
+    bool has(String provider) =>
+        user.providerData.any((p) => p.providerId == provider);
+    return WebAccount(
+      name: name.isNotEmpty ? name : email.split('@').first,
+      email: email,
+      emailVerified: user.emailVerified,
+      hasPassword: has(AuthService.passwordProvider),
+      hasGoogle: has(AuthService.googleProvider),
+    );
+  }
 }
 
-/// Signing in and out on the web. Failures are thrown as [AuthFailure].
+/// Google sign-in made a new account, which only the phone app may do.
+const newGoogleAccountFailure = AuthFailure(
+  'No Digital Munshi account uses that Google account yet. Open the '
+  'phone app and tap Continue with Google there first.',
+);
+
+/// Signing in and out on the web and Windows. Failures are thrown as [AuthFailure].
 abstract class WebAuth {
   /// The signed-in account, or null. [ready] is false until the browser's
   /// saved session has been checked.
@@ -82,19 +102,7 @@ class FirebaseWebAuth implements WebAuth {
 
   void _show(User? user) {
     _shownUid = user?.uid;
-    if (user == null) {
-      _account.value = null;
-      return;
-    }
-    final email = user.email ?? '';
-    final name = user.displayName?.trim() ?? '';
-    _account.value = WebAccount(
-      name: name.isNotEmpty ? name : email.split('@').first,
-      email: email,
-      emailVerified: user.emailVerified,
-      hasPassword: _service.hasProvider(AuthService.passwordProvider),
-      hasGoogle: _service.hasProvider(AuthService.googleProvider),
-    );
+    _account.value = user == null ? null : WebAccount.of(user);
   }
 
   @override
@@ -113,10 +121,7 @@ class FirebaseWebAuth implements WebAuth {
       // Version 1 has no sign-up on web: new accounts start in the phone app.
       if (result.additionalUserInfo?.isNewUser ?? false) {
         await _auth.signOut();
-        throw const AuthFailure(
-          'No Digital Munshi account uses that Google account yet. Open the '
-          'phone app and tap Continue with Google there first.',
-        );
+        throw newGoogleAccountFailure;
       }
     } on FirebaseAuthException catch (e) {
       dev.log('Google sign-in: ${e.code}', name: 'WebAuth');

@@ -13,7 +13,7 @@ import 'package:digital_munshi/providers/project_provider/project_provider.dart'
 import 'package:digital_munshi/views/projects_views/components/project_widgets.dart';
 
 /// The closed testing releases: which are done and when the next is planned.
-/// Tap one to record, correct or undo it. Not in the Windows app.
+/// Tap one to record, correct or undo it.
 class ReleasesSection extends ConsumerWidget {
   final ProjectModel project;
   const ReleasesSection({super.key, required this.project});

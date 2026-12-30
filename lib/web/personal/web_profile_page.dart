@@ -2,7 +2,6 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
@@ -17,6 +16,7 @@ import 'package:digital_munshi/services/auth_service.dart';
 import 'package:digital_munshi/web/dashboard/web_panel.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_photo.dart';
+import 'package:digital_munshi/web/widgets/pick_picture.dart';
 import 'package:digital_munshi/web/widgets/web_side_panel.dart';
 
 // Loaded after the dashboard, like business_pages.dart.
@@ -37,28 +37,22 @@ class _WebProfilePageState extends ConsumerState<WebProfilePage> {
   bool _busy = false;
 
   Future<void> _changePhoto(UserModel user) async {
-    final Uint8List bytes;
-    final String type;
+    final ({Uint8List bytes, String type})? picture;
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 80,
-      );
-      if (picked == null) return;
-      bytes = await picked.readAsBytes();
-      type = picked.mimeType ?? 'image/jpeg';
+      picture = await pickPicture(1024);
     } catch (_) {
       AppToast.error("Couldn't open that picture.");
       return;
     }
-    if (!mounted) return;
+    if (picture == null || !mounted) return;
     setState(() => _savingPhoto = true);
     try {
       final file = _photoFile(user);
       await file
-          .putData(bytes, SettableMetadata(contentType: type))
+          .putData(
+            picture.bytes,
+            SettableMetadata(contentType: picture.type),
+          )
           .timeout(const Duration(seconds: 40));
       final url = await file.getDownloadURL();
       if (!mounted) return;

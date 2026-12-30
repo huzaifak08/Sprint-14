@@ -1,4 +1,4 @@
-/// Outside a browser (tests) there is no page to reload.
+/// Outside a browser (the Windows app, tests) there is no page to reload.
 void reloadPage() {}
 
 void warnBeforeLeavingPage(bool warn) {}
@@ -6,5 +6,10 @@ void warnBeforeLeavingPage(bool warn) {}
 /// The last file "downloaded", for tests.
 ({String name, String text})? lastDownload;
 
-void downloadText(String name, String text) =>
-    lastDownload = (name: name, text: text);
+/// Set by the Windows app: asks where to save the file, and saves it.
+void Function(String name, String text)? saveTextFile;
+
+void downloadText(String name, String text) {
+  lastDownload = (name: name, text: text);
+  saveTextFile?.call(name, text);
+}

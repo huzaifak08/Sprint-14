@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
@@ -26,11 +27,16 @@ enum SaveStatus {
 /// a failure. On a phone the cache keeps such changes; on web it's gone with
 /// the page. So this watches the cache for rows that aren't uploaded, tries
 /// them again, and has the browser warn before the page is closed.
+///
+/// The Windows app keeps them as the phone does ([keepsUnsaved]).
 class WebSaveState extends ValueNotifier<SaveStatus> {
   final Listenable _changes;
   final Future<bool> Function() _hasPending;
   final Future<void> Function() _upload;
   final void Function(bool warn) _warnBeforeLeaving;
+
+  /// What isn't uploaded is still there after closing the app.
+  final bool keepsUnsaved;
 
   /// After this long unsaved, it's called [SaveStatus.notSaved].
   final Duration patience;
@@ -48,6 +54,7 @@ class WebSaveState extends ValueNotifier<SaveStatus> {
     required Future<bool> Function() hasPending,
     required Future<void> Function() upload,
     void Function(bool warn) warnBeforeLeaving = warnBeforeLeavingPage,
+    this.keepsUnsaved = false,
     this.patience = const Duration(seconds: 12),
     this.retryEvery = const Duration(seconds: 20),
   }) : _changes = changes,
@@ -149,8 +156,10 @@ class WebSaveState extends ValueNotifier<SaveStatus> {
 
 final webSaveStateProvider = Provider<WebSaveState>((ref) {
   final db = LocalCacheManager.database;
+  final file = db is MemoryDatabase || db == null ? null : _FileChanges();
   final state = WebSaveState(
-    changes: db is MemoryDatabase ? db.changes : ValueNotifier(0),
+    changes: file ?? (db is MemoryDatabase ? db.changes : ValueNotifier(0)),
+    keepsUnsaved: file != null,
     // The profile isn't among the tables the first one looks at.
     hasPending: () async =>
         await LocalCacheManager.hasUnsyncedData() ||
@@ -164,6 +173,32 @@ final webSaveStateProvider = Provider<WebSaveState>((ref) {
       ref.read(currentUserProvider.notifier).syncPendingData(),
     ]),
   );
-  ref.onDispose(state.dispose);
+  final connection = file == null
+      ? null
+      : Connectivity().onConnectivityChanged.listen((_) => state.retry());
+  ref.onDispose(() {
+    connection?.cancel();
+    state.dispose();
+    file?.dispose();
+  });
   return state;
 });
+
+/// The Windows app's cache is an SQLite file, which doesn't tell when it
+/// changes: it's looked at every two seconds.
+class _FileChanges extends ChangeNotifier {
+  late final Timer _timer = Timer.periodic(
+    const Duration(seconds: 2),
+    (_) => notifyListeners(),
+  );
+
+  _FileChanges() {
+    _timer; // starts it
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+}

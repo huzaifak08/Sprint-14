@@ -3,13 +3,13 @@ import 'dart:typed_data';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
 import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
+import 'package:digital_munshi/web/widgets/pick_picture.dart';
 
 /// Creates a business, or edits [business]. The phone's form works with image
 /// files, which browsers don't have: here the logo is uploaded on saving.
@@ -42,18 +42,11 @@ class _WebBusinessFormState extends ConsumerState<WebBusinessForm> {
 
   Future<void> _pickLogo() async {
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 600,
-        maxHeight: 600,
-        imageQuality: 80,
-      );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
+      final picture = await pickPicture(600);
+      if (picture == null || !mounted) return;
       setState(() {
-        _newLogo = bytes;
-        _newLogoType = picked.mimeType ?? 'image/jpeg';
+        _newLogo = picture.bytes;
+        _newLogoType = picture.type;
       });
     } catch (_) {
       AppToast.error("Couldn't open that picture.");

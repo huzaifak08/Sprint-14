@@ -1,33 +1,50 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as dev;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/cache_owner.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
+import 'package:digital_munshi/components/app_toast.dart';
+import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
+import 'package:digital_munshi/web/browser/browser_stub.dart' as browser;
+import 'package:digital_munshi/web/web_app.dart';
+import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_firebase_options.dart';
+import 'package:digital_munshi_windows/auth/google_sign_in_page.dart';
+import 'package:digital_munshi_windows/auth/windows_auth.dart';
+import 'package:digital_munshi_windows/start/saved_loads.dart';
 import 'package:digital_munshi_windows/start/windows_storage.dart';
-import 'package:digital_munshi_windows/trial/trial_app.dart';
 
-/// Starts the app the way the phone's main.dart does: storage, Firebase, and
-/// a cache that belongs to the signed-in account.
+/// Shows the website's own pages ([WebApp]) on top of the phone's offline
+/// storage: storage, Firebase, and a cache that belongs to the signed-in
+/// account.
 ///
 /// [connect] runs right after Firebase is set up; tests use it to point
 /// Firebase at their own servers.
 Future<void> startApp({Future<void> Function()? connect}) async {
   WidgetsFlutterBinding.ensureInitialized();
-  String? problem;
+  browser.saveTextFile = _saveTextFile;
+  WebAuth? auth;
+  var problem = '';
   try {
-    await useWindowsStorage();
+    final hadData = await useWindowsStorage();
     await LocalCacheManager.getDatabase();
     // Firebase on Windows takes a web app's settings.
     await Firebase.initializeApp(options: WebFirebaseOptions.current);
     await connect?.call();
     final user = await _savedSession();
     if (user != null) await CacheOwner.ensureOwner(user.uid);
+    await SavedLoads.start(user: hadData ? user?.uid : null);
+    auth = WindowsAuth(
+      AppProviderContainer.instance,
+      google: GoogleSignInPage.fromBuild(),
+    );
   } catch (e, stack) {
     dev.log('Start failed', name: 'Windows', error: e, stackTrace: stack);
     problem = e.toString();
@@ -35,7 +52,12 @@ Future<void> startApp({Future<void> Function()? connect}) async {
   runApp(
     UncontrolledProviderScope(
       container: AppProviderContainer.instance,
-      child: TrialApp(startProblem: problem),
+      child: WebApp(
+        auth: auth,
+        startFailure:
+            "$appName couldn't start. Please send a picture of this.\n\n"
+            '$problem',
+      ),
     ),
   );
 }
@@ -47,3 +69,18 @@ Future<User?> _savedSession() =>
       const Duration(seconds: 10),
       onTimeout: () => FirebaseAuth.instance.currentUser,
     );
+
+/// The website's "Export": there the browser downloads the file.
+Future<void> _saveTextFile(String name, String text) async {
+  try {
+    final saved = await FilePicker.saveFile(
+      fileName: name,
+      bytes: utf8.encode(text),
+      mimeType: 'text/csv',
+    );
+    if (saved != null) AppToast.success('File saved');
+  } catch (e) {
+    dev.log('Export failed: $e', name: 'Windows');
+    AppToast.error("Couldn't save the file. Is it open in another program?");
+  }
+}

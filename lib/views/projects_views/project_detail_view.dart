@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
-import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 import 'package:digital_munshi/models/project_stage.dart';
@@ -74,7 +73,7 @@ class ProjectDetailView extends ConsumerWidget {
           const ProjectSectionLabel("Stages"),
           _StagesCard(project: live),
           _NextStepButton(project: live),
-          if (showsReleases) ReleasesSection(project: live),
+          ReleasesSection(project: live),
           const ProjectSectionLabel("Client account"),
           ProjectCardShell(
             child: Column(
@@ -408,7 +407,7 @@ Future<void> editProjectStage(
     final day = await _askTestingDay(context, project);
     if (day == null) return;
     await notifier.setTestingDay(project.id, day == 0 ? null : day);
-    if (!showsReleases || !context.mounted) return;
+    if (!context.mounted) return;
     final saved = ref
         .read(projectProvider)
         .value

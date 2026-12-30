@@ -44,16 +44,23 @@ final _theme = glassTheme.copyWith(
 );
 const _solid = Color(0xFF1C1C22);
 
-/// The web version of the app. Null [auth]: it couldn't start.
+/// The web version of the app, which the Windows app shows too. Null [auth]:
+/// it couldn't start.
 class WebApp extends StatelessWidget {
   final WebAuth? auth;
 
   /// What the browser's address asked for when the app started.
   final WebAddress address;
+
+  /// Shown when it couldn't start.
+  final String startFailure;
   const WebApp({
     super.key,
     required this.auth,
     this.address = const WebAddress(),
+    this.startFailure =
+        "$appName couldn't start. Check your internet connection and "
+        'reload the page.',
   });
 
   @override
@@ -62,7 +69,7 @@ class WebApp extends StatelessWidget {
     // Without a name, so the navigator leaves the browser's address alone.
     Route<void> home() => MaterialPageRoute(
       builder: (_) => auth == null
-          ? const _StartFailed()
+          ? _StartFailed(startFailure)
           : _Session(auth: auth, address: address),
     );
     return MaterialApp(
@@ -105,19 +112,16 @@ class _Session extends StatelessWidget {
 }
 
 class _StartFailed extends StatelessWidget {
-  const _StartFailed();
+  final String text;
+  const _StartFailed(this.text);
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return Scaffold(
       body: Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            "$appName couldn't start. Check your internet connection and "
-            'reload the page.',
-            textAlign: TextAlign.center,
-          ),
+          padding: const EdgeInsets.all(24),
+          child: Text(text, textAlign: TextAlign.center),
         ),
       ),
     );

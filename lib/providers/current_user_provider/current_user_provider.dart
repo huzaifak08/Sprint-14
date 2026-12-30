@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/cache/sync/cloud_loads.dart';
@@ -74,7 +73,7 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
         // Signed out meanwhile (logout clears this provider first): don't
         // bring the old profile back.
         if (ref.read(authControllerProvider).value?.uid != uid) return null;
-        if (kIsWeb && state.value?.isSynced == false) {
+        if (!isPhoneApp && state.value?.isSynced == false) {
           // Edited while this was downloading: keep the edit.
           CloudLoads.done(CloudLoads.user);
           return state.value;

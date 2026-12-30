@@ -341,16 +341,18 @@ class _SaveStatus extends ConsumerWidget {
             );
           case SaveStatus.notSaved:
             return Tooltip(
-              message:
-                  'Some changes are not in the cloud yet. '
-                  'Keep this page open; tap to try again.',
+              message: state.keepsUnsaved
+                  ? 'Saved on this PC, and sent to the cloud once there is '
+                        'internet. Click to try now.'
+                  : 'Some changes are not in the cloud yet. '
+                        'Keep this page open; tap to try again.',
               child: TextButton.icon(
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.amber.shade400,
                 ),
                 onPressed: state.retry,
                 icon: const Icon(Icons.cloud_off_rounded, size: 18),
-                label: const Text('Not saved'),
+                label: Text(state.keepsUnsaved ? 'On this PC' : 'Not saved'),
               ),
             );
         }
@@ -465,10 +467,15 @@ class _AccountMenu extends ConsumerWidget {
       if (!context.mounted) return;
       final leave = await confirmWeb(
         context,
-        title: 'Some changes are not saved',
-        text:
-            "They couldn't be sent to the cloud. If you sign out now, they "
-            'are lost.',
+        title: state.keepsUnsaved
+            ? 'Some entries are only on this PC'
+            : 'Some changes are not saved',
+        text: state.keepsUnsaved
+            ? "They couldn't be sent to the cloud. They stay on this PC until "
+                  'you sign in here again. If someone else signs in first, '
+                  'they are lost.'
+            : "They couldn't be sent to the cloud. If you sign out now, they "
+                  'are lost.',
         action: 'Sign out anyway',
       );
       if (!leave) return;
