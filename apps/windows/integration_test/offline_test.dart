@@ -148,29 +148,16 @@ void main() {
     expect(FirebaseAuth.instance.currentUser, isNull);
 
     await untilShown(tester, 'SIGN IN');
-    await tester.enterText(fields.at(1), Cloud.password);
+    // Like a person: the button has the focus now, and enterText alone
+    // wouldn't take it back.
+    await tester.tap(fields.at(1));
     await tester.pump();
-    final typed = [
-      for (final f in tester.widgetList<TextField>(fields)) f.controller!.text,
-    ];
-    debugPrint('TYPED $typed');
-    debugPrint('SERVER ${await Cloud.acceptsPassword()}');
+    await tester.enterText(fields.at(1), Cloud.password);
+    expect(
+      tester.widget<TextField>(fields.at(1)).controller!.text,
+      Cloud.password,
+    );
     await tester.tap(find.text('SIGN IN'));
-    await tester.pump(const Duration(seconds: 5));
-    debugPrint('USER ${FirebaseAuth.instance.currentUser?.email}');
-    if (FirebaseAuth.instance.currentUser == null) {
-      for (var i = 0; i < 2; i++) {
-        try {
-          final r = await FirebaseAuth.instance.signInWithEmailAndPassword(
-            email: Cloud.email,
-            password: Cloud.password,
-          );
-          debugPrint('DIRECT ok ${r.user?.email}');
-        } on FirebaseAuthException catch (e) {
-          debugPrint('DIRECT ${e.code}: ${e.message}');
-        }
-      }
-    }
 
     // Reading.
     await untilShown(tester, 'Record sale');
