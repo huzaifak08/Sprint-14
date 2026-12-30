@@ -217,6 +217,10 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - No chat buttons on the web's Team page.
 - Project PDF: Download as well as Share, on phone and web (28 Dec 2026). It
   uses `FilePicker.saveFile`: a phone asks where to save, a browser downloads.
+- Closed testing releases of a project are on the website too (30 Dec 2026):
+  plan, record, correct and undo, with the phone's own `ReleasesSection`. Still
+  not in the Windows app (`showsReleases` in `lib/helpers/app_platform.dart`).
+  Release reminders are pushed to the phone only.
 
 ### Phone code that changed
 - `EventLedgersView` has an optional `onOpen`; the Team page hides chat buttons

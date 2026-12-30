@@ -4,6 +4,7 @@ import 'package:digital_munshi/models/project_stage.dart';
 import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 import 'package:digital_munshi/views/projects_views/project_detail_view.dart';
 import 'package:digital_munshi/views/projects_views/project_form_view.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,8 @@ class _Projects extends ProjectNotifier {
 
 final _phone = TargetPlatformVariant.only(TargetPlatform.android);
 final _computer = TargetPlatformVariant.only(TargetPlatform.windows);
+
+// Run the website's test with: flutter test --platform chrome <this file>
 
 ProjectModel _project(int? day) => ProjectModel(
   id: 'p1',
@@ -124,7 +127,26 @@ void main() {
     expect(find.text('CLIENT ACCOUNT'), findsOneWidget);
     expect(find.text('RELEASES'), findsNothing);
     expect(find.text('2nd release'), findsNothing);
-  }, variant: _computer);
+  }, variant: _computer, skip: kIsWeb);
+
+  testWidgets('website on a computer: plan, record and ask', (t) async {
+    await open(t, _project(3), width: 700);
+    expect(find.text('0 of 3 used'), findsOneWidget);
+    await t.tap(find.text('1st release'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('SAVE'));
+    await t.pumpAndSettle();
+    expect(saved().releases.used, 1);
+    await finish(t);
+
+    await open(t, _project(null), width: 700);
+    await t.tap(find.text(ProjectStage.closedTesting.label).first);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '11');
+    await t.tap(find.text('SAVE'));
+    await t.pumpAndSettle();
+    expect(find.text('When will you upload the 2nd release?'), findsOneWidget);
+  }, variant: _computer, skip: !kIsWeb);
 
   testWidgets('computer: no question about releases from day 11', (t) async {
     await open(t, _project(null));
@@ -135,7 +157,7 @@ void main() {
     await t.pumpAndSettle();
     expect(saved().testingDay(), 11);
     expect(find.byType(SimpleDialog), findsNothing);
-  }, variant: _computer);
+  }, variant: _computer, skip: kIsWeb);
 
   testWidgets('a release recorded while the form is open is kept', (t) async {
     final p = _project(3);

@@ -74,7 +74,7 @@ class ProjectDetailView extends ConsumerWidget {
           const ProjectSectionLabel("Stages"),
           _StagesCard(project: live),
           _NextStepButton(project: live),
-          if (isPhoneApp) ReleasesSection(project: live),
+          if (showsReleases) ReleasesSection(project: live),
           const ProjectSectionLabel("Client account"),
           ProjectCardShell(
             child: Column(
@@ -408,7 +408,7 @@ Future<void> editProjectStage(
     final day = await _askTestingDay(context, project);
     if (day == null) return;
     await notifier.setTestingDay(project.id, day == 0 ? null : day);
-    if (!isPhoneApp || !context.mounted) return;
+    if (!showsReleases || !context.mounted) return;
     final saved = ref
         .read(projectProvider)
         .value
