@@ -289,6 +289,9 @@ void main() {
     expect(await waiting(), 1);
     await SavingsReminderService.instance.cancelAll();
     expect(await waiting(), 0);
+    // Windows drops a scheduled one from an app it doesn't know. It knows the
+    // installed app by its shortcut; this one, by showing something first.
+    await notifications.show(id: 8, title: 'First', body: '');
     await notifications.zonedSchedule(
       id: 7,
       title: 'Coming up: Rent',
@@ -306,15 +309,6 @@ void main() {
       () async => await waiting() == 0,
     );
     await tester.pump(const Duration(seconds: 1));
-    await notifications.show(id: 8, title: 'Shown at once', body: 'Now');
-    final probe = await Process.run('powershell', [
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      'integration_test/notify_probe.ps1',
-    ]);
-    // ignore: avoid_print
-    print('${probe.stdout}\n${probe.stderr}');
     final screen = await Process.run('powershell', [
       '-ExecutionPolicy',
       'Bypass',
