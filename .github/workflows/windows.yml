@@ -73,6 +73,28 @@ jobs:
           [ -f "$iscc" ] || choco install innosetup --yes --no-progress
           "$iscc" /Qp "/DVersion=0.1.$GITHUB_RUN_NUMBER" installer.iss
 
+      # Installs it like a person would and looks at the first page. Signs in
+      # to nothing.
+      - name: Install and open it
+        shell: pwsh
+        run: |
+          Start-Process -Wait build\digital-munshi-setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $app = Start-Process -PassThru "$env:LOCALAPPDATA\Programs\Digital Munshi\digital_munshi.exe"
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $picture.Save("$pwd\build\first-page.png")
+          if ($app.HasExited) { throw "The app closed by itself: $($app.ExitCode)" }
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-page
+          path: apps/windows/build/first-page.png
+
       - uses: actions/upload-artifact@v4
         with:
           name: digital-munshi-setup
