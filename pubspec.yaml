@@ -138,6 +138,7 @@ flutter:
 #   flutter test tool/brand/render_brand_test.dart
 #   dart run flutter_launcher_icons
 #   dart run flutter_native_splash:create
+#   python3 tool/brand/windows_icon.py   (Windows icon)
 # ---------------------------------------------------------------------------
 flutter_launcher_icons:
   android: "ic_launcher"
