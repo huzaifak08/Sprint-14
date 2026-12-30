@@ -306,6 +306,15 @@ void main() {
       () async => await waiting() == 0,
     );
     await tester.pump(const Duration(seconds: 1));
+    await notifications.show(id: 8, title: 'Shown at once', body: 'Now');
+    final probe = await Process.run('powershell', [
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      'integration_test/notify_probe.ps1',
+    ]);
+    // ignore: avoid_print
+    print('${probe.stdout}\n${probe.stderr}');
     final screen = await Process.run('powershell', [
       '-ExecutionPolicy',
       'Bypass',
