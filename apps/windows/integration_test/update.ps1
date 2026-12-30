@@ -26,7 +26,12 @@ $server = Start-Process -PassThru -RedirectStandardError $log python "-m http.se
 
 try {
   # The app looks as soon as it opens, so the server must answer by then.
-  $answer = Invoke-RestMethod http://localhost:8123/update.json -MaximumRetryCount 30 -RetryIntervalSec 1
+  # (-MaximumRetryCount doesn't retry when nothing answers at all.)
+  $answer = $null
+  for ($i = 0; -not $answer; $i++) {
+    try { $answer = Invoke-RestMethod http://localhost:8123/update.json }
+    catch { if ($i -ge 60) { throw }; Start-Sleep 1 }
+  }
   if ($answer.version -ne $Version) { throw "The server offers $($answer.version)" }
   Copy-Item build\old-app.so $code
   $old = Start-Process -PassThru "$folder\digital_munshi.exe"

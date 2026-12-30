@@ -6,7 +6,7 @@ Start-Process 'ms-actioncenter:'
 Start-Sleep 4
 $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('DigitalMunshi.Windows') |
-  ForEach-Object { "SHOWN $($_.Content.InnerText)" }
+  ForEach-Object { "SHOWN $($_.Content.InnerText.Trim() -replace '\s+', ' ')" }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $picture = New-Object System.Drawing.Bitmap 600, 500
