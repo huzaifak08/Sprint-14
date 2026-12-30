@@ -23,6 +23,7 @@ import 'package:digital_munshi/providers/current_user_provider/current_user_prov
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
+import 'package:digital_munshi/web/storage/web_save_state.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_app.dart';
 import 'package:digital_munshi/web/web_auth.dart';
@@ -303,6 +304,7 @@ Future<void> openWeb(
   bool appOwner = false,
   String address = '/',
   bool googleAccount = false,
+  WebSaveState? saveState,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -311,6 +313,8 @@ Future<void> openWeb(
     ProviderScope(
       overrides: [
         currentUserProvider.overrideWith(_User.new),
+        if (saveState != null)
+          webSaveStateProvider.overrideWithValue(saveState),
         storedPhotoProvider.overrideWith((ref, uid) async => null),
         notificationProvider.overrideWith(_Notifications.new),
         isAppOwnerProvider.overrideWithValue(appOwner),

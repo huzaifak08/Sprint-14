@@ -314,24 +314,17 @@ class _SaveStatus extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(webSaveStateProvider);
     final theme = Theme.of(context);
+    // No room for words beside the search and the dates: icons only.
+    final narrow = desktop && MediaQuery.sizeOf(context).width < 1200;
     return ValueListenableBuilder(
       valueListenable: state,
       builder: (context, status, _) {
         switch (status) {
           case SaveStatus.saved:
             if (!desktop) return const SizedBox.shrink();
-            return Tooltip(
-              message: 'All changes saved',
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Icon(
-                  Icons.cloud_done_outlined,
-                  size: 20,
-                  color: theme.hintColor,
-                ),
-              ),
-            );
+            return const _StatusIcon.saved();
           case SaveStatus.saving:
+            if (narrow) return const _StatusIcon.saving();
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Text(
@@ -340,18 +333,31 @@ class _SaveStatus extends ConsumerWidget {
               ),
             );
           case SaveStatus.notSaved:
-            return Tooltip(
-              message: state.keepsUnsaved
-                  ? 'Saved on this PC, and sent to the cloud once there is '
-                        'internet. Click to try now.'
-                  : 'Some changes are not in the cloud yet. '
-                        'Keep this page open; tap to try again.',
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.amber.shade400,
+            final message = state.keepsUnsaved
+                ? 'Saved on this PC, and sent to the cloud once there is '
+                      'internet. Click to try now.'
+                : 'Some changes are not in the cloud yet. '
+                      'Keep this page open; tap to try again.';
+            const icon = Icon(Icons.cloud_off_rounded, size: 18);
+            final color = Colors.amber.shade400;
+            if (narrow) {
+              return SizedBox(
+                width: 40,
+                child: IconButton(
+                  tooltip: message,
+                  color: color,
+                  padding: EdgeInsets.zero,
+                  onPressed: state.retry,
+                  icon: icon,
                 ),
+              );
+            }
+            return Tooltip(
+              message: message,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: color),
                 onPressed: state.retry,
-                icon: const Icon(Icons.cloud_off_rounded, size: 18),
+                icon: icon,
                 label: Text(state.keepsUnsaved ? 'On this PC' : 'Not saved'),
               ),
             );
@@ -359,6 +365,27 @@ class _SaveStatus extends ConsumerWidget {
       },
     );
   }
+}
+
+/// As wide in every state, so the bar doesn't move.
+class _StatusIcon extends StatelessWidget {
+  final String message;
+  final IconData icon;
+  const _StatusIcon.saved()
+    : message = 'All changes saved',
+      icon = Icons.cloud_done_outlined;
+  const _StatusIcon.saving()
+    : message = 'Saving…',
+      icon = Icons.cloud_upload_outlined;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: message,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Icon(icon, size: 20, color: Theme.of(context).hintColor),
+    ),
+  );
 }
 
 class _BusinessLogo extends StatelessWidget {

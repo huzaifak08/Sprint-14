@@ -137,6 +137,8 @@ void main() {
   T read<T>(dynamic provider) =>
       AppProviderContainer.instance.read(provider) as T;
 
+  final onThisPc = find.byTooltip(RegExp('^Saved on this PC'));
+
   bool saved() =>
       read<WebSaveState>(webSaveStateProvider).value == SaveStatus.saved;
 
@@ -264,7 +266,11 @@ void main() {
     await addSale('Offline sale');
     await addExpense('Offline tea');
     await untilWords(tester, 'Offline sale');
-    await untilShown(tester, 'On this PC');
+    await until(
+      tester,
+      'it says the entries are on this PC',
+      () async => onThisPc.evaluate().isNotEmpty,
+    );
     await goTo(tester, 'Expenses');
     await untilWords(tester, 'Offline tea');
     expect(await Cloud.sales(), isNot(contains('Offline sale')));
@@ -284,11 +290,15 @@ void main() {
     await goTo(tester, 'Sales');
     await untilWords(tester, 'Offline sale');
     await untilWords(tester, 'Sale from the phone');
-    await untilShown(tester, 'On this PC');
+    await until(
+      tester,
+      'it says the entries are on this PC',
+      () async => onThisPc.evaluate().isNotEmpty,
+    );
     expect(await Cloud.sales(), isNot(contains('Offline sale')));
 
     await goOnline(true);
-    await tester.tap(find.text('On this PC'));
+    await tester.tap(onThisPc);
     await until(
       tester,
       'offline entries are in the cloud',

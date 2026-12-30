@@ -5,6 +5,7 @@ import 'package:digital_munshi/permissions/business_access.dart';
 import 'package:digital_munshi/permissions/business_role.dart';
 import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/web/browser/browser_stub.dart' as browser;
+import 'package:digital_munshi/web/storage/web_save_state.dart';
 
 import 'fakes.dart';
 
@@ -63,6 +64,31 @@ void main() {
       expect(find.text('Client app'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  // On Windows, where everything is laid out a little differently.
+  final windows = TargetPlatformVariant.only(TargetPlatform.windows);
+  for (final (status, onPc, message) in [
+    (SaveStatus.saving, false, 'Saving…'),
+    (SaveStatus.notSaved, false, 'Keep this page open'),
+    (SaveStatus.notSaved, true, 'Saved on this PC'),
+  ]) {
+    for (final width in [1000.0, 1024.0, 1060.0, 1199.0, 1200.0]) {
+      testWidgets('there is room for "$message" at $width', (t) async {
+        final state = WebSaveState(
+          changes: ValueNotifier(0),
+          hasPending: () async => true,
+          upload: () async {},
+          keepsUnsaved: onPc,
+        )..value = status;
+        await openWeb(t, size: Size(width, 700), saveState: state);
+        expect(t.takeException(), isNull);
+        final shown = width < 1200 || status == SaveStatus.notSaved
+            ? find.byTooltip(RegExp(message))
+            : find.text(message);
+        expect(shown, findsOneWidget);
+      }, variant: windows);
+    }
   }
 
   testWidgets('the sidebar lists only what the role may open', (tester) async {
