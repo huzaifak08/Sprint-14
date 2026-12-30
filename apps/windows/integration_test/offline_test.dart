@@ -1,12 +1,17 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:firebase_storage_platform_interface/firebase_storage_platform_interface.dart'
+    show FirebaseStoragePlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/cloud_loads.dart';
@@ -62,6 +67,11 @@ void main() {
     FirebaseFirestore.instance.useFirestoreEmulator(
       Cloud.host,
       Cloud.firestorePort,
+    );
+    // Not through FirebaseStorage: that ignores it on Windows.
+    await FirebaseStoragePlatform.instance.useStorageEmulator(
+      Cloud.host,
+      Cloud.storagePort,
     );
     if (!connection.online) await goOnline(false);
     // Left over from an earlier test on this PC.
@@ -246,6 +256,20 @@ void main() {
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pump(const Duration(seconds: 1));
     }
+
+    // A picture goes up, comes back the same, and can be removed.
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final photo = FirebaseStorage.instance.ref('users/$uid/profile_pic.jpg');
+    final bytes = Uint8List.fromList(List.generate(5000, (i) => i % 256));
+    await photo.putData(bytes, SettableMetadata(contentType: 'image/png'));
+    final link = await photo.getDownloadURL();
+    expect((await http.get(Uri.parse(link))).bodyBytes, bytes);
+    await photo.delete();
+    await expectLater(
+      photo.getDownloadURL(),
+      throwsA(isA<FirebaseException>()),
+    );
+    debugPrint('OK pictures work');
 
     // Saving online.
     debugPrint('SAVE sale');

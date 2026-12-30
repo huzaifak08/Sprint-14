@@ -15,6 +15,7 @@ on:
       - "assets/**"
       - "pubspec.*"
       - "firestore.rules"
+      - "storage.rules"
       - ".github/workflows/windows.yml"
       - "!**.md"
 
@@ -175,8 +176,8 @@ jobs:
         run: integration_test/block_live.ps1
       - name: Save many entries
         run: bash integration_test/run.sh 3
-      - name: The offline test's first half, again and again
-        run: for i in $(seq 12); do echo "TIME $i"; bash integration_test/run.sh 1; done
+      - name: The offline test, again and again
+        run: for i in $(seq 10); do echo "TIME $i"; bash integration_test/run.sh 1 2; done
       - name: Where it crashed
         if: failure()
         shell: pwsh

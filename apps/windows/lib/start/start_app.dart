@@ -19,6 +19,7 @@ import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_firebase_options.dart';
 import 'package:digital_munshi_windows/auth/google_sign_in_page.dart';
 import 'package:digital_munshi_windows/auth/windows_auth.dart';
+import 'package:digital_munshi_windows/files/cloud_files.dart';
 import 'package:digital_munshi_windows/start/saved_loads.dart';
 import 'package:digital_munshi_windows/start/windows_storage.dart';
 
@@ -39,6 +40,9 @@ Future<void> startApp({Future<void> Function()? connect}) async {
     await LocalCacheManager.getDatabase();
     // Firebase on Windows takes a web app's settings.
     await Firebase.initializeApp(options: WebFirebaseOptions.current);
+    CloudFiles(
+      token: () async => FirebaseAuth.instance.currentUser?.getIdToken(),
+    ).use();
     await connect?.call();
     final user = await _savedSession();
     if (user != null) await CacheOwner.ensureOwner(user.uid);

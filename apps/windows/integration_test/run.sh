@@ -8,9 +8,9 @@ cd "$(dirname "$0")/.."
 
 if [ "${1:?which runs}" != "inside" ]; then
   servers=$(mktemp -d)
-  cp integration_test/firebase.json ../../firestore.rules "$servers/"
+  cp integration_test/firebase.json ../../firestore.rules ../../storage.rules "$servers/"
   # Kept running for both starts of the app.
-  npx --yes firebase-tools@15 emulators:exec --only auth,firestore \
+  npx --yes firebase-tools@15 emulators:exec --only auth,firestore,storage \
     --project sprint14-d3ab2 --config "$(cygpath -m "$servers")/firebase.json" \
     "bash integration_test/run.sh inside $*"
   exit

@@ -1,6 +1,6 @@
 # On GitHub's Windows machines: Google's live servers can't be reached, so the
-# tests only ever use the local ones. Storage needs this most: on Windows its
-# library ignores the setting for a local server.
+# tests only ever use the local ones, also when a setting for one is ignored, as
+# Firebase does with Storage's on Windows.
 $hosts = 'firebasestorage.googleapis.com', 'firestore.googleapis.com',
   'identitytoolkit.googleapis.com', 'securetoken.googleapis.com',
   'www.googleapis.com', 'sprint14-d3ab2.firebasestorage.app'

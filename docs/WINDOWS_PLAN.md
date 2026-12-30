@@ -33,6 +33,7 @@ file keeps what a developer needs to know.
 | Which data was downloaded, kept across restarts | `apps/windows/lib/start/saved_loads.dart` |
 | The website's font (Roboto, named "Segoe UI") | `apps/windows/fonts`, `pubspec.yaml` |
 | The logo and pictures (`AppAssets.folder`) | `lib/helpers/app_assets.dart` |
+| Pictures in the cloud | `apps/windows/lib/files/cloud_files.dart` |
 | All pages, forms, charts, tables | `lib/web` |
 | Uploading later, and the cloud icon | `lib/web/storage/web_save_state.dart` |
 
@@ -78,6 +79,14 @@ against local servers with the real `firestore.rules`:
 - 7.3.0 has that lock. With it, the same test passed 48 of 48 times, and 480
   quick uploads arrived once each. Only `apps/windows` overrides the version;
   remove that when the phone app moves to Firebase 7 too.
+
+firebase_storage's Windows library is not used at all (30 Dec 2026). One start of
+the app closed by itself once pages asked it for profile photos. It answers the
+app from a background thread, which Flutter doesn't allow; cloud_firestore 7
+fixed that, firebase_storage hasn't, up to 14.2.0. `CloudFiles`
+(`apps/windows/lib/files`) makes the website's requests instead. firebase_auth
+7.2.0 has the same weakness but never failed in the repeated tests; if it does,
+look there first.
 
 Found and fixed in the shared code: something added, edited or deleted at the
 very moment a sync ended could be missing, old or back in the list until the

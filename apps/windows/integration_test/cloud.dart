@@ -9,6 +9,7 @@ class Cloud {
   static const host = '127.0.0.1';
   static const authPort = 9099;
   static const firestorePort = 8080;
+  static const storagePort = 9199;
   static const email = 'ali@mail.com';
   static const password = 'secret1';
   static const businessId = 'b1';

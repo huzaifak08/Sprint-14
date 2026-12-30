@@ -544,7 +544,7 @@ packages:
     source: hosted
     version: "5.3.0"
   firebase_core_platform_interface:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: firebase_core_platform_interface
       sha256: cc7da0faa34a02bbaa94d221810c7d0a6296c7c9ddd3a7cd2845c8352a00a5cc
@@ -584,7 +584,7 @@ packages:
     source: hosted
     version: "4.3.0"
   firebase_storage:
-    dependency: "direct overridden"
+    dependency: "direct dev"
     description:
       name: firebase_storage
       sha256: a22ff107a4f5c15e68ccdcc2232b5ca400221633ec58f615bca5e8af952fe102
@@ -592,7 +592,7 @@ packages:
     source: hosted
     version: "13.6.1"
   firebase_storage_platform_interface:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: firebase_storage_platform_interface
       sha256: "249a8cfa965f0bfb5ed6b6e14fa9b63428ba3c71ffe73b0e360da8d2fde2ef92"
