@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:digital_munshi/cache/sync/cloud_loads.dart';
@@ -27,6 +28,7 @@ import 'package:digital_munshi/web/dashboard/web_dashboard.dart';
 import 'package:digital_munshi/web/dashboard/web_period.dart';
 import 'package:digital_munshi/web/dashboard/web_period_picker.dart';
 import 'package:digital_munshi/web/dashboard/web_shell.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/pages/web_invites.dart';
 import 'package:digital_munshi/web/personal/personal_pages.dart'
     deferred as personal_pages;
@@ -78,6 +80,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
   /// The open event or project.
   late String? _openId = widget.address.openId;
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
 
   /// The business last opened; the first in the list if it's gone.
   late String? _businessId = widget.address.businessId;
@@ -121,6 +124,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     CloudLoads.all.removeListener(_rebuild);
     _lifecycle.dispose();
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -216,6 +220,41 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
   DateTime _today(BusinessModel business, [DateTime? at]) =>
       inBusinessZone(at ?? DateTime.now(), business.settings.utcOffsetMinutes);
 
+  /// The Windows app's keys. [canSearch], [canRefresh]: as the top bar shows.
+  bool _onKey(
+    LogicalKeyboardKey key,
+    bool ctrl, {
+    required WebSection section,
+    required BusinessModel? business,
+    required BusinessAccess access,
+    required bool canSearch,
+    required bool canRefresh,
+  }) {
+    if (ctrl && key == LogicalKeyboardKey.keyN) {
+      if (section.isPersonal) {
+        _withPages((context) => personal_pages.openNew(context, section));
+      } else if (business != null) {
+        _withPages(
+          (context) =>
+              business_pages.openNew(context, section, business.id, access),
+        );
+      }
+    } else if (ctrl && key == LogicalKeyboardKey.keyF && canSearch) {
+      _searchFocus.requestFocus();
+      _search.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _search.text.length,
+      );
+    } else if (key == LogicalKeyboardKey.f5 && canRefresh) {
+      _refresh();
+    } else if (key == LogicalKeyboardKey.escape && _search.text.isNotEmpty) {
+      _search.clear();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   /// Downloads what the open page shows again.
   void _refresh() {
     final before = _askedAt;
@@ -283,53 +322,68 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _goTo(WebSection.dashboard);
       },
-      child: WebShell(
-        auth: widget.auth,
-        account: widget.account,
-        updateButton: widget.updateButton,
-        section: section,
-        sections: [
-          for (final s in WebSection.values)
-            if (s == WebSection.projects
-                ? ownsApp
-                : s.isPersonal ||
-                      s == WebSection.dashboard ||
-                      (access.isMember && s.allowed(access)))
-              s,
-        ],
-        onSection: _goTo,
-        businesses: businesses,
-        business: business,
-        onBusiness: (b) => _open(b.id),
-        onNewBusiness: () => _withPages(
-          (context) =>
-              business_pages.openBusinessForm(context, onCreated: _open),
+      child: PageKeys(
+        onKey: (key, ctrl) => _onKey(
+          key,
+          ctrl,
+          section: section,
+          business: business,
+          access: access,
+          canSearch: view.showsData && section.hasSearch,
+          canRefresh: view.canRefresh,
         ),
-        onEditBusiness: business != null && access.can(Permission.businessEdit)
-            ? () => _withPages(
-                (context) => business_pages.openBusinessEdit(context, business),
-              )
-            : null,
-        onSettings: business != null && access.isMember
-            ? () => _withPages(
-                (context) =>
-                    business_pages.openBusinessSettings(context, business.id),
-              )
-            : null,
-        onActivity: business != null && access.can(Permission.activityView)
-            ? () => _withPages(
-                (context) => business_pages.openActivity(context, business.id),
-              )
-            : null,
-        search: view.showsData && section.hasSearch ? _search : null,
-        periodPicker: view.picker,
-        onRefresh: view.canRefresh ? _refresh : null,
-        refreshing: view.refreshing,
-        body: Column(
-          children: [
-            WebInvites(onJoined: _open),
-            Expanded(child: view.body),
+        child: WebShell(
+          auth: widget.auth,
+          account: widget.account,
+          updateButton: widget.updateButton,
+          section: section,
+          sections: [
+            for (final s in WebSection.values)
+              if (s == WebSection.projects
+                  ? ownsApp
+                  : s.isPersonal ||
+                        s == WebSection.dashboard ||
+                        (access.isMember && s.allowed(access)))
+                s,
           ],
+          onSection: _goTo,
+          businesses: businesses,
+          business: business,
+          onBusiness: (b) => _open(b.id),
+          onNewBusiness: () => _withPages(
+            (context) =>
+                business_pages.openBusinessForm(context, onCreated: _open),
+          ),
+          onEditBusiness:
+              business != null && access.can(Permission.businessEdit)
+              ? () => _withPages(
+                  (context) =>
+                      business_pages.openBusinessEdit(context, business),
+                )
+              : null,
+          onSettings: business != null && access.isMember
+              ? () => _withPages(
+                  (context) =>
+                      business_pages.openBusinessSettings(context, business.id),
+                )
+              : null,
+          onActivity: business != null && access.can(Permission.activityView)
+              ? () => _withPages(
+                  (context) =>
+                      business_pages.openActivity(context, business.id),
+                )
+              : null,
+          search: view.showsData && section.hasSearch ? _search : null,
+          searchFocus: _searchFocus,
+          periodPicker: view.picker,
+          onRefresh: view.canRefresh ? _refresh : null,
+          refreshing: view.refreshing,
+          body: Column(
+            children: [
+              WebInvites(onJoined: _open),
+              Expanded(child: view.body),
+            ],
+          ),
         ),
       ),
     );

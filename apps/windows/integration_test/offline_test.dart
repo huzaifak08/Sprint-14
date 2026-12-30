@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -10,19 +11,26 @@ import 'package:firebase_storage_platform_interface/firebase_storage_platform_in
     show FirebaseStoragePlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/tables/sale_table.dart';
 import 'package:digital_munshi/models/expense_model.dart';
 import 'package:digital_munshi/models/sale_model.dart';
+import 'package:digital_munshi/models/savings_entry_model.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
 import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
+import 'package:digital_munshi/services/savings_reminder_service.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/storage/web_save_state.dart';
+import 'package:digital_munshi_windows/pdf/pdf_fonts.dart';
+import 'package:digital_munshi_windows/pdf/report_pdf.dart';
 import 'package:digital_munshi_windows/start/start_app.dart';
 
 import 'cloud.dart';
@@ -127,6 +135,16 @@ void main() {
     expect(tester.takeException(), isNull, reason: page);
   }
 
+  void toLog(String name, Uint8List file) {
+    final text = base64Encode(file);
+    // Long lines get cut.
+    for (var i = 0; i < text.length; i += 4000) {
+      final end = i + 4000 < text.length ? i + 4000 : text.length;
+      // ignore: avoid_print
+      print('PAGE $name ${text.substring(i, end)}');
+    }
+  }
+
   /// Puts a picture of the window in the log, to compare with the website.
   Future<void> picture(WidgetTester tester, String name) async {
     final view = tester.binding.renderViews.first;
@@ -135,13 +153,7 @@ void main() {
       Offset.zero & (view.size * view.flutterView.devicePixelRatio),
     );
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
-    final text = base64Encode(png!.buffer.asUint8List());
-    // Long lines get cut.
-    for (var i = 0; i < text.length; i += 4000) {
-      final end = i + 4000 < text.length ? i + 4000 : text.length;
-      // ignore: avoid_print
-      print('PAGE $name ${text.substring(i, end)}');
-    }
+    toLog(name, png!.buffer.asUint8List());
   }
 
   T read<T>(dynamic provider) =>
@@ -257,6 +269,72 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
 
+    // Windows keeps a reminder, shows it, and forgets a cancelled one.
+    final notifications = FlutterLocalNotificationsPlugin();
+    Future<int> waiting() async =>
+        (await notifications.pendingNotificationRequests()).length;
+    await SavingsReminderService.instance.schedule(
+      SavingsEntryModel(
+        id: 'rent',
+        eventId: 'plan',
+        createdById: FirebaseAuth.instance.currentUser!.uid,
+        title: 'Rent',
+        amount: 5000,
+        dueDate: DateTime.now().add(const Duration(days: 3)),
+        reminderDaysBefore: 1,
+        createdAt: DateTime.now(),
+        isSynced: false,
+      ),
+    );
+    expect(await waiting(), 1);
+    await SavingsReminderService.instance.cancelAll();
+    expect(await waiting(), 0);
+    await notifications.zonedSchedule(
+      id: 7,
+      title: 'Coming up: Rent',
+      body: '5,000 due tomorrow',
+      scheduledDate: tz.TZDateTime.now(
+        tz.local,
+      ).add(const Duration(seconds: 5)),
+      notificationDetails: const NotificationDetails(),
+      androidScheduleMode: AndroidScheduleMode.exact,
+    );
+    expect(await waiting(), 1);
+    await until(
+      tester,
+      'the reminder is shown',
+      () async => await waiting() == 0,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    final screen = await Process.run('powershell', [
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      'integration_test/screen.ps1',
+      'reminder',
+    ]);
+    // ignore: avoid_print
+    print(screen.stdout);
+
+    // The receipt and the lists in Windows' own letters.
+    final fonts = await PdfFonts.ofWindows();
+    expect(fonts.regular, isNotNull);
+    expect(fonts.bold, isNotNull);
+    final pdf = await buildReportPdf(
+      const Report(
+        title: 'Products',
+        detail: 'Web test',
+        total: '1 product',
+        fileName: 'products',
+        columns: [(label: 'Product', flex: 1, numeric: false)],
+        rows: [
+          ['سفید قمیض بڑی'],
+        ],
+      ),
+      fonts,
+    );
+    toLog('report-pdf', pdf);
+
     // A picture goes up, comes back the same, and can be removed.
     final uid = FirebaseAuth.instance.currentUser!.uid;
     final photo = FirebaseStorage.instance.ref('users/$uid/profile_pic.jpg');
@@ -349,9 +427,8 @@ void main() {
     await until(
       tester,
       'the cache is empty',
-      () async => (await LocalCacheManager.queryAllRows(
-        SaleTable.tableName,
-      )).isEmpty,
+      () async =>
+          (await LocalCacheManager.queryAllRows(SaleTable.tableName)).isEmpty,
     );
     expect(CloudLoads.all.value, isEmpty);
   }, skip: _run != 2);

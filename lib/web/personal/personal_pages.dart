@@ -65,7 +65,23 @@ class PersonalPage extends StatelessWidget {
   };
 }
 
+/// Opens the form of the main button on [section], if it has one.
+void openNew(BuildContext context, WebSection section) => switch (section) {
+  WebSection.ledger => _openEntry(context),
+  WebSection.projects => _openNewProject(context),
+  _ => null,
+};
+
+void _openNewProject(BuildContext context) =>
+    showWebPanel(context, form: true, builder: (_) => const ProjectFormView());
+
 // ===================== LEDGER =====================
+
+void _openEntry(BuildContext context, [LedgerModel? ledger]) => showWebPanel(
+  context,
+  form: true,
+  builder: (_) => AddOrUpdateLedgerView(ledger: ledger),
+);
 
 class _LedgerPage extends ConsumerStatefulWidget {
   final WebPeriod period;
@@ -79,12 +95,6 @@ class _LedgerPage extends ConsumerStatefulWidget {
 class _LedgerPageState extends ConsumerState<_LedgerPage> {
   bool? _income;
   String? _category;
-
-  void _open([LedgerModel? ledger]) => showWebPanel(
-    context,
-    form: true,
-    builder: (_) => AddOrUpdateLedgerView(ledger: ledger),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -181,11 +191,11 @@ class _LedgerPageState extends ConsumerState<_LedgerPage> {
                 ),
             ],
             action: FilledButton.icon(
-              onPressed: _open,
+              onPressed: () => _openEntry(context),
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('Add entry'),
             ),
-            onOpen: _open,
+            onOpen: (l) => _openEntry(context, l),
             canDelete: (_) => true,
             onDelete: (selected) async {
               final what = _count(selected.length, 'entry', 'entries');
@@ -202,6 +212,10 @@ class _LedgerPageState extends ConsumerState<_LedgerPage> {
               AppToast.success('$what deleted');
               return true;
             },
+            report: (
+              title: 'Ledger',
+              detail: widget.period.label(DateTime.now()),
+            ),
             exportName: 'ledger-${_fileDate.format(DateTime.now())}',
             emptyText: all.isEmpty ? 'No entries yet' : 'No entries match',
           ),
@@ -492,11 +506,7 @@ class _ProjectsPageState extends ConsumerState<_ProjectsPage> {
         ),
       ],
       action: FilledButton.icon(
-        onPressed: () => showWebPanel(
-          context,
-          form: true,
-          builder: (_) => const ProjectFormView(),
-        ),
+        onPressed: () => _openNewProject(context),
         icon: const Icon(Icons.add_rounded, size: 18),
         label: const Text('Add project'),
       ),

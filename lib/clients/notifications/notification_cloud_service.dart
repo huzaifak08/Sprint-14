@@ -50,6 +50,11 @@ class NotificationCloudService {
   static const String channelId = _defaultChannelId;
   static const String channelName = _defaultChannelName;
 
+  /// Set by the Windows app: how it introduces itself to Windows, and what a
+  /// click on a reminder does. (On a phone a click opens the app by itself.)
+  static WindowsInitializationSettings? windows;
+  static void Function()? onReminderClick;
+
   /// Creates the default channel up front so pushes received while the app
   /// is in the background (FCM default channel) use it from the start.
   Future<void> createDefaultChannel() async {
@@ -114,9 +119,12 @@ class NotificationCloudService {
     if (_localPluginInitialized) return;
     _localPluginInitialized = true;
 
-    const initSetting = InitializationSettings(
-      android: AndroidInitializationSettings("@drawable/ic_stat_notification"),
-      iOS: DarwinInitializationSettings(),
+    final initSetting = InitializationSettings(
+      android: const AndroidInitializationSettings(
+        "@drawable/ic_stat_notification",
+      ),
+      iOS: const DarwinInitializationSettings(),
+      windows: windows,
     );
 
     // For Schedule Notifications only:
@@ -129,6 +137,7 @@ class NotificationCloudService {
       onDidReceiveNotificationResponse: (response) async {
         // Planner reminders just open the app; they aren't push messages.
         if (response.payload?.startsWith(reminderPayloadPrefix) ?? false) {
+          onReminderClick?.call();
           return;
         }
         // A project reminder: its button, or a tap that opens the project.

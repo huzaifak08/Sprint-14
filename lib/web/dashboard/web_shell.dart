@@ -5,6 +5,7 @@ import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/storage/web_save_state.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
@@ -36,6 +37,7 @@ class WebShell extends StatelessWidget {
 
   /// What's typed in the search field; null hides it.
   final TextEditingController? search;
+  final FocusNode? searchFocus;
 
   /// In the top bar on a desktop, above [body] on a phone.
   final Widget? periodPicker;
@@ -63,6 +65,7 @@ class WebShell extends StatelessWidget {
     this.onSettings,
     this.onActivity,
     this.search,
+    this.searchFocus,
     required this.body,
     this.periodPicker,
     this.onRefresh,
@@ -84,7 +87,7 @@ class WebShell extends StatelessWidget {
         if (!desktop && search != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: _Search(controller: search!, section: section),
+            child: _Search(shell: this),
           ),
         Expanded(child: body),
       ],
@@ -226,10 +229,7 @@ class _TopBar extends StatelessWidget {
           ),
           if (desktop && shell.search != null) ...[
             const SizedBox(width: 16),
-            SizedBox(
-              width: 220,
-              child: _Search(controller: shell.search!, section: shell.section),
-            ),
+            SizedBox(width: 220, child: _Search(shell: shell)),
           ],
           if (desktop && picker != null) ...[
             const SizedBox(width: 16),
@@ -248,7 +248,7 @@ class _TopBar extends StatelessWidget {
                       ),
                     )
                   : IconButton(
-                      tooltip: 'Refresh',
+                      tooltip: DesktopExtras.withKey('Refresh', 'F5'),
                       onPressed: shell.onRefresh,
                       icon: const Icon(Icons.refresh_rounded),
                     ),
@@ -280,21 +280,23 @@ class _Title extends StatelessWidget {
 }
 
 class _Search extends StatelessWidget {
-  final TextEditingController controller;
-  final WebSection section;
-  const _Search({required this.controller, required this.section});
+  final WebShell shell;
+  const _Search({required this.shell});
 
   @override
   Widget build(BuildContext context) {
+    final controller = shell.search!;
+    final what = shell.section == WebSection.dashboard
+        ? 'Search'
+        : 'Search ${shell.section.label.toLowerCase()}';
     return SizedBox(
       height: 42,
       child: TextField(
         controller: controller,
+        focusNode: shell.searchFocus,
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
-          hintText: section == WebSection.dashboard
-              ? 'Search'
-              : 'Search ${section.label.toLowerCase()}',
+          hintText: DesktopExtras.withKey(what, 'Ctrl+F'),
           prefixIcon: const Icon(Icons.search_rounded, size: 20),
           suffixIcon: controller.text.isEmpty
               ? null

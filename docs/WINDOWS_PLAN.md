@@ -15,10 +15,15 @@ file keeps what a developer needs to know.
 - Firebase uses the website's public settings; the build reads the key from
   the live website, so no secret is involved.
 - `isPhoneApp` (`lib/helpers/app_platform.dart`) marks what only phones do:
-  push tokens, reminders and the online dot.
+  push tokens and the online dot.
 - Shared packages stay on the phone app's versions
   (`apps/windows/test/versions_test.dart`), except Firebase, see below.
 
+- What only this app has (30 Dec 2026), chosen by the owner: keyboard shortcuts,
+  receipts and reports as PDF (downloads only, no printing), products from
+  Excel, savings reminders. The website stays without them; `DesktopExtras`
+  says where they appear on the shared pages. Not chosen: right-click menu,
+  barcode scanner.
 - Stage 1 is the website, exactly (30 Dec 2026): the app shows the website's own
   `WebApp` and pages, not copies, so theme, design and padding can't drift
   apart. Differences for desktop come in stage 3, one by one.
@@ -35,6 +40,11 @@ file keeps what a developer needs to know.
 | The website's font (Roboto, named "Segoe UI") | `apps/windows/fonts`, `pubspec.yaml` |
 | The logo and pictures (`AppAssets.folder`) | `lib/helpers/app_assets.dart` |
 | Pictures in the cloud | `apps/windows/lib/files/cloud_files.dart` |
+| One window, its size and place (registry, `HKCU\Software\Digital Munshi`), smallest size | `apps/windows/windows/runner/one_window.cpp`, `window_place.cpp`, `flutter_window.cpp` |
+| Where the shared pages have room for this app's extras, and the shortcuts | `lib/web/desktop_extras.dart` |
+| Receipts and reports | `apps/windows/lib/pdf` |
+| Products from Excel | `apps/windows/lib/products` |
+| Savings reminders, through the phone's `SavingsReminderService` | `apps/windows/lib/reminders` |
 | All pages, forms, charts, tables | `lib/web` |
 | Uploading later, and the cloud icon | `lib/web/storage/web_save_state.dart` |
 
@@ -44,7 +54,24 @@ Different from the website, because a PC app has to be:
   website loses them when the page closes.
 - "Export" and "Save PDF" ask where to save.
 - Signing out doesn't reload a page; `WindowsAuth` clears the old account's data.
-- No address bar. The window opens maximized, on the overview.
+- No address bar. The window opens on the overview, maximized the first time and
+  then as it was left. Opening the app twice shows the open window.
+
+## Extras
+
+- Keys: Ctrl+N what the page adds (a sale on the overview, sales and team),
+  Ctrl+F search, F5 refresh, Esc closes a form or clears the search. A form in
+  which something was pressed asks first.
+- A receipt never shows the cost, the profit or the list price. PDFs use Windows'
+  Arial, because PDF's own fonts have no Urdu. Lists are saved as shown, with
+  the page's dates, search and filters.
+- The Excel file is read here, without a package for it: the first sheet, columns
+  found by their headings (also the ones of the app's own export). It follows the
+  rules of the product form, shows what will be added first, and never changes a
+  product that is already there.
+- Windows keeps the reminders, so they appear while the app is closed, but not
+  while the PC is off. Planners changed on the phone are scheduled the next time
+  the app is open.
 
 ## Updates
 
@@ -67,8 +94,8 @@ download the installer, but needs an account to sign in.
 | 0. Trial | Is Firebase reliable on Windows? Offline storage, installer | Done |
 | 1. Same as the website | Sign-in, overview, sales, products, expenses, ledger, events, projects with releases, profile, export, pictures, offline | Built |
 | 1b. Google sign-in | Built and tested without Google; needs the OAuth client | Waits for the owner |
-| 2. Daily use | Update icon (built), one copy at a time, remembered window size, installer signing | Started |
-| 3. Desktop extras | Shortcuts, printing, barcode scanner, backup to a folder: picked from the sheet's ideas | Later, one by one |
+| 2. Daily use | Update icon, one copy at a time, remembered window size (built); installer signing | Signing waits for the owner |
+| 3. Desktop extras | Shortcuts, PDF receipts and reports, products from Excel, savings reminders | Built |
 
 Needed from the owner, none of it blocking stage 1:
 
@@ -123,7 +150,7 @@ changes to upload.
 | Every page on real Windows, saving, offline, restart, upload once, sign-out clears the PC | `integration_test/run.sh 1 2`, local servers with the real `firestore.rules` | Every push |
 | Looks like the website | That test and the install step put pictures in the log (`PAGE`, `PICTURE`) to compare | When the look changes |
 | Updates itself from an older version, crashes nowhere, needs no firewall permission | `integration_test/update.ps1` | Every push |
-| Installs, opens, stays open | Install step of the workflow | Every push |
+| Installs, opens, stays open; one window, its size and place | Install step of the workflow, `integration_test/window.ps1` | Every push |
 | Rare crashes | `[stress]` in the commit message | After a Firebase update |
 | Live account, pictures, export, PDF, a real network cable | By hand, in the business "Web test" | Before each stage is called done |
 

@@ -45,6 +45,15 @@ Name: desktop; Description: "Put Digital Munshi on the desktop"
 Name: "{autoprograms}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"
 Name: "{autodesktop}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"; Tasks: desktop
 
+[Registry]
+; Where the window was (windows\runner\window_place.cpp).
+Root: HKCU; Subkey: "Software\Digital Munshi"; Flags: dontcreatekey uninsdeletekey
+; A click on a reminder opens the app; the app itself adds the rest
+; (lib\reminders\windows_reminders.dart).
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{7d0c2f5e-3b7a-4c55-9a53-3d1f0c6e8b21}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{7d0c2f5e-3b7a-4c55-9a53-3d1f0c6e8b21}\LocalServer32"; ValueType: string; ValueData: """{app}\digital_munshi.exe"""
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\DigitalMunshi.Windows"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 ; Also after an update, which runs without questions.
 Filename: "{app}\digital_munshi.exe"; Description: "Open Digital Munshi"; Flags: nowait postinstall

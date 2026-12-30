@@ -12,7 +12,7 @@ import 'package:digital_munshi/cache/tables/savings_entry_table.dart';
 import 'package:digital_munshi/clients/notifications/notification_cloud_service.dart';
 import 'package:digital_munshi/models/savings_entry_model.dart';
 
-/// Schedules Savings Planner reminders as notifications on this phone.
+/// Schedules Savings Planner reminders as notifications on this device.
 ///
 /// Reminders live only on the device, so they are rebuilt from the saved
 /// entries whenever the app starts and after each sync: a reinstall, a new
@@ -25,6 +25,15 @@ class SavingsReminderService {
   final _plugin = FlutterLocalNotificationsPlugin();
   final _notifications = NotificationCloudService();
   static final _money = NumberFormat('#,##0.##');
+
+  /// On phones and in the Windows app; a browser can't.
+  static bool get _shown =>
+      isPhoneApp || NotificationCloudService.windows != null;
+
+  /// Windows doesn't tell the payload, but has no other kind of scheduled
+  /// notification either.
+  static bool _isReminder(PendingNotificationRequest p) =>
+      !isPhoneApp || (p.payload?.startsWith(reminderPayloadPrefix) ?? false);
 
   /// Fixed notification id for an entry (31-bit FNV-1a hash of its id).
   static int notificationId(String entryId) {
@@ -59,7 +68,7 @@ class SavingsReminderService {
     SavingsEntryModel entry, {
     String eventTitle = '',
   }) async {
-    if (!isPhoneApp) return; // reminders are shown by the phones
+    if (!_shown) return;
     try {
       await _notifications.ensureLocalNotificationsReady();
       final id = notificationId(entry.id);
@@ -96,7 +105,7 @@ class SavingsReminderService {
   }
 
   Future<void> cancel(String entryId) async {
-    if (!isPhoneApp) return;
+    if (!_shown) return;
     try {
       await _notifications.ensureLocalNotificationsReady();
       await _plugin.cancel(id: notificationId(entryId));
@@ -108,7 +117,7 @@ class SavingsReminderService {
   /// Rebuilds every planner reminder from the saved entries: schedules the
   /// ones that should exist and cancels any left over.
   Future<void> rescheduleAll() async {
-    if (!isPhoneApp) return;
+    if (!_shown) return;
     try {
       await _notifications.ensureLocalNotificationsReady();
       final titles = {
@@ -122,8 +131,7 @@ class SavingsReminderService {
       final wantedIds = {for (final e in wanted) notificationId(e.id)};
 
       for (final p in await _plugin.pendingNotificationRequests()) {
-        final isOurs = p.payload?.startsWith(reminderPayloadPrefix) ?? false;
-        if (isOurs && !wantedIds.contains(p.id)) {
+        if (_isReminder(p) && !wantedIds.contains(p.id)) {
           await _plugin.cancel(id: p.id);
         }
       }
@@ -137,13 +145,11 @@ class SavingsReminderService {
 
   /// Removes every planner reminder (on sign-out).
   Future<void> cancelAll() async {
-    if (!isPhoneApp) return;
+    if (!_shown) return;
     try {
       await _notifications.ensureLocalNotificationsReady();
       for (final p in await _plugin.pendingNotificationRequests()) {
-        if (p.payload?.startsWith(reminderPayloadPrefix) ?? false) {
-          await _plugin.cancel(id: p.id);
-        }
+        if (_isReminder(p)) await _plugin.cancel(id: p.id);
       }
     } catch (e) {
       dev.log('Reminder cleanup failed: $e', name: 'SavingsReminders');

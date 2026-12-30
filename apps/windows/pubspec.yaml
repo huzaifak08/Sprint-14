@@ -10,6 +10,7 @@ environment:
 # one) never gets into the phone app. Shared packages must stay on the phone
 # app's versions: test/versions_test.dart compares the two lock files.
 dependencies:
+  archive: ^4.0.9
   crypto: ^3.0.0
   digital_munshi:
     path: ../..
@@ -19,14 +20,19 @@ dependencies:
   firebase_storage_platform_interface: any
   flutter:
     sdk: flutter
+  flutter_local_notifications: ^21.0.0
   flutter_riverpod: ^3.3.1
   http: ^1.7.0
+  intl: any # the phone app's
   path: ^1.9.0
   path_provider: ^2.1.6
+  pdf: ^3.11.3
   shared_preferences: ^2.5.5
   sqflite: ^2.4.2+1
   sqflite_common_ffi: ^2.4.8
   url_launcher: ^6.3.0
+  uuid: ^4.5.1
+  xml: ^6.5.0
 
 # Firebase for Windows is a beta. Before cloud_firestore 7.2, two uploads at
 # the same moment could close the app (transactions shared a list without a
@@ -51,10 +57,14 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  timezone: any
   yaml: any
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/notification.png
+    - assets/products-example.xlsx
   # The website's font, so both look the same. Flutter asks for "Segoe UI" on
   # Windows; a browser doesn't have that for Flutter and draws Roboto Regular
   # instead, also for bold text. "Segoe UI" is therefore Roboto here too.

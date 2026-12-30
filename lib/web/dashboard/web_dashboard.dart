@@ -9,10 +9,13 @@ import 'package:digital_munshi/permissions/permission.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/product_provider/product_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
+import 'package:digital_munshi/views/business_views/business_dashboard_view/business_dashboard_view_model.dart'
+    show inBusinessZone;
 import 'package:digital_munshi/web/dashboard/dashboard_figures.dart';
 import 'package:digital_munshi/web/dashboard/web_charts.dart';
 import 'package:digital_munshi/web/dashboard/web_panel.dart';
 import 'package:digital_munshi/web/dashboard/web_period.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 
 /// One business's figures for a period. Shown once they're downloaded.
 class WebDashboard extends ConsumerWidget {
@@ -104,6 +107,24 @@ class WebDashboard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
+            if (DesktopExtras.app case final app?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed: () => app.saveReport(
+                      _report(
+                        figures,
+                        expenses: seesExpenses,
+                        profit: seesProfit,
+                      ),
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    label: const Text('Save report (PDF)'),
+                  ),
+                ),
+              ),
             if (wide && charts.length > 1)
               Row(
                 children: [
@@ -121,6 +142,45 @@ class WebDashboard extends ConsumerWidget {
           ],
         );
       },
+    );
+  }
+
+  /// The figures, and what each day or month adds to them.
+  Report _report(
+    DashboardFigures figures, {
+    required bool expenses,
+    required bool profit,
+  }) {
+    final currency = business.currency;
+    final date = DateFormat(figures.byMonth ? 'MMMM yyyy' : 'EEE, d MMM yyyy');
+    final label = period.label(
+      inBusinessZone(DateTime.now(), business.settings.utcOffsetMinutes),
+    );
+    return Report(
+      title: 'Business report',
+      detail: '${business.name} · $label',
+      total: [
+        'Sales ${money(currency, figures.sales)}',
+        if (expenses) 'Expenses ${money(currency, figures.expenses)}',
+        if (profit) 'Gross profit ${money(currency, figures.gross)}',
+        if (profit && expenses) 'Net profit ${money(currency, figures.net)}',
+      ].join(' · '),
+      fileName: 'report-${DateFormat('yyyy-MM-dd').format(DateTime.now())}',
+      columns: [
+        (label: figures.byMonth ? 'Month' : 'Day', flex: 3, numeric: false),
+        (label: 'Sales', flex: 2, numeric: true),
+        if (expenses) (label: 'Expenses', flex: 2, numeric: true),
+      ],
+      rows: [
+        for (final b in figures.buckets)
+          // A day's chart also has the days before it.
+          if (period.kind != WebPeriodKind.day || period.contains(b.start))
+            [
+              date.format(b.start),
+              money(currency, b.sales),
+              if (expenses) money(currency, b.expenses),
+            ],
+      ],
     );
   }
 

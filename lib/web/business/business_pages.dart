@@ -25,6 +25,7 @@ import 'package:digital_munshi/views/business_views/participants_management_view
 import 'package:digital_munshi/web/business/business_form.dart';
 import 'package:digital_munshi/web/dashboard/web_panel.dart';
 import 'package:digital_munshi/web/dashboard/web_period.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/web_section.dart';
 import 'package:digital_munshi/web/widgets/web_side_panel.dart';
 import 'package:digital_munshi/web/widgets/web_table.dart';
@@ -120,6 +121,21 @@ void openActivity(BuildContext context, String businessId) => showWebPanel(
   builder: (_) => ActivityLogView(businessId: businessId),
 );
 
+/// Opens the form of the main button on [section]; on other pages, a sale's.
+void openNew(
+  BuildContext context,
+  WebSection section,
+  String businessId,
+  BusinessAccess access,
+) {
+  final (allowed, open) = switch (section) {
+    WebSection.products => (Permission.productsManage, openProduct),
+    WebSection.expenses => (Permission.expensesCreate, openExpense),
+    _ => (Permission.salesCreate, openSale),
+  };
+  if (access.can(allowed)) open(context, businessId);
+}
+
 // ===================== PAGES =====================
 
 /// The page for [section], one of the business's own.
@@ -151,6 +167,13 @@ class BusinessPage extends StatelessWidget {
     ),
     _ => _SalesPage(page: this),
   };
+
+  /// What a list covers, on paper.
+  String get coverage => [
+    business.name,
+    if (section.hasPeriod) period.label(zoned(DateTime.now())),
+    if (query.isNotEmpty) '“$query”',
+  ].join(' · ');
 
   DateTime zoned(DateTime date) =>
       inBusinessZone(date, business.settings.utcOffsetMinutes);
@@ -214,10 +237,13 @@ class _People {
   ];
 }
 
-Widget _addButton(String label, VoidCallback onPressed) => FilledButton.icon(
-  onPressed: onPressed,
-  icon: const Icon(Icons.add_rounded, size: 18),
-  label: Text(label),
+Widget _addButton(String label, VoidCallback onPressed) => Tooltip(
+  message: DesktopExtras.app == null ? '' : 'Ctrl+N',
+  child: FilledButton.icon(
+    onPressed: onPressed,
+    icon: const Icon(Icons.add_rounded, size: 18),
+    label: Text(label),
+  ),
 );
 
 class _SalesPage extends ConsumerStatefulWidget {
@@ -311,6 +337,15 @@ class _SalesPageState extends ConsumerState<_SalesPage> {
         AppToast.success('${_count(n, 'sale', 'sales')} deleted');
         return true;
       },
+      rowAction: switch (DesktopExtras.app) {
+        final app? => (
+          icon: Icons.receipt_long_outlined,
+          tooltip: 'Save receipt (PDF)',
+          onPressed: (s) => app.saveReceipt(page.business, s),
+        ),
+        null => null,
+      },
+      report: (title: 'Sales', detail: page.coverage),
       exportName: _fileName(page.business, 'sales'),
       emptyText: all.isEmpty ? 'No sales yet' : 'No sales match',
     );
@@ -467,7 +502,19 @@ class _ProductsPageState extends ConsumerState<_ProductsPage> {
         ),
       ],
       action: manage
-          ? _addButton('Add product', () => openProduct(context, id))
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (DesktopExtras.app case final app?)
+                  OutlinedButton.icon(
+                    onPressed: () => app.importProducts(context, page.business),
+                    icon: const Icon(Icons.upload_file_rounded, size: 18),
+                    label: const Text('From Excel'),
+                  ),
+                _addButton('Add product', () => openProduct(context, id)),
+              ],
+            )
           : null,
       onOpen: manage ? (p) => openProduct(context, id, p) : null,
       canDelete: manage ? (_) => true : null,
@@ -487,6 +534,7 @@ class _ProductsPageState extends ConsumerState<_ProductsPage> {
         AppToast.success('$what deleted');
         return true;
       },
+      report: (title: 'Products', detail: page.coverage),
       exportName: _fileName(page.business, 'products'),
       emptyText: all.isEmpty ? 'No products yet' : 'No products match',
     );
@@ -599,6 +647,7 @@ class _ExpensesPageState extends ConsumerState<_ExpensesPage> {
         AppToast.success('$what deleted');
         return true;
       },
+      report: (title: 'Expenses', detail: page.coverage),
       exportName: _fileName(page.business, 'expenses'),
       emptyText: all.isEmpty ? 'No expenses yet' : 'No expenses match',
     );

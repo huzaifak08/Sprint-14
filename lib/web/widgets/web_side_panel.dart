@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 
 /// Opens [child] in a panel on the right (the whole page on a phone).
 /// `Navigator.pop` closes it, so the phone's screens work in it as they are.
@@ -21,7 +23,14 @@ Future<T?> showWebPanel<T>(
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (context, _, _) => Align(
         alignment: Alignment.centerRight,
-        child: _Panel(title: title, width: width, child: builder(context)),
+        child: () {
+          final panel = _Panel(
+            title: title,
+            width: width,
+            child: builder(context),
+          );
+          return form ? _EscCloses(child: panel) : panel;
+        }(),
       ),
       transitionBuilder: (context, animation, _, child) => SlideTransition(
         position: animation.drive(
@@ -33,6 +42,48 @@ Future<T?> showWebPanel<T>(
         child: FadeTransition(opacity: animation, child: child),
       ),
     ),
+  );
+}
+
+/// In the Windows app, Esc closes a form too; it asks first once something may
+/// have been filled in. (Flutter itself closes the other panels on Esc.)
+class _EscCloses extends StatefulWidget {
+  final Widget child;
+  const _EscCloses({required this.child});
+
+  @override
+  State<_EscCloses> createState() => _EscClosesState();
+}
+
+class _EscClosesState extends State<_EscCloses> {
+  bool _used = false;
+
+  bool _onKey(LogicalKeyboardKey key, bool ctrl) {
+    if (key != LogicalKeyboardKey.escape) {
+      _used = true;
+      return false;
+    }
+    _close();
+    return true;
+  }
+
+  Future<void> _close() async {
+    if (_used) {
+      final close = await confirmWeb(
+        context,
+        title: 'Close without saving?',
+        text: "What you filled in here isn't saved yet.",
+        action: 'Close',
+      );
+      if (!close) return;
+    }
+    if (mounted) Navigator.maybePop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => PageKeys(
+    onKey: _onKey,
+    child: Listener(onPointerDown: (_) => _used = true, child: widget.child),
   );
 }
 

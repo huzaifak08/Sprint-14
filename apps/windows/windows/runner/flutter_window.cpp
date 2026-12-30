@@ -3,6 +3,16 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "one_window.h"
+#include "window_place.h"
+
+namespace {
+
+// Smaller than this, the pages get hard to use. In units of 1/96 inch.
+constexpr int kLeastWidth = 760;
+constexpr int kLeastHeight = 560;
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -51,6 +61,14 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == ShowYourselfMessage()) {  // the app was opened again
+    if (IsIconic(hwnd)) {
+      ShowWindow(hwnd, SW_RESTORE);
+    }
+    SetForegroundWindow(hwnd);
+    return TRUE;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
@@ -62,6 +80,25 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_GETMINMAXINFO: {
+      const int dpi = static_cast<int>(GetDpiForWindow(hwnd));
+      auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+      limits->ptMinTrackSize.x = MulDiv(kLeastWidth, dpi, 96);
+      limits->ptMinTrackSize.y = MulDiv(kLeastHeight, dpi, 96);
+      return 0;
+    }
+    // After moving or resizing it, and when it closes: an update ends the app
+    // without closing the window first.
+    case WM_EXITSIZEMOVE:
+    case WM_CLOSE:
+      SaveWindowPlace(hwnd);
+      break;
+    case WM_SIZE:
+      if (IsWindowVisible(hwnd) &&
+          (wparam == SIZE_MAXIMIZED || wparam == SIZE_RESTORED)) {
+        SaveWindowPlace(hwnd);
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

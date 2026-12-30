@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/web/browser/browser.dart';
 import 'package:digital_munshi/web/dashboard/web_panel.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/widgets/csv.dart';
 
 /// Narrower than this, rows are shown as a list instead of columns.
 const double _tableWidth = 720;
+
+/// Room for [WebTable.rowAction].
+const double _actionWidth = 40;
 
 class WebColumn<T> {
   final String label;
@@ -137,6 +141,14 @@ class WebTable<T> extends StatefulWidget {
   /// File name for the export, without extension.
   final String exportName;
 
+  /// What the list is called on paper, and what it covers ("Web test ·
+  /// December 2026"). Null: it can't be saved as a PDF.
+  final ({String title, String detail})? report;
+
+  /// A button on every row, besides opening it.
+  final ({IconData icon, String tooltip, void Function(T row) onPressed})?
+  rowAction;
+
   /// Shown instead of the rows when there are none.
   final String emptyText;
 
@@ -157,6 +169,8 @@ class WebTable<T> extends StatefulWidget {
     this.onOpen,
     this.canDelete,
     this.onDelete,
+    this.report,
+    this.rowAction,
   });
 
   @override
@@ -199,6 +213,53 @@ class _WebTableState<T> extends State<WebTable<T>> {
             [for (final c in widget.columns) c.export?.call(r) ?? c.text(r)],
         ],
       ),
+    );
+  }
+
+  void _savePdf(List<T> rows, {bool selected = false}) {
+    final report = widget.report!;
+    DesktopExtras.app!.saveReport(
+      Report(
+        title: report.title,
+        detail: report.detail,
+        // The total is of the whole list.
+        total: selected ? '${rows.length} selected' : widget.total,
+        fileName: widget.exportName,
+        columns: [
+          for (final c in widget.columns)
+            (label: c.label, flex: c.flex, numeric: c.numeric),
+        ],
+        rows: [
+          for (final r in rows) [for (final c in widget.columns) c.text(r)],
+        ],
+      ),
+    );
+  }
+
+  /// [button], which asks what kind of file where there's a choice.
+  Widget _exportMenu(
+    List<T> rows,
+    Widget Function(VoidCallback onPressed) button, {
+    bool selected = false,
+  }) {
+    if (DesktopExtras.app == null || widget.report == null) {
+      return button(() => _export(rows));
+    }
+    return MenuAnchor(
+      menuChildren: [
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+          onPressed: () => _savePdf(rows, selected: selected),
+          child: const Text('PDF'),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.table_chart_outlined, size: 18),
+          onPressed: () => _export(rows),
+          child: const Text('Spreadsheet (CSV)'),
+        ),
+      ],
+      builder: (context, menu, _) =>
+          button(() => menu.isOpen ? menu.close() : menu.open()),
     );
   }
 
@@ -333,10 +394,15 @@ class _WebTableState<T> extends State<WebTable<T>> {
           children: [
             ...widget.filters,
             if (!wide) _sortMenu(),
-            IconButton(
-              tooltip: 'Export to a spreadsheet (CSV)',
-              onPressed: rows.isEmpty ? null : () => _export(rows),
-              icon: const Icon(Icons.download_rounded),
+            _exportMenu(
+              rows,
+              (onPressed) => IconButton(
+                tooltip: DesktopExtras.app == null || widget.report == null
+                    ? 'Export to a spreadsheet (CSV)'
+                    : 'Save as a file',
+                onPressed: rows.isEmpty ? null : onPressed,
+                icon: const Icon(Icons.download_rounded),
+              ),
             ),
             ?widget.action,
           ],
@@ -389,10 +455,14 @@ class _WebTableState<T> extends State<WebTable<T>> {
           icon: const Icon(Icons.delete_outline_rounded, size: 18),
           label: const Text('Delete'),
         ),
-        OutlinedButton.icon(
-          onPressed: () => _export(selected),
-          icon: const Icon(Icons.download_rounded, size: 18),
-          label: const Text('Export'),
+        _exportMenu(
+          selected,
+          selected: true,
+          (onPressed) => OutlinedButton.icon(
+            onPressed: onPressed,
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('Export'),
+          ),
         ),
         TextButton(
           onPressed: () => setState(() => _selected = {}),
@@ -462,7 +532,7 @@ class _WebTableState<T> extends State<WebTable<T>> {
                 ),
               ),
             ),
-          const SizedBox(width: 36),
+          SizedBox(width: widget.rowAction == null ? 36 : 36 + _actionWidth),
         ],
       ),
     );
@@ -549,6 +619,15 @@ class _Row<T> extends StatelessWidget {
                 )
             else
               ..._phone(theme, table.summary(row)),
+            if (table.rowAction case final action?)
+              SizedBox(
+                width: _actionWidth,
+                child: IconButton(
+                  tooltip: action.tooltip,
+                  onPressed: () => action.onPressed(row),
+                  icon: Icon(action.icon, size: 18),
+                ),
+              ),
             SizedBox(
               width: wide ? 36 : (unsaved == null ? 14 : 34),
               child: unsaved,
