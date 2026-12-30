@@ -86,7 +86,9 @@ app from a background thread, which Flutter doesn't allow; cloud_firestore 7
 fixed that, firebase_storage hasn't, up to 14.2.0. `CloudFiles`
 (`apps/windows/lib/files`) makes the website's requests instead. firebase_auth
 7.2.0 has the same weakness but never failed in the repeated tests; if it does,
-look there first.
+look there first. After the change, 86 of 86 starts on Windows passed (43 of them
+the reopening that had failed). The one crash left no report, so the cause is
+likely, not proven.
 
 Found and fixed in the shared code: something added, edited or deleted at the
 very moment a sync ended could be missing, old or back in the list until the
