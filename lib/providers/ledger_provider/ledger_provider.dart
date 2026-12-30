@@ -60,7 +60,8 @@ class LedgerNotifier extends _$LedgerNotifier {
         result.toRemove,
       );
 
-      state = AsyncData(result.visible);
+      // Not result.visible: something may have been added since it was read.
+      state = AsyncData(await LedgerTable.getAllLedgersFromCache());
       CloudLoads.done(CloudLoads.ledger);
     } catch (e) {
       CloudLoads.failed(CloudLoads.ledger);
@@ -75,11 +76,14 @@ class LedgerNotifier extends _$LedgerNotifier {
   Future<void> addLedger(LedgerModel ledger) async {
     final localItem = ledger.copyWith(isSynced: false, isDeleted: false);
 
-    // Optimistic UI update wrapper
-    final current = state.value ?? [];
-    state = AsyncData([localItem, ...current]);
-
+    // Saved before the state update, here and below: a sync that ends in
+    // between shows what's in the cache, and would undo this in the list.
     await LedgerTable.saveSingleLedger(localItem);
+    state = AsyncData([
+      localItem,
+      ...?state.value?.where((l) => l.id != localItem.id),
+    ]);
+
     syncPendingLedgers();
   }
 
@@ -90,12 +94,12 @@ class LedgerNotifier extends _$LedgerNotifier {
       lastSyncAttempt: null,
     );
 
+    await LedgerTable.saveSingleLedger(localItem);
     state = AsyncData([
       for (final l in state.value ?? [])
         if (l.id == localItem.id) localItem else l,
     ]);
 
-    await LedgerTable.saveSingleLedger(localItem);
     syncPendingLedgers();
   }
 
@@ -112,10 +116,9 @@ class LedgerNotifier extends _$LedgerNotifier {
       lastSyncAttempt: null,
     );
 
-    // Optimistic extraction from active view layer maps
-    state = AsyncData(current.where((l) => l.id != ledgerId).toList());
-
     await LedgerTable.saveSingleLedger(deletedMarker);
+    _hide({ledgerId});
+
     syncPendingLedgers();
   }
 
@@ -132,12 +135,21 @@ class LedgerNotifier extends _$LedgerNotifier {
     ];
     if (markers.isEmpty) return;
 
-    state = AsyncData(current.where((l) => !ledgerIds.contains(l.id)).toList());
-
+    // Gone at once, as many take a while to save, and again afterwards in
+    // case a sync that ended meanwhile brought some back.
+    _hide(ledgerIds);
     for (final m in markers) {
       await LedgerTable.saveSingleLedger(m);
     }
+    _hide(ledgerIds);
     syncPendingLedgers();
+  }
+
+  void _hide(Set<String> ledgerIds) {
+    state = AsyncData([
+      for (final l in state.value ?? <LedgerModel>[])
+        if (!ledgerIds.contains(l.id)) l,
+    ]);
   }
 
   /// --- BACKGROUND CLOUD SYNC PIPELINE ENGINE ---

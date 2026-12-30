@@ -37,10 +37,11 @@ against local servers with the real `firestore.rules`:
 Not in the trial: Google sign-in (needs a "Desktop app" OAuth client), the
 dashboard and the other pages, updates.
 
-Found and fixed in the shared code: an expense added, edited or deleted at the
-very moment an upload ended could be missing, old or back in the list until
-the next refresh. `ExpenseNotifier` now saves before it shows, as sales do.
-Ledger, projects and events still show before they save.
+Found and fixed in the shared code: something added, edited or deleted at the
+very moment a sync ended could be missing, old or back in the list until the
+next refresh. Expenses, ledger, projects and events now save before they show,
+as sales do, and a sync shows what's in the cache at its end
+(`test/providers/save_before_show_test.dart`).
 
 ## Testing
 

@@ -124,18 +124,20 @@ class ProjectNotifier extends _$ProjectNotifier {
   }
 
   /// --- 2. Create / Update Project ---
-  /// Shown and cached immediately; uploaded in the background.
+  /// Cached and shown immediately; uploaded in the background. Cached first:
+  /// a sync that ends in between shows what's in the cache, and would undo
+  /// this in the list.
   Future<void> saveProject(ProjectModel project) async {
     final local = project.copyWith(
       isSynced: false,
       isDeleted: false,
       updatedAt: DateTime.now(),
     );
+    await ProjectTable.save(local);
     state = AsyncData(
       [local, ...?state.value?.where((p) => p.id != local.id)]
         ..sort(_newestFirst),
     );
-    await ProjectTable.save(local);
     syncPending();
   }
 
@@ -175,7 +177,6 @@ class ProjectNotifier extends _$ProjectNotifier {
     final project = current.where((p) => p.id == id).firstOrNull;
     if (project == null) return;
 
-    state = AsyncData(current.where((p) => p.id != id).toList());
     await ProjectTable.save(
       project.copyWith(
         isDeleted: true,
@@ -183,6 +184,7 @@ class ProjectNotifier extends _$ProjectNotifier {
         updatedAt: DateTime.now(),
       ),
     );
+    state = AsyncData([...?state.value?.where((p) => p.id != id)]);
     syncPending();
   }
 

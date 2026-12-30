@@ -71,7 +71,8 @@ class ExpenseNotifier extends _$ExpenseNotifier {
         ExpenseTable.tableName,
         result.toRemove,
       );
-      state = AsyncData(result.visible);
+      // Not result.visible: something may have been added since it was read.
+      state = AsyncData(await ExpenseTable.getAllExpensesFromCache(businessId));
       CloudLoads.done(CloudLoads.expenses(businessId));
     } catch (e) {
       CloudLoads.failed(CloudLoads.expenses(businessId));
@@ -95,10 +96,10 @@ class ExpenseNotifier extends _$ExpenseNotifier {
       updatedAt: now,
     );
 
-    // Saved before the state update: an upload that ends in between shows
-    // what's in the cache, and would drop this expense from the list.
+    // Saved before the state update, here and below: a sync that ends in
+    // between shows what's in the cache, and would undo this in the list.
     await ExpenseTable.saveSingleExpense(local);
-    state = AsyncData([local, ...?state.value]);
+    state = AsyncData([local, ...?state.value?.where((e) => e.id != local.id)]);
 
     syncPending(expense.businessId);
   }

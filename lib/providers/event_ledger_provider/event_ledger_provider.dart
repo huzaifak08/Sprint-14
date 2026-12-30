@@ -3,7 +3,8 @@ import 'package:digital_munshi/cache/init_cache.dart';
 import 'package:digital_munshi/cache/sync/cloud_loads.dart';
 import 'package:digital_munshi/cache/sync/sync_merge.dart';
 import 'package:digital_munshi/cache/sync/sync_utils.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderListenableSelect;
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderListenableSelect;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:digital_munshi/models/event_ledger_model.dart';
 import 'package:digital_munshi/models/event_participant_model.dart';
@@ -73,7 +74,8 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
         EventLedgerTable.tableName,
         result.toRemove,
       );
-      state = AsyncData(result.visible);
+      // Not result.visible: something may have been added since it was read.
+      state = AsyncData(await EventLedgerTable.getActiveLedgers());
       CloudLoads.done(CloudLoads.events);
 
       // Planner entries (and their reminders), including planners changed
@@ -93,21 +95,26 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
 
   Future<void> addLedger(EventLedgerModel ledger) async {
     final localItem = ledger.copyWith(isSynced: false, isDeleted: false);
-    final current = state.value ?? [];
-    state = AsyncData([localItem, ...current]);
-
+    // Saved before the state update, here and in the providers below: a sync
+    // that ends in between shows what's in the cache, and would undo this in
+    // the list.
     await EventLedgerTable.saveSingleLedger(localItem);
+    state = AsyncData([
+      localItem,
+      ...?state.value?.where((l) => l.id != localItem.id),
+    ]);
+
     syncPendingRecordsToCloud();
   }
 
   Future<void> updateLedger(EventLedgerModel updatedLedger) async {
     final localItem = updatedLedger.copyWith(isSynced: false);
+    await EventLedgerTable.saveSingleLedger(localItem);
     state = AsyncData([
       for (final item in state.value ?? [])
         if (item.id == localItem.id) localItem else item,
     ]);
 
-    await EventLedgerTable.saveSingleLedger(localItem);
     syncPendingRecordsToCloud();
   }
 
@@ -118,10 +125,8 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
     final match = current[index];
     final deletedMarker = match.copyWith(isDeleted: true, isSynced: false);
 
-    state = AsyncData(
-      current.where((element) => element.id != ledgerId).toList(),
-    );
     await EventLedgerTable.saveSingleLedger(deletedMarker);
+    state = AsyncData([...?state.value?.where((l) => l.id != ledgerId)]);
 
     // Cascade: mark the event's members, transactions (incl. settled ones)
     // and milestones deleted too, so the sync removes them from the cloud
@@ -404,7 +409,10 @@ class ActiveEventTransactions extends _$ActiveEventTransactions {
         );
 
         await EventTransactionTable.saveAllTransactions(result.toSave);
-        state = AsyncData(result.visible);
+        // Not result.visible: something may have been added since it was read.
+        state = AsyncData(
+          await EventTransactionTable.getActiveEventTransactions(eventId),
+        );
       },
       onError: (err) => dev.log(
         "Live transaction stream broken: $err",
@@ -415,11 +423,18 @@ class ActiveEventTransactions extends _$ActiveEventTransactions {
 
   Future<void> addTransaction(EventTransactionModel transaction) async {
     final localTx = transaction.copyWith(isSynced: false, isDeleted: false);
-    final current = state.value ?? [];
-    state = AsyncData([localTx, ...current]);
-
     await EventTransactionTable.saveSingleTransaction(localTx);
+    _show([localTx]);
     ref.read(eventLedgerProvider.notifier).syncPendingRecordsToCloud();
+  }
+
+  /// Puts new entries on top.
+  void _show(List<EventTransactionModel> added) {
+    final ids = {for (final t in added) t.id};
+    state = AsyncData([
+      ...added,
+      ...?state.value?.where((t) => !ids.contains(t.id)),
+    ]);
   }
 
   /// Flips the sync flag on items already shown (keeps their current data).
@@ -440,10 +455,10 @@ class ActiveEventTransactions extends _$ActiveEventTransactions {
       for (final t in transactions)
         t.copyWith(isSynced: false, isDeleted: false),
     ];
-    state = AsyncData([...locals, ...(state.value ?? [])]);
     for (final t in locals) {
       await EventTransactionTable.saveSingleTransaction(t);
     }
+    _show(locals);
     ref.read(eventLedgerProvider.notifier).syncPendingRecordsToCloud();
   }
 
@@ -451,6 +466,7 @@ class ActiveEventTransactions extends _$ActiveEventTransactions {
   /// [addTransaction], which showed the edited entry twice.)
   Future<void> updateTransaction(EventTransactionModel transaction) async {
     final localTx = transaction.copyWith(isSynced: false, isDeleted: false);
+    await EventTransactionTable.saveSingleTransaction(localTx);
     final current = state.value ?? [];
     final exists = current.any((e) => e.id == localTx.id);
     state = AsyncData(
@@ -461,8 +477,6 @@ class ActiveEventTransactions extends _$ActiveEventTransactions {
             ]
           : [localTx, ...current],
     );
-
-    await EventTransactionTable.saveSingleTransaction(localTx);
     ref.read(eventLedgerProvider.notifier).syncPendingRecordsToCloud();
   }
 
@@ -471,11 +485,16 @@ class ActiveEventTransactions extends _$ActiveEventTransactions {
     final index = current.indexWhere((e) => e.id == transactionId);
     if (index == -1) return;
     final match = current[index];
-    state = AsyncData(current.where((e) => e.id != transactionId).toList());
-
+    // Swiped away: must be gone at once. And again afterwards, in case a sync
+    // that ended meanwhile brought it back.
+    void hide() => state = AsyncData([
+      ...?state.value?.where((e) => e.id != transactionId),
+    ]);
+    hide();
     await EventTransactionTable.saveSingleTransaction(
       match.copyWith(isDeleted: true, isSynced: false),
     );
+    hide();
     ref.read(eventLedgerProvider.notifier).syncPendingRecordsToCloud();
   }
 }
@@ -527,7 +546,10 @@ class EventParticipantsRoster extends _$EventParticipantsRoster {
         );
 
         await EventParticipantTable.saveAllParticipants(result.toSave);
-        state = AsyncData(result.visible);
+        // Not result.visible: someone may have been added since it was read.
+        state = AsyncData(
+          await EventParticipantTable.getParticipantsByEvent(eventId),
+        );
       },
       onError: (err) => dev.log(
         "Live participant stream disrupted: $err",
@@ -538,10 +560,8 @@ class EventParticipantsRoster extends _$EventParticipantsRoster {
 
   Future<void> addParticipant(EventParticipantModel participant) async {
     final local = participant.copyWith(isSynced: false, isDeleted: false);
-    final current = state.value ?? [];
-    state = AsyncData([...current, local]);
-
     await EventParticipantTable.saveParticipant(local);
+    state = AsyncData([...?state.value?.where((p) => p.id != local.id), local]);
     ref.read(eventLedgerProvider.notifier).syncPendingRecordsToCloud();
   }
 
@@ -563,11 +583,11 @@ class EventParticipantsRoster extends _$EventParticipantsRoster {
       displayName: newName,
       isSynced: false,
     );
+    await EventParticipantTable.saveParticipant(updated);
     state = AsyncData([
-      for (final p in current)
+      for (final p in state.value ?? <EventParticipantModel>[])
         if (p.id == participantId) updated else p,
     ]);
-    await EventParticipantTable.saveParticipant(updated);
     ref.read(eventLedgerProvider.notifier).syncPendingRecordsToCloud();
   }
 
@@ -578,8 +598,8 @@ class EventParticipantsRoster extends _$EventParticipantsRoster {
     final index = current.indexWhere((p) => p.id == participantId);
     if (index == -1) return;
     final marker = current[index].copyWith(isDeleted: true, isSynced: false);
-    state = AsyncData(current.where((p) => p.id != participantId).toList());
     await EventParticipantTable.saveParticipant(marker);
+    state = AsyncData([...?state.value?.where((p) => p.id != participantId)]);
     ref.read(eventLedgerProvider.notifier).syncPendingRecordsToCloud();
   }
 }
