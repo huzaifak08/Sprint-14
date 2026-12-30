@@ -42,10 +42,8 @@ Source: "build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignorever
 Name: desktop; Description: "Put Digital Munshi on the desktop"
 
 [Icons]
-; The id is how Windows knows whose reminders it shows (also in main.cpp and
-; lib\reminders\windows_reminders.dart).
-Name: "{autoprograms}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"; AppUserModelID: "DigitalMunshi.Windows"
-Name: "{autodesktop}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"; AppUserModelID: "DigitalMunshi.Windows"; Tasks: desktop
+Name: "{autoprograms}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"
+Name: "{autodesktop}\Digital Munshi"; Filename: "{app}\digital_munshi.exe"; Tasks: desktop
 
 [Registry]
 ; Where the window was (windows\runner\window_place.cpp).

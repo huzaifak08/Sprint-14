@@ -69,9 +69,9 @@ Different from the website, because a PC app has to be:
   found by their headings (also the ones of the app's own export). It follows the
   rules of the product form, shows what will be added first, and never changes a
   product that is already there.
-- Windows drops scheduled reminders of apps it doesn't know. The installer's
-  shortcuts carry the app's id for that; `integration_test/reminder.ps1` checks
-  it. Windows keeps the reminders, so they appear while the app is closed, but not
+- Windows silently drops scheduled reminders of an app that never showed a
+  notification, so the first one on a PC starts with "Reminders are on". The test
+  checks Windows' own list. Windows keeps the reminders, so they appear while the app is closed, but not
   while the PC is off. Planners changed on the phone are scheduled the next time
   the app is open.
 

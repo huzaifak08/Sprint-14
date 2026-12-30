@@ -111,9 +111,6 @@ jobs:
           $small = New-Object System.Drawing.Bitmap $picture, 1024, ([int](1024 * $screen.Height / $screen.Width))
           $small.Save("$pwd\build\small.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
           "PICTURE " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\small.jpg"))
-          # Windows PowerShell: the newer one can't talk to notifications.
-          powershell -ExecutionPolicy Bypass -File integration_test/reminder.ps1
-          if ($LASTEXITCODE) { throw 'Reminders do not work' }
           integration_test/window.ps1 $app.Path
           Stop-Process -Name digital_munshi
 

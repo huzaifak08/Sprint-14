@@ -55,6 +55,9 @@ class NotificationCloudService {
   static WindowsInitializationSettings? windows;
   static void Function()? onReminderClick;
 
+  /// Set by the Windows app: runs before a reminder is scheduled.
+  static Future<void> Function()? beforeReminder;
+
   /// Creates the default channel up front so pushes received while the app
   /// is in the background (FCM default channel) use it from the start.
   Future<void> createDefaultChannel() async {

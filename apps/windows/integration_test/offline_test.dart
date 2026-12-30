@@ -289,9 +289,6 @@ void main() {
     expect(await waiting(), 1);
     await SavingsReminderService.instance.cancelAll();
     expect(await waiting(), 0);
-    // Windows drops a scheduled one from an app it doesn't know. It knows the
-    // installed app by its shortcut; this one, by showing something first.
-    await notifications.show(id: 8, title: 'First', body: '');
     await notifications.zonedSchedule(
       id: 7,
       title: 'Coming up: Rent',
@@ -318,6 +315,8 @@ void main() {
     ]);
     // ignore: avoid_print
     print(screen.stdout);
+    expect(screen.stdout, contains('SHOWN Reminders are on'));
+    expect(screen.stdout, contains('SHOWN Coming up: Rent'));
 
     // The receipt and the lists in Windows' own letters.
     final fonts = await PdfFonts.ofWindows();

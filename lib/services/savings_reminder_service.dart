@@ -78,6 +78,7 @@ class SavingsReminderService {
       if (entry.isDone || entry.isDeleted || at == null) return;
       if (!at.isAfter(DateTime.now())) return;
 
+      await NotificationCloudService.beforeReminder?.call();
       final text = reminderText(entry, eventTitle);
       await _plugin.zonedSchedule(
         id: id,

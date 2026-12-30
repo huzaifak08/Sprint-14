@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:digital_munshi/clients/notifications/notification_cloud_service.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/providers/event_ledger_provider/event_ledger_provider.dart';
@@ -33,9 +34,28 @@ abstract final class WindowsReminders {
     NotificationCloudService.onReminderClick = () =>
         Process.start(Platform.resolvedExecutable, const []).ignore();
 
+    NotificationCloudService.beforeReminder = _introduce;
+
     SavingsReminderService.instance.rescheduleAll();
     // Loading the events also brings what was planned on the phone, and
     // schedules it.
     container.listen(eventLedgerProvider, (_, _) {});
+  }
+
+  static const _introducedKey = 'windows_reminders_introduced';
+
+  /// Windows silently drops scheduled notifications of an app that never
+  /// showed one. So the first reminder planned on this PC starts with a word
+  /// that reminders come here.
+  static Future<void> _introduce() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_introducedKey) ?? false) return;
+    await FlutterLocalNotificationsPlugin().show(
+      id: 1,
+      title: 'Reminders are on',
+      body: 'Planned payments will be announced here.',
+      payload: reminderPayloadPrefix,
+    );
+    await prefs.setBool(_introducedKey, true);
   }
 }
