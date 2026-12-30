@@ -129,8 +129,18 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: flutter pub get --enforce-lockfile
+      - name: Keep a report of every crash
+        shell: pwsh
+        run: integration_test/crashes.ps1 -Keep
+      - name: No way to the live project
+        shell: pwsh
+        run: integration_test/block_live.ps1
       - name: Sign in, read, save, work offline, restart, upload
         run: bash integration_test/run.sh 1 2
+      - name: Where it crashed
+        if: failure()
+        shell: pwsh
+        run: integration_test/crashes.ps1
 
   # Firebase is a beta on Windows: looks for rare crashes, and says where.
   # Takes half an hour on four machines, so only when the pushed commit's
@@ -159,11 +169,10 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Keep a report of every crash
         shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\digital_munshi.exe'
-          New-Item -Force $key | Out-Null
-          New-ItemProperty $key DumpFolder -Value 'C:\crashes' | Out-Null
-          New-ItemProperty $key DumpType -Value 2 -PropertyType DWord | Out-Null
+        run: integration_test/crashes.ps1 -Keep
+      - name: No way to the live project
+        shell: pwsh
+        run: integration_test/block_live.ps1
       - name: Save many entries
         run: bash integration_test/run.sh 3
       - name: The offline test's first half, again and again
@@ -171,11 +180,4 @@ jobs:
       - name: Where it crashed
         if: failure()
         shell: pwsh
-        run: |
-          Start-Sleep 10
-          Get-ChildItem C:\crashes -ErrorAction SilentlyContinue
-          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
-          foreach ($dump in Get-ChildItem C:\crashes -Filter *.dmp -ErrorAction SilentlyContinue) {
-            & "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe" -z $dump.FullName -y build\windows\x64\runner\Debug -lines -c '.ecxr; kn 40; ~*kn 25; q'
-          }
-          exit 0
+        run: integration_test/crashes.ps1
