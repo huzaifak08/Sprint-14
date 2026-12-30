@@ -7,6 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:digital_munshi/models/expense_model.dart';
 import 'package:digital_munshi/models/sale_model.dart';
 import 'package:digital_munshi/providers/app_provider_container.dart';
+import 'package:digital_munshi/providers/auth_provider/auth_provider.dart';
 import 'package:digital_munshi/providers/expense_provider/expense_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
 import 'package:digital_munshi_windows/start/start_app.dart';
@@ -18,11 +19,12 @@ import 'cloud.dart';
 /// reach the cloud once?
 ///
 /// Run twice, as two starts of the app: first with RUN=1, then with RUN=2.
+/// RUN=3, on its own, saves a lot to find rare crashes.
 const _run = int.fromEnvironment('RUN');
 
 /// Stands in for Windows' own answer: a test can't unplug the PC.
 class _Connection extends ConnectivityPlatform {
-  bool online = _run == 1;
+  bool online = _run != 2;
 
   @override
   Future<List<ConnectivityResult>> checkConnectivity() async => [
@@ -231,4 +233,33 @@ void main() {
       () async => FirebaseAuth.instance.currentUser == null,
     );
   }, skip: _run != 2);
+
+  testWidgets('many entries in a row, with the connection coming and going', (
+    tester,
+  ) async {
+    const rounds = 60;
+    await Cloud.seed();
+    await startApp(connect: connect);
+    await untilShown(tester, 'SIGN IN');
+    await read<AuthController>(
+      authControllerProvider.notifier,
+    ).signIn(Cloud.email, Cloud.password);
+    await untilShown(tester, 'Sale from the phone');
+
+    for (var i = 1; i <= rounds; i++) {
+      final offline = i % 5 == 0;
+      if (offline) await goOnline(false);
+      await Future.wait([addSale('Sale $i'), addExpense('Tea $i')]);
+      await tester.pump(const Duration(milliseconds: 50));
+      if (offline) await goOnline(true);
+      debugPrint('ROUND $i');
+    }
+    await until(
+      tester,
+      'every entry is in the cloud once',
+      () async =>
+          (await Cloud.sales()).length == rounds + 1 &&
+          (await Cloud.expenses()).length == rounds,
+    );
+  }, skip: _run != 3);
 }

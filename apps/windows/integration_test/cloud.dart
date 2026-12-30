@@ -121,7 +121,7 @@ class Cloud {
   }
 
   static Future<List<Map<String, dynamic>>> _list(String path) async {
-    final answer = await _send('GET', '$_documents/$path?pageSize=100');
+    final answer = await _send('GET', '$_documents/$path?pageSize=300');
     return [
       for (final d in (answer['documents'] as List<dynamic>? ?? const []))
         (d as Map<String, dynamic>)['fields'] as Map<String, dynamic>,
