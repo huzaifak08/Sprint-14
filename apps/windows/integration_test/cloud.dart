@@ -113,7 +113,7 @@ class Cloud {
       'soldAtPrice': 1500,
       'quantity': 1,
       'measurement': 1,
-      'dateTime': now.subtract(const Duration(days: 1)),
+      'dateTime': now, // the pages open on today
       'items': <Object?>[],
       'recordedById': uid,
       'stockTracked': false,

@@ -25,7 +25,7 @@ class WebRefreshFailed extends StatelessWidget {
           Expanded(
             child: Text(
               "Couldn't refresh. This is from "
-              '${DateFormat('h:mm a').format(loadedAt)}.',
+              '${loadedAtText(loadedAt, DateTime.now())}.',
             ),
           ),
           TextButton(onPressed: onRetry, child: const Text('Try again')),
@@ -34,6 +34,12 @@ class WebRefreshFailed extends StatelessWidget {
     );
   }
 }
+
+/// "3:45 PM", with the date when it's not from today: the Windows app shows
+/// what it has after days without internet.
+String loadedAtText(DateTime loadedAt, DateTime now) => DateFormat(
+  DateUtils.isSameDay(loadedAt, now) ? 'h:mm a' : 'd MMM y, h:mm a',
+).format(loadedAt);
 
 /// A spinner; offers [onRetry] when it takes unusually long.
 class WebLoading extends StatefulWidget {

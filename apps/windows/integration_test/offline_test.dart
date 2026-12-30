@@ -241,7 +241,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
       await picture(tester, 'form-${page.toLowerCase()}');
-      await tester.tapAt(const Offset(5, 300)); // beside the panel
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pump(const Duration(seconds: 1));
     }
 
