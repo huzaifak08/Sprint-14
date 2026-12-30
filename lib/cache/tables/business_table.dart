@@ -56,22 +56,9 @@ class BusinessTable {
   /// Bulk save for syncing from cloud
   static Future<void> saveAllFetchedBusinesses(
     List<BusinessModel> businesses,
-  ) async {
-    final db = await LocalCacheManager.getDatabase();
-
-    // Using a batch for performance when handling multiple shop profiles
-    Batch batch = db.batch();
-
-    for (var business in businesses) {
-      batch.insert(
-        tableName,
-        business.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-
-    await batch.commit(noResult: true);
-  }
+  ) => LocalCacheManager.saveFromCloud(tableName, [
+    for (final row in businesses) row.toJsonDb(),
+  ]);
 
   /// Gets all business profiles waiting for cloud sync
   static Future<List<BusinessModel>> getUnsyncedBusinesses() async {

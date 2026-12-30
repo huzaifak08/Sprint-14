@@ -194,14 +194,15 @@ Future<List<SavingsEntryModel>> mergeSavingsEntries(
     markSynced: (e) => e.copyWith(isSynced: true),
   );
   await SavingsEntryTable.saveAll(result.toSave);
-  await LocalCacheManager.deleteByIds(
+  await LocalCacheManager.removeSynced(
     SavingsEntryTable.tableName,
     result.toRemove,
   );
   for (final id in result.toRemove) {
     await SavingsReminderService.instance.cancel(id);
   }
-  return result.visible;
+  // Not result.visible: something may have changed since it was read.
+  return SavingsEntryTable.getByEvent(eventId);
 }
 
 /// Pulls the entries of these planners from the cloud (including ones not

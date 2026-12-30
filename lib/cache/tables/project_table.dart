@@ -136,48 +136,10 @@ class ProjectTable {
   }
 
   /// --- APPLY CLOUD COPIES ---
-  /// Writes [projects] from the cloud without ever replacing a row that has
-  /// pending local changes, even one edited after the merge was computed:
-  /// the update only touches synced rows and the insert skips existing ones.
-  static Future<void> saveFromCloud(List<ProjectModel> projects) async {
-    if (projects.isEmpty) return;
-    final db = await LocalCacheManager.getDatabase();
-    await db.transaction((txn) async {
-      final batch = txn.batch();
-      for (final p in projects) {
-        final row = p.toJsonDb();
-        batch.update(
-          tableName,
-          row,
-          where: 'id = ? AND isSynced = 1',
-          whereArgs: [p.id],
-        );
-        batch.insert(
-          tableName,
-          row,
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
-      }
-      await batch.commit(noResult: true);
-    });
-  }
-
-  /// --- REMOVE CLOUD-DELETED ROWS ---
-  /// Only synced rows are removed, so a project edited locally in the
-  /// meantime survives (and is re-uploaded).
-  static Future<void> removeSynced(List<String> ids) async {
-    if (ids.isEmpty) return;
-    final db = await LocalCacheManager.getDatabase();
-    final batch = db.batch();
-    for (final id in ids) {
-      batch.delete(
-        tableName,
-        where: 'id = ? AND isSynced = 1',
-        whereArgs: [id],
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  static Future<void> saveFromCloud(List<ProjectModel> projects) =>
+      LocalCacheManager.saveFromCloud(tableName, [
+        for (final p in projects) p.toJsonDb(),
+      ]);
 
   /// --- HARD DELETE (after the cloud delete succeeded) ---
   static Future<void> hardDelete(String id) async {

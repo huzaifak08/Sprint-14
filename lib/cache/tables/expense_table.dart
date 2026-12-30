@@ -59,7 +59,11 @@ class ExpenseTable {
 
   static Future<void> deleteByBusiness(String businessId) async {
     final db = await LocalCacheManager.getDatabase();
-    await db.delete(tableName, where: 'businessId = ?', whereArgs: [businessId]);
+    await db.delete(
+      tableName,
+      where: 'businessId = ?',
+      whereArgs: [businessId],
+    );
   }
 
   /// --- SAVE / UPDATE SINGLE EXPENSE ---
@@ -73,20 +77,10 @@ class ExpenseTable {
   }
 
   /// --- SAVE ALL (BULK FETCH) ---
-  static Future<void> saveAllFetchedExpenses(
-    List<ExpenseModel> expenses,
-  ) async {
-    final db = await LocalCacheManager.getDatabase(); // 🔥 Corrected
-    final batch = db.batch();
-    for (var e in expenses) {
-      batch.insert(
-        tableName,
-        e.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  static Future<void> saveAllFetchedExpenses(List<ExpenseModel> expenses) =>
+      LocalCacheManager.saveFromCloud(tableName, [
+        for (final row in expenses) row.toJsonDb(),
+      ]);
 
   /// --- GET ALL EXPENSES FOR A BUSINESS ---
   static Future<List<ExpenseModel>> getAllExpensesFromCache(

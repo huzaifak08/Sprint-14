@@ -43,12 +43,7 @@ class SaleTable {
 
   /// v19: per-item lines, stock tracking and audit fields.
   static Future<void> migrateV19(Database db) async {
-    await LocalCacheManager.addColumnIfMissing(
-      db,
-      tableName,
-      'items',
-      'TEXT',
-    );
+    await LocalCacheManager.addColumnIfMissing(db, tableName, 'items', 'TEXT');
     await LocalCacheManager.addColumnIfMissing(
       db,
       tableName,
@@ -114,7 +109,11 @@ class SaleTable {
 
   static Future<void> deleteByBusiness(String businessId) async {
     final db = await LocalCacheManager.getDatabase();
-    await db.delete(tableName, where: 'businessId = ?', whereArgs: [businessId]);
+    await db.delete(
+      tableName,
+      where: 'businessId = ?',
+      whereArgs: [businessId],
+    );
   }
 
   static Future<void> saveSingleSale(SaleModel sale) async {
@@ -152,30 +151,10 @@ class SaleTable {
     if (updated == 0) await saveSingleSale(sale);
   }
 
-  static Future<void> saveAllSales(List<SaleModel> sales) async {
-    dev.log('Saving ${sales.length} sales to cache', name: 'Sale Table');
-    try {
-      final db = await LocalCacheManager.getDatabase();
-      final batch = db.batch();
-      for (final sale in sales) {
-        batch.insert(
-          tableName,
-          sale.toJsonDb(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      await batch.commit(noResult: true);
-      dev.log('Saved all sales to cache', name: 'Sale Table');
-    } catch (e, st) {
-      dev.log(
-        'Failed to save all sales: $e',
-        name: 'Sale Table',
-        error: e,
-        stackTrace: st,
-      );
-      rethrow;
-    }
-  }
+  static Future<void> saveAllSales(List<SaleModel> sales) =>
+      LocalCacheManager.saveFromCloud(tableName, [
+        for (final row in sales) row.toJsonDb(),
+      ]);
 
   static Future<List<SaleModel>> getBusinessSalesFromCache(
     String businessId,

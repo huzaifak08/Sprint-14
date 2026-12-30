@@ -120,7 +120,10 @@ class ProjectNotifier extends _$ProjectNotifier {
       markSynced: (p) => p.copyWith(isSynced: true),
     );
     await ProjectTable.saveFromCloud(result.toSave);
-    await ProjectTable.removeSynced(result.toRemove);
+    await LocalCacheManager.removeSynced(
+      ProjectTable.tableName,
+      result.toRemove,
+    );
   }
 
   /// --- 2. Create / Update Project ---
@@ -213,7 +216,9 @@ class ProjectNotifier extends _$ProjectNotifier {
         );
         if (newerCloud != null && unchanged) {
           // Another device edited it more recently: keep their version.
-          await ProjectTable.save(newerCloud.copyWith(isSynced: true));
+          await ProjectTable.saveFromCloud([
+            newerCloud.copyWith(isSynced: true),
+          ]);
         }
       } catch (e) {
         dev.log("Sync failed for project ${p.id}: $e", name: "ProjectProvider");

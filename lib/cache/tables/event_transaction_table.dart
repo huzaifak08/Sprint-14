@@ -39,18 +39,9 @@ class EventTransactionTable {
 
   static Future<void> saveAllTransactions(
     List<EventTransactionModel> transactions,
-  ) async {
-    final db = await LocalCacheManager.getDatabase();
-    Batch batch = db.batch();
-    for (var transaction in transactions) {
-      batch.insert(
-        tableName,
-        transaction.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  ) => LocalCacheManager.saveFromCloud(tableName, [
+    for (final row in transactions) row.toJsonDb(),
+  ]);
 
   static Future<List<EventTransactionModel>> getActiveEventTransactions(
     String eventId,

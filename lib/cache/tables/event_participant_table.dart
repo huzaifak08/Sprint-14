@@ -32,18 +32,9 @@ class EventParticipantTable {
 
   static Future<void> saveAllParticipants(
     List<EventParticipantModel> participants,
-  ) async {
-    final db = await LocalCacheManager.getDatabase();
-    Batch batch = db.batch();
-    for (var participant in participants) {
-      batch.insert(
-        tableName,
-        participant.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  ) => LocalCacheManager.saveFromCloud(tableName, [
+    for (final row in participants) row.toJsonDb(),
+  ]);
 
   static Future<List<EventParticipantModel>> getParticipantsByEvent(
     String eventId,

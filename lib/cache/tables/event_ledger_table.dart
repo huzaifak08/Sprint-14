@@ -42,18 +42,10 @@ class EventLedgerTable {
     );
   }
 
-  static Future<void> saveAllLedgers(List<EventLedgerModel> ledgers) async {
-    final db = await LocalCacheManager.getDatabase();
-    Batch batch = db.batch();
-    for (var ledger in ledgers) {
-      batch.insert(
-        tableName,
-        ledger.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  static Future<void> saveAllLedgers(List<EventLedgerModel> ledgers) =>
+      LocalCacheManager.saveFromCloud(tableName, [
+        for (final row in ledgers) row.toJsonDb(),
+      ]);
 
   static Future<List<EventLedgerModel>> getActiveLedgers() async {
     final db = await LocalCacheManager.getDatabase();

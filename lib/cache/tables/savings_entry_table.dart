@@ -42,19 +42,10 @@ class SavingsEntryTable {
     );
   }
 
-  static Future<void> saveAll(List<SavingsEntryModel> entries) async {
-    if (entries.isEmpty) return;
-    final db = await LocalCacheManager.getDatabase();
-    final batch = db.batch();
-    for (final e in entries) {
-      batch.insert(
-        tableName,
-        e.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  static Future<void> saveAll(List<SavingsEntryModel> entries) =>
+      LocalCacheManager.saveFromCloud(tableName, [
+        for (final row in entries) row.toJsonDb(),
+      ]);
 
   /// Visible entries of one event.
   static Future<List<SavingsEntryModel>> getByEvent(String eventId) async {

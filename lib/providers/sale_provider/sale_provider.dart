@@ -96,9 +96,15 @@ class SaleNotifier extends _$SaleNotifier {
       );
 
       await SaleTable.saveAllSales(result.toSave);
-      await LocalCacheManager.deleteByIds(SaleTable.tableName, result.toRemove);
+      await LocalCacheManager.removeSynced(
+        SaleTable.tableName,
+        result.toRemove,
+      );
 
-      state = AsyncValue.data(result.visible);
+      // Not result.visible: something may have changed since it was read.
+      state = AsyncValue.data(
+        await SaleTable.getBusinessSalesFromCache(businessId),
+      );
       CloudLoads.done(CloudLoads.sales(businessId));
     } catch (e) {
       CloudLoads.failed(CloudLoads.sales(businessId));

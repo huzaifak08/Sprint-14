@@ -24,18 +24,10 @@ class LedgerTable {
   }
 
   /// Bulk save for syncing from cloud
-  static Future<void> saveAllFetchedLedgers(List<LedgerModel> ledgers) async {
-    final db = await LocalCacheManager.getDatabase();
-    Batch batch = db.batch();
-    for (var ledger in ledgers) {
-      batch.insert(
-        tableName,
-        ledger.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  static Future<void> saveAllFetchedLedgers(List<LedgerModel> ledgers) =>
+      LocalCacheManager.saveFromCloud(tableName, [
+        for (final row in ledgers) row.toJsonDb(),
+      ]);
 
   /// Saves or updates a single transaction
   static Future<void> saveSingleLedger(LedgerModel ledger) async {

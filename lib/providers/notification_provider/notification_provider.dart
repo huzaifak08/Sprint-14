@@ -214,8 +214,9 @@ class NotificationNotifier extends _$NotificationNotifier {
         dev.log(
           "Synchronization sequence failed for notification node [${notification.id}]: $e",
         );
-        await NotificationTable.saveNotification(
-          notification.copyWith(lastSyncAttempt: DateTime.now()),
+        await LocalCacheManager.markSyncFailed(
+          NotificationTable.tableName,
+          notification.id,
         );
       }
     }

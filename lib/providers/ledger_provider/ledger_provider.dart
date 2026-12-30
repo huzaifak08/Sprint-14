@@ -55,7 +55,7 @@ class LedgerNotifier extends _$LedgerNotifier {
       );
 
       await LedgerTable.saveAllFetchedLedgers(result.toSave);
-      await LocalCacheManager.deleteByIds(
+      await LocalCacheManager.removeSynced(
         LedgerTable.tableName,
         result.toRemove,
       );
@@ -189,8 +189,9 @@ class LedgerNotifier extends _$LedgerNotifier {
           );
           if (marked) _setSyncedInState(ledger.id);
         } else {
-          await LedgerTable.saveSingleLedger(
-            ledger.copyWith(lastSyncAttempt: DateTime.now()),
+          await LocalCacheManager.markSyncFailed(
+            LedgerTable.tableName,
+            ledger.id!,
           );
         }
       } catch (e) {
@@ -198,8 +199,9 @@ class LedgerNotifier extends _$LedgerNotifier {
           "Outbound sync failed for ledger ${ledger.id}: $e",
           name: "LedgerProvider",
         );
-        await LedgerTable.saveSingleLedger(
-          ledger.copyWith(lastSyncAttempt: DateTime.now()),
+        await LocalCacheManager.markSyncFailed(
+          LedgerTable.tableName,
+          ledger.id!,
         );
       }
     }

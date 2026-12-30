@@ -42,6 +42,10 @@ very moment a sync ended could be missing, old or back in the list until the
 next refresh. Expenses, ledger, projects and events now save before they show,
 as sales do, and a sync shows what's in the cache at its end
 (`test/providers/save_before_show_test.dart`).
+Also fixed there: an edit made while a sync was storing its cloud copies, or
+while its upload failed, could be overwritten by the older copy. Cloud copies
+now go through `LocalCacheManager.saveFromCloud`, which never touches rows with
+changes to upload.
 
 ## Testing
 

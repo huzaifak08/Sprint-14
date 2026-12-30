@@ -54,18 +54,9 @@ class NotificationTable {
   /// Batches network incoming feeds cleanly down into SQLite frames
   static Future<void> saveAllFetchedNotifications(
     List<NotificationModel> notifications,
-  ) async {
-    final db = await LocalCacheManager.getDatabase();
-    final batch = db.batch();
-    for (var n in notifications) {
-      batch.insert(
-        tableName,
-        n.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  ) => LocalCacheManager.saveFromCloud(tableName, [
+    for (final row in notifications) row.toJsonDb(),
+  ]);
 
   /// --- GET ALL NOTIFICATIONS FOR USER ---
   /// Excludes soft-deleted elements and returns chronologically ordered lists

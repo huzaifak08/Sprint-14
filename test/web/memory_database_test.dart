@@ -159,7 +159,7 @@ void main() {
         'sales',
         edited,
       );
-      await LocalCacheManager.deleteByIds('sales', ['s8', 'nope']);
+      await LocalCacheManager.removeSynced('sales', ['s8', 'nope']);
       await SaleTable.deleteByBusiness('b2');
       return [
         for (final s in await SaleTable.getBusinessSalesFromCache('b1')) s.id,
@@ -465,7 +465,10 @@ void main() {
       await ProjectTable.save(project(2, synced: false, deleted: true));
       // A cloud copy must not replace what isn't uploaded yet.
       await ProjectTable.saveFromCloud([project(1), project(2), project(4)]);
-      await ProjectTable.removeSynced(['p0', 'p1']);
+      await LocalCacheManager.removeSynced(ProjectTable.tableName, [
+        'p0',
+        'p1',
+      ]);
       await ProjectTable.hardDelete('p3');
       return [
         for (final p in await ParticipantTable.getBusinessParticipants(

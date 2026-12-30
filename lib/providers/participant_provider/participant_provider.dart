@@ -473,8 +473,9 @@ class ParticipantNotifier extends _$ParticipantNotifier {
         dev.log(
           "Sync sequence failed for transaction ID [${participant.id}]: $e",
         );
-        await ParticipantTable.saveParticipant(
-          participant.copyWith(lastSyncAttempt: DateTime.now()),
+        await LocalCacheManager.markSyncFailed(
+          ParticipantTable.tableName,
+          participant.id,
         );
       }
     }

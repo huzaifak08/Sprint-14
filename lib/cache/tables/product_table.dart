@@ -117,18 +117,10 @@ class ProductTable {
   }
 
   /// Saves a list of products using a batch for high performance
-  static Future<void> saveAllProducts(List<ProductModel> products) async {
-    final db = await LocalCacheManager.getDatabase();
-    Batch batch = db.batch();
-    for (var product in products) {
-      batch.insert(
-        tableName,
-        product.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  static Future<void> saveAllProducts(List<ProductModel> products) =>
+      LocalCacheManager.saveFromCloud(tableName, [
+        for (final row in products) row.toJsonDb(),
+      ]);
 
   /// Fetches all non-deleted products for a business
   static Future<List<ProductModel>> getAllProducts(String businessId) async {

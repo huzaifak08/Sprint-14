@@ -242,17 +242,50 @@ class LocalCacheManager {
     return true;
   }
 
-  /// Hard-deletes the rows of [table] whose id is in [ids].
-  static Future<void> deleteByIds(
+  /// Notes that the upload of a row failed. Nothing else of the row changes,
+  /// so an edit made during the upload stays and goes up on the next pass.
+  static Future<void> markSyncFailed(String table, String id) async {
+    final db = await getDatabase();
+    await db.update(
+      table,
+      {'lastSyncAttempt': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Writes cloud copies ([rows]) without ever replacing a row that has
+  /// pending local changes, even one edited after the merge was computed:
+  /// the update only touches synced rows and the insert skips existing ones.
+  static Future<void> saveFromCloud(
     String table,
-    List<String> ids, {
-    String idColumn = 'id',
-  }) async {
+    List<Map<String, Object?>> rows,
+  ) async {
+    if (rows.isEmpty) return;
+    final db = await getDatabase();
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final row in rows) {
+        batch.update(
+          table,
+          row,
+          where: 'id = ? AND isSynced = 1',
+          whereArgs: [row['id']],
+        );
+        batch.insert(table, row, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// Removes rows that were deleted in the cloud. Only synced ones, so a row
+  /// edited locally in the meantime survives (and is uploaded again).
+  static Future<void> removeSynced(String table, List<String> ids) async {
     if (ids.isEmpty) return;
     final db = await getDatabase();
     final batch = db.batch();
     for (final id in ids) {
-      batch.delete(table, where: '$idColumn = ?', whereArgs: [id]);
+      batch.delete(table, where: 'id = ? AND isSynced = 1', whereArgs: [id]);
     }
     await batch.commit(noResult: true);
   }

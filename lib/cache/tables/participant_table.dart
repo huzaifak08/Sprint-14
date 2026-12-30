@@ -64,18 +64,9 @@ class ParticipantTable {
   /// Locks down database batching when downloading all shop staff from Firestore
   static Future<void> saveAllFetchedParticipants(
     List<ParticipantModel> participants,
-  ) async {
-    final db = await LocalCacheManager.getDatabase();
-    final batch = db.batch();
-    for (var p in participants) {
-      batch.insert(
-        tableName,
-        p.toJsonDb(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
-  }
+  ) => LocalCacheManager.saveFromCloud(tableName, [
+    for (final row in participants) row.toJsonDb(),
+  ]);
 
   /// --- GET ALL ACTIVE PARTICIPANTS FOR A BUSINESS ---
   /// Excludes soft-deleted elements and can optionally filter for active staff only

@@ -90,7 +90,7 @@ class ProductNotifier extends _$ProductNotifier {
       );
 
       await ProductTable.saveAllProducts(result.toSave);
-      await LocalCacheManager.deleteByIds(
+      await LocalCacheManager.removeSynced(
         ProductTable.tableName,
         result.toRemove,
       );

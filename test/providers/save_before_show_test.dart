@@ -26,7 +26,8 @@ import 'package:digital_munshi/providers/ledger_provider/ledger_provider.dart';
 import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 
 /// A change on this device must stay in the list, also when a sync ends at
-/// that very moment and replaces the list with what's in the cache.
+/// that very moment and replaces the list with what's in the cache. And it must
+/// stay in the cache, also when a sync that began earlier stores its copy.
 
 final _day = DateTime(2026);
 
@@ -359,5 +360,124 @@ void main() {
     final deleting = container.read(list.notifier).deleteTransaction('old');
     expect(container.read(list).value, isEmpty);
     await deleting;
+  });
+
+  group('a cloud copy read before an edit', () {
+    // Each saves an edit and then the older copy from the cloud.
+    final edits = <String, Future<Object> Function()>{
+      ExpenseTable.tableName: () async {
+        await ExpenseTable.saveSingleExpense(
+          _expense('old', 2).copyWith(isSynced: false),
+        );
+        await ExpenseTable.saveAllFetchedExpenses([
+          _expense('old'),
+          _expense('cloud'),
+        ]);
+        return [
+          for (final e in await ExpenseTable.getAllExpensesFromCache('b1'))
+            (e.id, e.amount),
+        ];
+      },
+      LedgerTable.tableName: () async {
+        await LedgerTable.saveSingleLedger(
+          _entry('old', 2).copyWith(isSynced: false),
+        );
+        await LedgerTable.saveAllFetchedLedgers([
+          _entry('old'),
+          _entry('cloud'),
+        ]);
+        return [
+          for (final l in await LedgerTable.getAllLedgersFromCache())
+            (l.id, l.amount),
+        ];
+      },
+      EventLedgerTable.tableName: () async {
+        await EventLedgerTable.saveSingleLedger(
+          _event('old', 'B').copyWith(isSynced: false),
+        );
+        await EventLedgerTable.saveAllLedgers([_event('old'), _event('cloud')]);
+        return [
+          for (final e in await EventLedgerTable.getActiveLedgers())
+            (e.id, e.title == 'B' ? 2.0 : 1.0),
+        ];
+      },
+      EventTransactionTable.tableName: () async {
+        await EventTransactionTable.saveSingleTransaction(
+          _transaction('old', 2).copyWith(isSynced: false),
+        );
+        await EventTransactionTable.saveAllTransactions([
+          _transaction('old'),
+          _transaction('cloud'),
+        ]);
+        return [
+          for (final t
+              in await EventTransactionTable.getActiveEventTransactions('e1'))
+            (t.id, t.totalAmount),
+        ];
+      },
+      EventParticipantTable.tableName: () async {
+        await EventParticipantTable.saveParticipant(
+          _member('old', 'B').copyWith(isSynced: false),
+        );
+        await EventParticipantTable.saveAllParticipants([
+          _member('old'),
+          _member('cloud'),
+        ]);
+        return [
+          for (final p in await EventParticipantTable.getParticipantsByEvent(
+            'e1',
+          ))
+            (p.id, p.displayName == 'B' ? 2.0 : 1.0),
+        ];
+      },
+    };
+    edits.forEach((table, edit) {
+      test("doesn't replace or remove it in $table", () async {
+        final expected = unorderedEquals([('old', 2.0), ('cloud', 1.0)]);
+        expect(await edit(), expected);
+        // The cloud copy is synced, so it goes; the edit stays.
+        await LocalCacheManager.removeSynced(table, ['old', 'cloud']);
+        final left = await LocalCacheManager.queryAllRows(table);
+        expect(left.map((r) => r['id']), ['old']);
+      });
+    });
+
+    test('works on every table with changes to upload', () async {
+      final db = await LocalCacheManager.getDatabase();
+      final tables = [
+        for (final t in await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table'",
+        ))
+          t['name'] as String,
+      ];
+      for (final table in tables) {
+        final columns = await db.rawQuery('PRAGMA table_info($table)');
+        final names = {for (final c in columns) c['name']};
+        if (!names.containsAll({'id', 'isSynced'})) continue;
+        Map<String, Object?> row(int synced, String text) => {
+          for (final c in columns)
+            c['name'] as String: switch (c['name']) {
+              'id' => 'x',
+              'isSynced' => synced,
+              _ => c['type'] == 'TEXT' ? text : 0,
+            },
+        };
+        final edit = row(0, 'edit');
+        await db.insert(table, edit);
+        await LocalCacheManager.saveFromCloud(table, [row(1, 'cloud')]);
+        final kept = await db.query(table, where: "id = 'x'");
+        expect(kept, [edit], reason: table);
+      }
+    });
+  });
+
+  test('a failed upload keeps an edit made meanwhile', () async {
+    await LedgerTable.saveSingleLedger(
+      _entry('old', 2).copyWith(isSynced: false),
+    );
+    await LocalCacheManager.markSyncFailed(LedgerTable.tableName, 'old');
+    final left = await LedgerTable.getUnsyncedLedgers();
+    expect(left.single.amount, 2);
+    expect(left.single.lastSyncAttempt, isNotNull);
   });
 }

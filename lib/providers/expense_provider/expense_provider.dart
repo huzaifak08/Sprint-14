@@ -67,7 +67,7 @@ class ExpenseNotifier extends _$ExpenseNotifier {
       );
 
       await ExpenseTable.saveAllFetchedExpenses(result.toSave);
-      await LocalCacheManager.deleteByIds(
+      await LocalCacheManager.removeSynced(
         ExpenseTable.tableName,
         result.toRemove,
       );

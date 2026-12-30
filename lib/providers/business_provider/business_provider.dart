@@ -89,7 +89,7 @@ class BusinessNotifier extends _$BusinessNotifier {
 
       // 3. Update SQLite and Riverpod state
       await BusinessTable.saveAllFetchedBusinesses(result.toSave);
-      await LocalCacheManager.deleteByIds(
+      await LocalCacheManager.removeSynced(
         BusinessTable.tableName,
         result.toRemove,
       );

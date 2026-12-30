@@ -70,7 +70,7 @@ class EventLedgerNotifier extends _$EventLedgerNotifier {
       );
 
       await EventLedgerTable.saveAllLedgers(result.toSave);
-      await LocalCacheManager.deleteByIds(
+      await LocalCacheManager.removeSynced(
         EventLedgerTable.tableName,
         result.toRemove,
       );
