@@ -10,7 +10,7 @@ name: Web
 on:
   push:
     branches:
-      - staging-ai-db58x7
+      - staging-ai
     paths-ignore:
       - "**.md"
       - "apps/windows/**"

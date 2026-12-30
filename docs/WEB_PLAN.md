@@ -98,7 +98,7 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
   `test/web/`. `lib/main.dart` and the Android build are untouched.
 - `firebase.web.json` holds the Hosting config, apart from `firebase.json`, so
   a plain `firebase deploy` from the owner's PC never publishes the website.
-- `.github/workflows/web.yml`: every push to `staging-ai-db58x7` is analyzed,
+- `.github/workflows/web.yml`: every push to `staging-ai` is analyzed,
   tested, built and deployed to one fixed preview channel (`preview`). It goes
   live only when the pushed commit's message starts with `publish web:`. Use
   that only after the owner says "publish".
