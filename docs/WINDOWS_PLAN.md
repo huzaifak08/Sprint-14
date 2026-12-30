@@ -57,6 +57,9 @@ own, because GitHub's "latest" one is always Android's. A commit that starts wit
 build it. Windows Firewall asks nothing, because the app never waits for
 connections from outside.
 
+The owner approved the public release on 30 Dec 2026: anyone with the link can
+download the installer, but needs an account to sign in.
+
 ## Development plan
 
 | Stage | What | Status |
@@ -72,9 +75,7 @@ Needed from the owner, none of it blocking stage 1:
 1. A "Desktop app" OAuth client in Google Cloud. Its id goes in the GitHub
    variable `GOOGLE_DESKTOP_CLIENT_ID`, its secret in the GitHub secret
    `GOOGLE_DESKTOP_CLIENT_SECRET`.
-2. The first "publish windows:". Updates come from the public GitHub release
-   `windows`, as Raza's do, so anyone with the link can download the installer.
-3. Whether to pay for a signing certificate. Without one, Windows warns about an
+2. Whether to pay for a signing certificate. Without one, Windows warns about an
    unknown publisher at installation.
 
 ## Step 1: trial (30 Dec 2026)
