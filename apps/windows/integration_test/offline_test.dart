@@ -140,16 +140,10 @@ void main() {
     await until(
       tester,
       'a wrong password is refused in words',
-      () async =>
-          find
-                  .textContaining(RegExp('password', caseSensitive: false))
-                  .evaluate()
-                  .length >
-              2 ||
-          find
-              .textContaining(RegExp('incorrect', caseSensitive: false))
-              .evaluate()
-              .isNotEmpty,
+      () async => find
+          .textContaining('Incorrect email or password')
+          .evaluate()
+          .isNotEmpty,
     );
     expect(FirebaseAuth.instance.currentUser, isNull);
 
