@@ -88,6 +88,9 @@ jobs:
           $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
           [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
           $picture.Save("$pwd\build\first-page.png")
+          $small = New-Object System.Drawing.Bitmap $picture, 640, ([int](640 * $screen.Height / $screen.Width))
+          $small.Save("$pwd\build\small.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          "PICTURE " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\build\small.jpg"))
           if ($app.HasExited) { throw "The app closed by itself: $($app.ExitCode)" }
           Stop-Process $app
 
@@ -153,11 +156,15 @@ jobs:
           New-ItemProperty $key DumpType -Value 2 -PropertyType DWord | Out-Null
       - name: Save many entries
         run: bash integration_test/run.sh 3
+      - name: The offline test's first half, again and again
+        run: for i in 1 2 3 4 5 6; do echo "TIME $i"; bash integration_test/run.sh 1; done
       - name: Where it crashed
         if: failure()
         shell: pwsh
         run: |
           Start-Sleep 10
+          Get-ChildItem C:\crashes -ErrorAction SilentlyContinue
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
           foreach ($dump in Get-ChildItem C:\crashes -Filter *.dmp -ErrorAction SilentlyContinue) {
             & "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe" -z $dump.FullName -y build\windows\x64\runner\Debug -lines -c '.ecxr; kn 40; ~*kn 25; q'
           }

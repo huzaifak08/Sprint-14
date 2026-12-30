@@ -56,6 +56,8 @@ void main() {
       Cloud.firestorePort,
     );
     if (!connection.online) await goOnline(false);
+    // Left over from an earlier test on this PC.
+    if (_run != 2) await FirebaseAuth.instance.signOut();
   }
 
   /// Keeps the app running until [ready].
@@ -169,6 +171,7 @@ void main() {
     for (final button in ['Record sale', 'Add expense']) {
       await tester.tap(find.text(button).first);
       await tester.pumpAndSettle();
+      debugPrint('OPEN $button');
       expect(tester.takeException(), isNull);
       Navigator.of(
         tester.element(find.text('Digital Munshi · Windows trial')),
@@ -178,7 +181,9 @@ void main() {
     }
 
     // Saving online.
+    debugPrint('SAVE sale');
     await addSale('Online sale');
+    debugPrint('SAVE expense');
     await addExpense('Online tea');
     await until(
       tester,
