@@ -289,23 +289,26 @@ class _Search extends StatelessWidget {
     final what = shell.section == WebSection.dashboard
         ? 'Search'
         : 'Search ${shell.section.label.toLowerCase()}';
-    return SizedBox(
-      height: 42,
-      child: TextField(
-        controller: controller,
-        focusNode: shell.searchFocus,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: DesktopExtras.withKey(what, 'Ctrl+F'),
-          prefixIcon: const Icon(Icons.search_rounded, size: 20),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  onPressed: controller.clear,
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    return Tooltip(
+      message: DesktopExtras.app == null ? '' : 'Ctrl+F',
+      child: SizedBox(
+        height: 42,
+        child: TextField(
+          controller: controller,
+          focusNode: shell.searchFocus,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: what,
+            prefixIcon: const Icon(Icons.search_rounded, size: 20),
+            suffixIcon: controller.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    onPressed: controller.clear,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          ),
         ),
       ),
     );

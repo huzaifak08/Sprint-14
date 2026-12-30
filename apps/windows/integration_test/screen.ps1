@@ -1,6 +1,9 @@
 # Puts a picture of the lower right of the screen in the log, for
-# notifications: a test's own pictures only have the app.
+# notifications: a test's own pictures only have the app. Opens Windows' list of
+# them, because GitHub's PCs have "Do not disturb" on.
 param([Parameter(Mandatory)][string]$Name)
+Start-Process 'ms-actioncenter:'
+Start-Sleep 4
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $picture = New-Object System.Drawing.Bitmap 600, 500
