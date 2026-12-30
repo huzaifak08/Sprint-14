@@ -9,7 +9,7 @@ name: Windows app
 # A pushed commit whose message starts with "publish windows:" also becomes the
 # newest version for everyone: installed apps offer it as an update. When the
 # app itself has nothing to change, change the next line in that commit.
-# Last: first version, with the update icon (30 Dec 2026)
+# Last: the first version, with the update icon (30 Dec 2026)
 on:
   push:
     branches:

@@ -21,9 +21,13 @@ $site = New-Item -ItemType Directory -Force build\update-site
 Copy-Item build\digital-munshi-setup.exe "$site\digital-munshi-setup-$Version.exe"
 $hash = (Get-FileHash build\digital-munshi-setup.exe).Hash.ToLower()
 @{ version = $Version; sha256 = $hash } | ConvertTo-Json | Set-Content "$site\update.json"
-$server = Start-Process -PassThru python "-m http.server 8123 --bind 127.0.0.1 --directory `"$site`""
+$log = "$pwd\build\update-site.log"
+$server = Start-Process -PassThru -RedirectStandardError $log python "-m http.server 8123 --bind 127.0.0.1 --directory `"$site`""
 
 try {
+  # The app looks as soon as it opens, so the server must answer by then.
+  $answer = Invoke-RestMethod http://localhost:8123/update.json -MaximumRetryCount 30 -RetryIntervalSec 1
+  if ($answer.version -ne $Version) { throw "The server offers $($answer.version)" }
   Copy-Item build\old-app.so $code
   $old = Start-Process -PassThru "$folder\digital_munshi.exe"
   Start-Sleep 20
@@ -60,4 +64,6 @@ try {
   Stop-Process -Name digital_munshi
 } finally {
   Stop-Process $server
+  'What the app asked for, after this test itself:'
+  Get-Content $log
 }
