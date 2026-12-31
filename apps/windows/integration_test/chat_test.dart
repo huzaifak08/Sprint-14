@@ -272,6 +272,32 @@ void main() {
     print(
       'OK DIAG catch up: ${await sync.catchUp(cloud.chatId).then((_) => 'done').timeout(const Duration(seconds: 10), onTimeout: () => 'hangs')}',
     );
+    final all = await messages
+        .where(
+          'updatedAt',
+          isGreaterThanOrEqualTo: Timestamp.fromMillisecondsSinceEpoch(
+            stored.cursor,
+          ),
+        )
+        .orderBy('updatedAt')
+        .limit(ChatSync.batch)
+        .get();
+    for (final d in all.docs) {
+      try {
+        final n = await store
+            .ingest(cloud.chatId, [(id: d.id, data: d.data())])
+            .timeout(const Duration(seconds: 5));
+        // ignore: avoid_print
+        print(
+          'OK DIAG stored ${d['type']} $n waiting=${d.metadata.hasPendingWrites}',
+        );
+      } catch (e, st) {
+        // ignore: avoid_print
+        print(
+          'OK DIAG stored ${d['type']} $e ${'$st'.split('\n').take(6).join(' ')}',
+        );
+      }
+    }
     await tester.pump(const Duration(seconds: 2));
     await look('after catch up');
     final shown = await notificationsShown('message');

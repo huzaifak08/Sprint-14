@@ -310,6 +310,8 @@ class ChatSync {
     }
     final f = _catchUp(chatId)
         .catchError((Object e) {
+          // ignore: avoid_print
+          print('OK DIAG not fetched: $e');
           dev.log('Chat $chatId not fetched: $e', name: 'ChatSync');
         })
         .whenComplete(() {
