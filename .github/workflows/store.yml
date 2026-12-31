@@ -5,7 +5,7 @@ name: Microsoft Store
 #
 # When this file itself is pushed, it sends nothing: it only checks the sign-in
 # and shows how far the newest version is. Change the next line for that.
-# Last check: set up (31 Dec 2026)
+# Last check: the secrets are added (31 Dec 2026)
 #
 # apps/windows/store/LISTING.md says how to get the secrets.
 on:
