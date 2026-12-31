@@ -16,6 +16,7 @@ import 'package:digital_munshi/services/chat_photo_service.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_video_service.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
+import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi_windows/start/start_app.dart';
 
@@ -43,6 +44,8 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), Cloud.password);
     await tester.tap(find.text('SIGN IN'));
     await untilWords(tester, 'Web test');
+    // As with someone at the PC: other windows can be in front here.
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
 
     // The menu counts it; the list beside the conversation opens it.
     await until(
@@ -58,7 +61,12 @@ void main() {
     await until(
       tester,
       'the conversation is open beside the list',
-      () async => find.text('Is the shirt in stock?').evaluate().length == 2,
+      () async => bubble('Is the shirt in stock?').evaluate().isNotEmpty,
+    );
+    await until(
+      tester,
+      'it counts as read',
+      () async => find.byType(Badge).evaluate().isEmpty,
     );
     expect(find.byType(BackButton), findsNothing);
 
@@ -85,7 +93,11 @@ void main() {
     final text = await sent('text');
     expect((text['text'] as Map)['stringValue'], startsWith('Yes, 5 left'));
     await cloud.saraSays('m2', 'Send me a photo please');
-    await untilShown(tester, 'Send me a photo please');
+    await until(
+      tester,
+      'her answer appears',
+      () async => bubble('Send me a photo please').evaluate().isNotEmpty,
+    );
 
     // Everything else that can be sent.
     final service = read<ChatService>(chatServiceProvider);
@@ -211,6 +223,12 @@ void main() {
     await Process.run('taskkill', ['/im', 'notepad.exe', '/f']);
   });
 }
+
+/// A message in the conversation, not in the list beside it.
+Finder bubble(String text) => find.descendant(
+  of: find.byType(ChatView),
+  matching: find.textContaining(text, findRichText: true),
+);
 
 extension on String {
   String get absolute => File(this).absolute.path;

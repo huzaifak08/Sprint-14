@@ -52,8 +52,6 @@ abstract final class WindowsChat {
     List<ChatArrival> arrivals,
   ) async {
     final chats = container.read(chatsProvider).value ?? const [];
-    final inFront =
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     final news = worthAnnouncing(
       arrivals,
       me: me,
@@ -61,7 +59,7 @@ abstract final class WindowsChat {
       quiet: {
         for (final c in chats)
           if (c.isMutedFor(me)) c.id,
-        if (inFront) ?ChatPresence.openChatId,
+        ?ChatPresence.openChatId, // on screen, with the window in front
       },
     );
     for (final (:chatId, :message) in news) {
