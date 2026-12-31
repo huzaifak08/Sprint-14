@@ -87,6 +87,9 @@ Different from the website, because a PC app has to be:
   then on it keeps its own history, per account, like a phone. "Delete for me"
   and "Clear chat" count for this PC only.
 - Windows has no push messages: new ones are announced only while the app runs.
+- A phone doesn't fetch a new message of a closed chat until it's opened: a time
+  is read wrongly in `ChatSync._catchUp`. Fixed here only (31 Dec 2026), because
+  the phone app may change only with the owner's yes.
 - Not here: calls, the camera, the backup on Google Drive. Voice messages stop at
   6 minutes, because a PC's recording is bigger and 5 MB is the limit.
 - `video_compress` has no Windows side, so `media_tools.cpp` answers its channel
