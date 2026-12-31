@@ -325,10 +325,14 @@ class ChatSync {
   Future<void> _catchUp(String chatId) async {
     final thread = _server[chatId];
     if (thread == null || _closed) return;
+    // ignore: avoid_print
+    print('OK DIAG sync start closed=$_closed');
     final st = await store.chat(chatId);
     if (st == null) return;
     await _confirmMine(chatId);
     final changed = chatMillis(thread.changedAt);
+    // ignore: avoid_print
+    print('OK DIAG sync changed=$changed cursor=${st.cursor} synced=${st.synced}');
     if (st.synced && (changed == null || changed <= st.cursor)) {
       _markCaughtUp(chatId);
       return;
@@ -341,6 +345,8 @@ class ChatSync {
     var complete = true;
 
     Future<int> take(QuerySnapshot<Map<String, dynamic>> snap) async {
+      // ignore: avoid_print
+      print('OK DIAG sync got ${snap.docs.map((d) => '${d.id.length > 8 ? d.id.substring(0, 8) : d.id}:${d.metadata.hasPendingWrites}').toList()} cache=${snap.metadata.isFromCache}');
       final docs = [
         for (final d in snap.docs)
           if (!d.metadata.hasPendingWrites) (id: d.id, data: d.data()),
