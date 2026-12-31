@@ -14,8 +14,8 @@ in Partner Center, under Product management > Product identity. Never change the
 ## Availability
 
 - **Markets:** all. **Price:** free.
-- **Visibility:** *Private audience*, a group with the Microsoft account emails of the team. It can
-  become public later, but a public app can't become private.
+- **Visibility:** public, and discoverable in the Store, as Raza. Anyone can install it, but needs an
+  account to sign in.
 
 ## Properties
 

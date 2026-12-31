@@ -126,6 +126,7 @@ package from the same build as the installer's.
 - The app knows that it is the Store's copy by the `AppxManifest.xml` next to it
   (`store_copy.dart`). Then `StoreUpdates` replaces `InstallerUpdates`: Windows
   looks, asks and installs (`store_updates.cpp`).
+- Public in the Store, the owner's choice (31 Dec 2026).
 - Versions start with 1.0 since then, because the Store takes none that start
   with 0.
 - A reminder's click has an id of its own there, so both copies can be on one PC.
