@@ -163,6 +163,7 @@ jobs:
         timeout-minutes: 10
         run: integration_test/store.ps1 build\digital-munshi-setup.exe build\digital-munshi-store.msix
       - name: Microsoft's own checks
+        if: ${{ !cancelled() }}
         shell: powershell
         timeout-minutes: 15
         run: integration_test/certify.ps1 build\digital-munshi-store.msix
