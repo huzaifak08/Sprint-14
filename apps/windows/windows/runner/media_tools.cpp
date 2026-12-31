@@ -184,14 +184,14 @@ EncodableValue MakeSmall(const std::wstring& path,
   wchar_t temp[MAX_PATH + 1];
   GetTempPathW(MAX_PATH + 1, temp);
   const auto folder = StorageFolder::GetFolderFromPathAsync(temp).get();
-  const auto small =
+  const auto copy =
       folder
           .CreateFileAsync(L"digital-munshi-video.mp4",
                            CreationCollisionOption::GenerateUniqueName)
           .get();
   try {
     const auto rendering = composition.RenderToFileAsync(
-        small, MediaTrimmingPreference::Precise, profile);
+        copy, MediaTrimmingPreference::Precise, profile);
     rendering.Progress(
         [on_progress](const auto&, double percent) { on_progress(percent); });
     {
@@ -202,9 +202,9 @@ EncodableValue MakeSmall(const std::wstring& path,
     if (failure != TranscodeFailureReason::None) {
       throw winrt::hresult_error(E_FAIL, L"The video can't be converted");
     }
-    return Describe(Look(std::wstring(small.Path())));
+    return Describe(Look(std::wstring(copy.Path())));
   } catch (const winrt::hresult_error&) {
-    DeleteFileW(small.Path().c_str());
+    DeleteFileW(copy.Path().c_str());
     throw;
   }
 }
