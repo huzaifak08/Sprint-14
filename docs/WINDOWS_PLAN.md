@@ -129,6 +129,9 @@ package from the same build as the installer's.
 - Versions start with 1.0 since then, because the Store takes none that start
   with 0.
 - A reminder's click has an id of its own there, so both copies can be on one PC.
+- On a PC with the installer's version, the Store's copy goes on with that
+  version's data. On a clean PC its data is in the package's own folder, and goes
+  when it is uninstalled.
 - Without the Google key a build has no Google button.
 - Tests: the workflow's job `store` installs the package next to the installer's
   copy and runs Microsoft's own certification kit. An update from the Store can
