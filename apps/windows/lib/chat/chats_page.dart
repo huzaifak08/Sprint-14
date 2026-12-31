@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:digital_munshi/views/chat_views/chats_view.dart';
@@ -96,9 +95,8 @@ class _Pane extends StatelessWidget {
   const _Pane({required this.pages, this.onClosed});
 
   @override
-  Widget build(BuildContext context) => GlassBlur(
+  Widget build(BuildContext context) => ClipRRect(
     borderRadius: const BorderRadius.all(Radius.circular(20)),
-    overContent: false,
     child: LayoutBuilder(
       builder: (context, pane) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
@@ -161,10 +159,11 @@ class UnreadChats extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final count = ref.watch(chatUnreadCountProvider);
     if (count == 0) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
     return Badge(
       label: Text(count > 99 ? '99+' : '$count'),
-      backgroundColor: const Color(0xFF0A84FF),
-      textColor: Colors.white,
+      backgroundColor: colors.primary,
+      textColor: colors.onPrimary,
     );
   }
 }

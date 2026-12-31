@@ -149,20 +149,11 @@ class _WebSignInPageState extends State<WebSignInPage> {
                 onPressed: idle ? _signIn : null,
               ),
               const AuthOrDivider(),
-              // The button tints itself with `surface`, which is see-through
-              // white in the glass theme and would hide its white label.
-              Theme(
-                data: theme.copyWith(
-                  colorScheme: theme.colorScheme.copyWith(
-                    surface: const Color(0xFF2A2A33),
-                  ),
-                ),
-                child: GoogleSignInButton(
-                  loading: _busy == _Busy.google,
-                  onPressed: idle
-                      ? () => _run(_Busy.google, widget.auth.signInWithGoogle)
-                      : null,
-                ),
+              GoogleSignInButton(
+                loading: _busy == _Busy.google,
+                onPressed: idle
+                    ? () => _run(_Busy.google, widget.auth.signInWithGoogle)
+                    : null,
               ),
               const SizedBox(height: 20),
               Text(

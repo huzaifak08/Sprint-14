@@ -24,7 +24,7 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 
 ### UI
 - Professional desktop dashboard in the app's existing theme: same colours,
-  fonts and Glass style, with light blur (blur is slow in browsers). Layouts
+  fonts and dark style (first Glass, dark since 31 Dec 2026). Layouts
   and widgets can change for web.
 - Left sidebar. Top bar with business switcher, date range and search.
 - Dashboard: cards for sales, profit, expenses and stock, charts below.
@@ -111,7 +111,8 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - Sign-in only, no sign-up on web. A Google account that is new to the app is
   signed out again and told to start in the phone app (Firebase has created an
   empty login for it by then; no profile).
-- Opens in the Glass theme; light and dark can come later.
+- Uses the phone's dark theme, not Glass, which is slow in a big window (owner,
+  31 Dec 2026).
 - Stays signed in after the browser closes.
 
 ## Step 2: how it works (approved, built)

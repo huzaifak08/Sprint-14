@@ -61,10 +61,10 @@ Different from the website, because a PC app has to be:
 - No address bar. The window opens on the overview, maximized the first time and
   then as it was left. Opening the app twice shows the open window.
 
-**Speed:** the glass stands still here and is only tinted (`GlassEffects.live`).
-The phone's drifting light and real blur drew most of the window again about 25
-times a second. The chat test compares both on the same PC and prints `SPEED`
-lines; without a graphics card a frame went from about 160 ms to 28 ms.
+**Speed:** the website and the Windows app use the phone's dark theme (owner,
+31 Dec 2026: performance matters, the Glass theme doesn't). Glass blurred and
+redrew most of the window about 25 times a second. The chat test prints `SPEED`
+lines and checks that a resting page draws nothing.
 
 ## Extras
 

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_network_image.dart';
 import 'package:digital_munshi/helpers/constants.dart';
-import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/providers/current_user_provider/current_user_provider.dart';
 import 'package:digital_munshi/web/desktop_extras.dart';
@@ -104,9 +103,9 @@ class WebShell extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
-                  child: GlassBlur(
+                  child: Material(
+                    color: Theme.of(context).colorScheme.surface,
                     borderRadius: const BorderRadius.all(Radius.circular(20)),
-                    overContent: false,
                     child: SizedBox(width: 224, child: _Sidebar(shell: this)),
                   ),
                 ),
@@ -312,6 +311,11 @@ class _Search extends StatelessWidget {
                     icon: const Icon(Icons.close_rounded, size: 18),
                   ),
             contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            filled: true,
+            border: const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(14)),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
       ),

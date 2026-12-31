@@ -118,6 +118,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('stays fast: nothing is blurred, and it rests', (tester) async {
+    await openWeb(tester);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
   testWidgets('phones get the menu as a drawer', (tester) async {
     await openWeb(tester, size: const Size(390, 844));
     expect(find.text('Dashboard'), findsNothing);

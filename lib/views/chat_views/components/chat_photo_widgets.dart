@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_media.dart';
@@ -55,8 +54,9 @@ class ChatThumb extends StatelessWidget {
       height: double.infinity,
     );
     return ClipRect(
-      // Enlarged this much, it is soft without a blur too.
-      child: GlassEffects.live
+      // Behind every photo, so a blur slows scrolling on a PC. Enlarged this
+      // much, it is soft without one.
+      child: isPhoneApp
           ? ImageFiltered(
               imageFilter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
               child: preview,

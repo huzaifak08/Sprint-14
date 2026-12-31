@@ -345,7 +345,7 @@ Future<void> openWeb(
   await settle(tester);
 }
 
-/// The glass backdrop never settles, so pump a fixed time.
+/// Pumps a fixed time: loading spinners never settle.
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 200));

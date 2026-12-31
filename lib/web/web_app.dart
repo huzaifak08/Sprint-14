@@ -3,46 +3,31 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/helpers/constants.dart';
-import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/helpers/theme.dart';
 import 'package:digital_munshi/web/pages/web_account_page.dart';
 import 'package:digital_munshi/web/pages/web_home_page.dart';
 import 'package:digital_munshi/web/pages/web_sign_in_page.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 
-/// The Glass theme, with solid menus, drawer and date picker: on web nothing
-/// blurs the page behind them, so its text would show through.
-final _theme = glassTheme.copyWith(
-  // Some forms make this half see-through, which turned its white into grey.
-  colorScheme: glassTheme.colorScheme.copyWith(
-    surfaceContainerHighest: const Color(0xFF34343C),
-  ),
-  menuTheme: const MenuThemeData(
-    style: MenuStyle(
-      backgroundColor: WidgetStatePropertyAll(_solid),
-      surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-          side: BorderSide(color: Color(0x24FFFFFF)),
-        ),
-      ),
-    ),
-  ),
-  drawerTheme: const DrawerThemeData(backgroundColor: _solid),
-  datePickerTheme: glassTheme.datePickerTheme.copyWith(
-    backgroundColor: _solid,
-    rangePickerBackgroundColor: _solid,
-    rangePickerHeaderBackgroundColor: _solid,
+/// The phone app's dark theme. Not its Glass theme: that blurs and redraws
+/// most of the window all the time, too slow in a big one.
+final _theme = darkTheme.copyWith(
+  // Cards and menus in the same grey as everything else; the ones made from
+  // the seed colour are bluish.
+  colorScheme: darkTheme.colorScheme.copyWith(
+    surfaceContainerLow: const Color(0xFF1A1A1A),
+    surfaceContainer: const Color(0xFF1F1F1F),
+    surfaceContainerHigh: const Color(0xFF262626),
+    surfaceContainerHighest: const Color(0xFF303030),
   ),
   pageTransitionsTheme: PageTransitionsTheme(
     builders: {
-      for (final e in glassTheme.pageTransitionsTheme.builders.entries)
+      for (final e in darkTheme.pageTransitionsTheme.builders.entries)
         e.key: _WebPageTransitions(e.value),
     },
   ),
 );
-const _solid = Color(0xFF1C1C22);
 
 /// The web version of the app, which the Windows app shows too. Null [auth]:
 /// it couldn't start.
@@ -82,7 +67,9 @@ class WebApp extends StatelessWidget {
       navigatorKey: AppData.shared.navigatorKey,
       title: appName,
       theme: _theme,
-      builder: (context, child) => GlassBackground(child: child!),
+      // Beside pages that are narrower than the window.
+      builder: (context, child) =>
+          ColoredBox(color: _theme.scaffoldBackgroundColor, child: child),
       onGenerateInitialRoutes: (_) => [home()],
       onGenerateRoute: (_) => home(),
     );

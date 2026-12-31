@@ -103,7 +103,7 @@ class _Panel extends StatelessWidget {
     return SizedBox.fromSize(
       size: size,
       child: Material(
-        color: const Color(0xFF17171C),
+        color: Theme.of(context).scaffoldBackgroundColor,
         shape: full
             ? null
             : const Border(left: BorderSide(color: Color(0x24FFFFFF))),

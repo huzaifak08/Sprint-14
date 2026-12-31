@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:digital_munshi/helpers/glass_theme.dart';
 
-/// The glass card in the middle of the page that holds the sign-in and
+/// The card in the middle of the page that holds the sign-in and
 /// account pages. Fills the width on phones.
 class WebAuthPanel extends StatelessWidget {
   final Widget child;
@@ -19,7 +18,8 @@ class WebAuthPanel extends StatelessWidget {
             padding: EdgeInsets.all(narrow ? 16 : 32),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
-              child: GlassPane(
+              child: Material(
+                color: Theme.of(context).colorScheme.surface,
                 borderRadius: _radius,
                 child: Padding(
                   padding: EdgeInsets.all(narrow ? 22 : 36),

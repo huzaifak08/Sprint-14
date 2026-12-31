@@ -88,7 +88,7 @@ Future<void> _fill(WidgetTester tester, String email, String password) async {
   await tester.enterText(find.byType(TextFormField).at(1), password);
 }
 
-/// The glass backdrop never settles, so pump a fixed time.
+/// Pumps a fixed time: loading spinners never settle.
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(seconds: 1));

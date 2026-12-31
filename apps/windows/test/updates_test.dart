@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
-import 'package:digital_munshi/helpers/glass_theme.dart';
+import 'package:digital_munshi/helpers/theme.dart';
 import 'package:digital_munshi_windows/updates/update_button.dart';
 import 'package:digital_munshi_windows/updates/updates.dart';
 
@@ -88,7 +88,7 @@ void main() {
 
   Future<void> show(WidgetTester tester, Updates updates) => tester.pumpWidget(
     MaterialApp(
-      theme: glassTheme,
+      theme: darkTheme,
       navigatorKey: AppData.shared.navigatorKey,
       home: Scaffold(body: Center(child: UpdateButton(updates))),
     ),

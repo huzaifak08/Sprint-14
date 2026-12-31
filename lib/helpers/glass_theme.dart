@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:digital_munshi/helpers/app_platform.dart';
 
 /// The premium "Glass" theme, in the style of Apple's dark glass: panes of
 /// frosted glass floating over a near-black backdrop lit by slowly drifting
@@ -70,24 +69,12 @@ class GlassStyle extends ThemeExtension<GlassStyle> {
       t < 0.5 || other == null ? this : other;
 }
 
-/// Whether the glass is alive: drifting light and real blur. Not in the
-/// Windows app: every frame would blur most of a big window again, which made
-/// scrolling and hovering slow. There the light stands still and the glass is
-/// only tinted.
-abstract final class GlassEffects {
-  static bool get live => liveForTest ?? (kIsWeb || isPhoneApp);
-
-  @visibleForTesting
-  static bool? liveForTest;
-}
-
 bool isGlass(ThemeData theme) => theme.extension<GlassStyle>() != null;
 
 /// Clear until content scrolls under the bar, then graphite glass.
 final WidgetStateColor glassBarColor = WidgetStateColor.resolveWith(
-  (states) => states.contains(WidgetState.scrolledUnder)
-      ? (GlassEffects.live ? _bar : _sheet)
-      : Colors.transparent,
+  (states) =>
+      states.contains(WidgetState.scrolledUnder) ? _bar : Colors.transparent,
 );
 
 // =========================================================================
@@ -114,10 +101,6 @@ const _saturate180 = <double>[
 class GlassBlur extends StatelessWidget {
   final BorderRadius borderRadius;
   final Color tint;
-
-  /// Has more behind it than the backdrop, such as a list scrolling by. Where
-  /// nothing is blurred, that mustn't show through.
-  final bool overContent;
   final Widget child;
 
   const GlassBlur({
@@ -125,26 +108,24 @@ class GlassBlur extends StatelessWidget {
     required this.borderRadius,
     required this.child,
     this.tint = const Color(0xB81C1C22),
-    this.overContent = true,
   });
 
   @override
   Widget build(BuildContext context) {
     if (!isGlass(Theme.of(context))) return child;
-    final live = GlassEffects.live;
-    final pane = DecoratedBox(
-      decoration: BoxDecoration(
-        color: live || !overContent ? tint : tint.withValues(alpha: 0.95),
-        borderRadius: borderRadius,
-        border: Border.all(color: _white(0.14)),
-      ),
-      child: child,
-    );
     return ClipRRect(
       borderRadius: borderRadius,
-      child: live
-          ? BackdropFilter(filter: glassBlurFilter(24), child: pane)
-          : pane,
+      child: BackdropFilter(
+        filter: glassBlurFilter(24),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tint,
+            borderRadius: borderRadius,
+            border: Border.all(color: _white(0.14)),
+          ),
+          child: child,
+        ),
+      ),
     );
   }
 }
@@ -156,7 +137,7 @@ Color underBlur(ThemeData theme, Color normal) =>
 
 /// `flexibleSpace` for a pinned app bar: blurs the content scrolling under
 /// it in the glass theme; null (nothing) otherwise.
-Widget? glassBarBlur(ThemeData theme) => isGlass(theme) && GlassEffects.live
+Widget? glassBarBlur(ThemeData theme) => isGlass(theme)
     ? ClipRect(
         child: BackdropFilter(
           filter: glassBlurFilter(24),
@@ -173,12 +154,10 @@ Widget glassDialogBuilder(BuildContext context, Widget? child) {
     children: [
       // Unclipped, so it blurs the whole screen; fades in with the dialog.
       Positioned.fill(
-        child: GlassEffects.live
-            ? BackdropFilter(
-                filter: glassBlurFilter(18),
-                child: const SizedBox.expand(),
-              )
-            : const IgnorePointer(child: ColoredBox(color: Color(0x80000000))),
+        child: BackdropFilter(
+          filter: glassBlurFilter(18),
+          child: const SizedBox.expand(),
+        ),
       ),
       child!,
     ],
@@ -261,18 +240,6 @@ class _GlassPainter extends BoxPainter {
     final rect = offset & size;
     final rrect = d._shape(rect, config.textDirection);
 
-    if (GlassEffects.live) _paintShadow(canvas, rect, rrect);
-    canvas.drawRRect(rrect, Paint()..shader = _fill.createShader(rect));
-    canvas.drawRRect(
-      rrect.deflate(0.5),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..shader = _rim.createShader(rect),
-    );
-  }
-
-  void _paintShadow(Canvas canvas, Rect rect, RRect rrect) {
     // Shadow (CSS: 0 20px 50px -12px rgba(0,0,0,.55)), outside only.
     canvas.save();
     canvas.clipPath(
@@ -289,6 +256,15 @@ class _GlassPainter extends BoxPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24),
     );
     canvas.restore();
+
+    canvas.drawRRect(rrect, Paint()..shader = _fill.createShader(rect));
+    canvas.drawRRect(
+      rrect.deflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..shader = _rim.createShader(rect),
+    );
   }
 }
 
@@ -371,7 +347,6 @@ class _GlassBackgroundState extends State<GlassBackground>
     _wantsDrift =
         widget.animate &&
         widget.enter == null &&
-        GlassEffects.live &&
         !MediaQuery.disableAnimationsOf(context);
     _syncTimer();
   }
@@ -382,7 +357,6 @@ class _GlassBackgroundState extends State<GlassBackground>
     _wantsDrift =
         widget.animate &&
         widget.enter == null &&
-        GlassEffects.live &&
         !MediaQuery.disableAnimationsOf(context);
     _syncTimer();
   }
@@ -422,13 +396,7 @@ class _GlassBackgroundState extends State<GlassBackground>
       children: [
         RepaintBoundary(
           child: CustomPaint(
-            painter: _BackdropPainter(
-              _tick,
-              widget.enter,
-              widget.exit,
-              widget.animate && widget.enter == null,
-              MediaQuery.devicePixelRatioOf(context),
-            ),
+            painter: _BackdropPainter(_tick, widget.enter, widget.exit),
           ),
         ),
         widget.child,
@@ -512,43 +480,12 @@ class _BackdropPainter extends CustomPainter {
   final Listenable clock;
   final Animation<double>? enter;
   final Animation<double>? exit;
-
-  /// The one under the whole window, not a page's or a preview's.
-  final bool shared;
-
-  /// The screen's pixels per logical one.
-  final double pixels;
-  _BackdropPainter(this.clock, this.enter, this.exit, this.shared, this.pixels)
-    : super(
-        repaint: Listenable.merge([
-          clock,
-          _Grain.ready,
-          _StillBackdrop.ready,
-          ?enter,
-          ?exit,
-        ]),
-      );
+  _BackdropPainter(this.clock, this.enter, this.exit)
+    : super(repaint: Listenable.merge([clock, _Grain.ready, ?enter, ?exit]));
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!_isMoving(enter, exit)) return;
-    if (GlassEffects.live) {
-      _draw(canvas, size, DateTime.now().millisecondsSinceEpoch / 1000.0);
-    } else if (_StillBackdrop.of(shared ? size : null, pixels)
-        case final picture?) {
-      canvas.drawImageRect(
-        picture,
-        Offset.zero & Size(picture.width * 1.0, picture.height * 1.0),
-        Offset.zero & size,
-        Paint(),
-      );
-    } else {
-      _draw(canvas, size, 0);
-    }
-  }
-
-  /// [t]: seconds; everyone reads the same wall clock, so backdrops line up.
-  static void _draw(Canvas canvas, Size size, double t) {
     final rect = Offset.zero & size;
     canvas.drawRect(rect, Paint()..color = _bg);
 
@@ -568,6 +505,8 @@ class _BackdropPainter extends CustomPainter {
     );
 
     final vmax = math.max(size.width, size.height);
+    // Everyone reads the same wall clock, so backdrops line up.
+    final t = DateTime.now().millisecondsSinceEpoch / 1000.0;
     for (final orb in _orbs) {
       // Ease back and forth, like CSS `ease-in-out infinite alternate`.
       final phase = (t / orb.seconds) % 2;
@@ -620,60 +559,7 @@ class _BackdropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BackdropPainter old) =>
-      old.clock != clock ||
-      old.enter != enter ||
-      old.exit != exit ||
-      old.pixels != pixels;
-}
-
-/// The backdrop as one picture, drawn once per window size: gradients over a
-/// whole window are too slow to draw for every frame.
-class _StillBackdrop {
-  static final ready = ValueNotifier<int>(0);
-  static ui.Image? _picture;
-  static (int, int)? _wanted;
-  static bool _drawing = false;
-
-  /// Null until the first is there; stretched while a new size is drawn.
-  /// Without a [window] size, the one that is there.
-  static ui.Image? of(Size? window, double pixels) {
-    if (window == null || window.isEmpty) return _picture;
-    final wanted = (
-      (window.width * pixels).round(),
-      (window.height * pixels).round(),
-    );
-    if (_Grain.image != null && wanted != _wanted) {
-      _wanted = wanted;
-      if (!_drawing) unawaited(_draw());
-    }
-    return _picture;
-  }
-
-  static Future<void> _draw() async {
-    _drawing = true;
-    try {
-      (int, int)? done;
-      // The window may have been resized meanwhile.
-      while (done != _wanted) {
-        done = _wanted!;
-        final (width, height) = done;
-        final recorder = ui.PictureRecorder();
-        _BackdropPainter._draw(
-          Canvas(recorder),
-          Size(width.toDouble(), height.toDouble()),
-          0,
-        );
-        final drawing = recorder.endRecording();
-        final picture = await drawing.toImage(width, height);
-        drawing.dispose();
-        _picture?.dispose();
-        _picture = picture;
-        ready.value++;
-      }
-    } finally {
-      _drawing = false;
-    }
-  }
+      old.clock != clock || old.enter != enter || old.exit != exit;
 }
 
 /// A small tile of random grey noise, made once and tiled.

@@ -186,7 +186,7 @@ void main() {
       'many messages are there',
       () async => bubble('Message 29,').evaluate().isNotEmpty,
     );
-    await expectFast(tester, find.byType(ChatView));
+    await checkSpeed(tester, find.byType(ChatView));
 
     final id = (voice['id'] as Map)['stringValue'] as String;
     final message = ChatMessage.fromMap(id, {

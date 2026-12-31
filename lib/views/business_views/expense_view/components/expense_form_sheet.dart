@@ -277,15 +277,18 @@ class _ExpenseFormSheetState extends ConsumerState<ExpenseFormSheet> {
               ),
               const SizedBox(height: 16),
             ],
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.calendar_today_rounded),
-              title: Text(
-                DateFormat('EEEE, d MMM yyyy').format(selectedDate),
-                style: const TextStyle(fontWeight: FontWeight.bold),
+            Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_rounded),
+                title: Text(
+                  DateFormat('EEEE, d MMM yyyy').format(selectedDate),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                trailing: const Icon(Icons.edit_calendar_rounded),
+                onTap: _pickDate,
               ),
-              trailing: const Icon(Icons.edit_calendar_rounded),
-              onTap: _pickDate,
             ),
             const SizedBox(height: 12),
             TextField(
