@@ -119,13 +119,15 @@ download the installer, but needs an account to sign in.
 
 ## Microsoft Store
 
-Built on 31 Dec 2026, at the owner's request, not submitted yet.
+Built and submitted on 31 Dec 2026, at the owner's request.
 `apps/windows/store/LISTING.md` has everything to fill in, and `pack.sh` makes the
 package from the same build as the installer's.
 
 - The app knows that it is the Store's copy by the `AppxManifest.xml` next to it
   (`store_copy.dart`). Then `StoreUpdates` replaces `InstallerUpdates`: Windows
   looks, asks and installs (`store_updates.cpp`).
+- `publish windows:` sends a version to the Store too, once the `STORE_*` secrets
+  are set.
 - Public in the Store, the owner's choice (31 Dec 2026).
 - Versions start with 1.0 since then, because the Store takes none that start
   with 0.

@@ -1,7 +1,32 @@
 # Microsoft Store listing
 
-Everything to fill in at https://partner.microsoft.com/dashboard for the Windows app. Not submitted
-yet.
+Everything to fill in at https://partner.microsoft.com/dashboard for the Windows app. Store ID
+`9NZXJJRMGW5V`. First submitted on 31 December 2026, version 1.0.52.
+
+## Updates
+
+A commit that starts with `publish windows:` also sends its version to the Store
+(`.github/workflows/store.yml`), with the listing of the version before it. Microsoft then checks it,
+which can take a few days. While it still checks another version, the upload fails: use "Re-run failed
+jobs" on the run's page later. Without the secrets below nothing is sent.
+
+**Set up once.** The login in Partner Center from the owner's other app (Raza) works here too.
+
+1. Account settings > User management > Microsoft Entra applications: open that application, with the
+   role **Manager**, and add a new key for this repository. It is shown only once.
+2. In GitHub, this repository's Settings > Secrets and variables > Actions, add:
+
+| Secret | Value |
+| --- | --- |
+| `STORE_TENANT_ID` | Tenant ID, shown next to the application |
+| `STORE_CLIENT_ID` | Client ID of the application |
+| `STORE_CLIENT_SECRET` | The key |
+| `STORE_SELLER_ID` | Seller ID, in Account settings > Legal info > Developer |
+
+3. Push a change of `store.yml`: it checks the sign-in and sends nothing.
+
+The key expires. Then add a new one and replace `STORE_CLIENT_SECRET`. Never put these values in a file
+here or in a chat: with them, anyone can change the app in the Store.
 
 The package is `digital-munshi-store.msix`, under "Artifacts" on the page of a run of the workflow
 "Windows app". Nobody can install it before the Store has signed it.

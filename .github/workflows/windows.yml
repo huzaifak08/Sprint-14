@@ -7,7 +7,8 @@ name: Windows app
 # The installer is under "Artifacts" on the run's page (GitHub sign-in needed).
 #
 # A pushed commit whose message starts with "publish windows:" also becomes the
-# newest version for everyone: installed apps offer it as an update. When the
+# newest version for everyone: installed apps offer it as an update, and the
+# Microsoft Store gets it too. When the
 # app itself has nothing to change, change the next line in that commit.
 # Last: the dark theme, faster (31 Dec 2026)
 on:
@@ -240,6 +241,20 @@ jobs:
             --notes "Download and open the newest digital-munshi-setup. Windows may warn that the publisher is unknown, because the app is not signed: choose More info, then Run anyway."
           gh release upload windows "digital-munshi-setup-$version.exe" --clobber
           gh release upload windows update.json --clobber
+
+  # Fails while Microsoft still checks another version. Later, "Re-run failed
+  # jobs" on the run's page sends it again.
+  send_to_store:
+    if: startsWith(github.event.head_commit.message, 'publish windows:')
+    needs: publish
+    uses: ./.github/workflows/store.yml
+    with:
+      send: true
+    secrets:
+      STORE_TENANT_ID: ${{ secrets.STORE_TENANT_ID }}
+      STORE_SELLER_ID: ${{ secrets.STORE_SELLER_ID }}
+      STORE_CLIENT_ID: ${{ secrets.STORE_CLIENT_ID }}
+      STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
 
   # Firebase is a beta on Windows: looks for rare crashes, and says where.
   # Takes half an hour on four machines, so only when the pushed commit's

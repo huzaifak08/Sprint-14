@@ -1,0 +1,94 @@
+name: Microsoft Store
+
+# Sends the Windows app to the Microsoft Store as an update, with the listing
+# of the version before it. windows.yml calls this when it publishes.
+#
+# When this file itself is pushed, it sends nothing: it only checks the sign-in
+# and shows how far the newest version is. Change the next line for that.
+# Last check: set up (31 Dec 2026)
+#
+# apps/windows/store/LISTING.md says how to get the secrets.
+on:
+  push:
+    branches:
+      - staging-ai
+    paths:
+      - ".github/workflows/store.yml"
+  workflow_call:
+    inputs:
+      send:
+        type: boolean
+        required: true
+    secrets:
+      STORE_TENANT_ID:
+        required: false
+      STORE_SELLER_ID:
+        required: false
+      STORE_CLIENT_ID:
+        required: false
+      STORE_CLIENT_SECRET:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store
+  cancel-in-progress: false
+
+jobs:
+  store:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PRODUCT: 9NZXJJRMGW5V
+    steps:
+      - name: Look for the secrets
+        id: secrets
+        env:
+          READY: ${{ secrets.STORE_TENANT_ID != '' && secrets.STORE_SELLER_ID != '' && secrets.STORE_CLIENT_ID != '' && secrets.STORE_CLIENT_SECRET != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          if [ "$READY" != true ]; then
+            echo "::warning::Nothing was sent to the Store: its secrets are not set up yet. See apps/windows/store/LISTING.md."
+          fi
+
+      - uses: microsoft/setup-msstore-cli@3b2ec9136230357ce9abc02b9d056626fb248d3f # v1
+        if: steps.secrets.outputs.ready == 'true'
+
+      - name: Sign in
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          TENANT: ${{ secrets.STORE_TENANT_ID }}
+          SELLER: ${{ secrets.STORE_SELLER_ID }}
+          CLIENT: ${{ secrets.STORE_CLIENT_ID }}
+          SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: msstore reconfigure --tenantId "$TENANT" --sellerId "$SELLER" --clientId "$CLIENT" --clientSecret "$SECRET"
+
+      # Everyone can read this log, so it does not show the answer.
+      - name: Check that the app can be reached
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          msstore apps get "$PRODUCT" > answer.txt 2>&1 || { echo "::error::Signed in, but could not reach the app."; exit 1; }
+          grep -q "$PRODUCT" answer.txt && echo "The app can be reached."
+
+      - name: Show how far the newest version is
+        if: steps.secrets.outputs.ready == 'true' && !inputs.send
+        run: |
+          msstore submission status "$PRODUCT" > status.txt 2>&1 || echo "failed"
+          grep -oE '(None|Canceled|PendingCommit|CommitStarted|CommitFailed|PendingPublication|Publishing|Published|PublishFailed|PreProcessing|PreProcessingFailed|Certification|CertificationFailed|Release|ReleaseFailed)\b' status.txt | sort | uniq -c || true
+          echo "--- packages"
+          msstore submission get "$PRODUCT" > submission.txt 2>&1 || echo "failed"
+          grep -oE '"?(version|fileStatus|status)"?: *"[A-Za-z0-9.]+"' -i submission.txt || true
+
+      - uses: actions/download-artifact@v4
+        if: steps.secrets.outputs.ready == 'true' && inputs.send
+        with:
+          name: digital-munshi-store
+
+      - name: Send to the Store
+        if: steps.secrets.outputs.ready == 'true' && inputs.send
+        run: msstore publish digital-munshi-store.msix --appId "$PRODUCT"
