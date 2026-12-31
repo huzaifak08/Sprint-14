@@ -9,6 +9,9 @@ enum WebSection {
   products('Products', Icons.inventory_2_rounded),
   expenses('Expenses', Icons.payments_rounded),
   team('Team', Icons.group_rounded),
+
+  /// Only in the Windows app.
+  chats('Chats', Icons.forum_rounded),
   ledger('Ledger', Icons.menu_book_rounded),
   events('Events', Icons.event_rounded),
   projects('Projects', Icons.view_kanban_rounded),
@@ -19,7 +22,7 @@ enum WebSection {
   const WebSection(this.label, this.icon);
 
   /// Belongs to the person, not to a business.
-  bool get isPersonal => index >= ledger.index;
+  bool get isPersonal => index >= chats.index;
 
   /// Follows the dates chosen in the top bar.
   bool get hasPeriod => switch (this) {
@@ -28,7 +31,7 @@ enum WebSection {
   };
 
   bool get hasSearch => switch (this) {
-    team || events || profile => false,
+    team || chats || events || profile => false,
     _ => true,
   };
 

@@ -131,9 +131,21 @@ jobs:
           path: apps/windows/build/digital-munshi-setup.exe
           if-no-files-found: error
 
-  offline:
+  # Each on a machine of its own, at the same time.
+  test:
+    name: ${{ matrix.test }}
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Sign in, read, save, work offline, restart, upload.
+          - test: offline
+            runs: 1 2
+          # Chat with someone: text, photo, document, video, voice.
+          - test: chat
+            runs: chat
     steps:
       - uses: actions/checkout@v4
         with:
@@ -153,8 +165,8 @@ jobs:
       - name: No way to the live project
         shell: pwsh
         run: integration_test/block_live.ps1
-      - name: Sign in, read, save, work offline, restart, upload
-        run: bash integration_test/run.sh 1 2
+      - name: Use the app
+        run: bash integration_test/run.sh ${{ matrix.runs }}
       - name: Where it crashed
         if: failure()
         shell: pwsh
@@ -165,7 +177,7 @@ jobs:
   # there yet.
   publish:
     if: startsWith(github.event.head_commit.message, 'publish windows:')
-    needs: [build, offline]
+    needs: [build, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

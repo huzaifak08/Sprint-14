@@ -57,35 +57,48 @@ class Cloud {
     _ => throw ArgumentError.value(v),
   };
 
-  static Future<void> _put(String path, Map<String, Object?> data) => _send(
+  /// The whole document, or with [onlyThese] just the fields in [data].
+  static Future<void> _put(
+    String path,
+    Map<String, Object?> data, {
+    bool onlyThese = false,
+  }) => _send(
     'PATCH',
-    '$_documents/$path',
+    '$_documents/$path'
+        '${onlyThese ? '?${data.keys.map((k) => 'updateMask.fieldPaths=$k').join('&')}' : ''}',
     {'fields': data.map((k, v) => MapEntry(k, _value(v)))},
   );
 
-  /// An owner with one business, one product, one sale and one expense.
-  static Future<void> seed() async {
+  /// Someone with a verified email, and their profile. Returns their uid.
+  static Future<String> _person(String name, String email) async {
     final account = await _send('POST', '$_auth/accounts:signUp?key=demo', {
       'email': email,
       'password': password,
-      'displayName': 'Ali',
+      'displayName': name,
     });
     final uid = account['localId'] as String;
     await _send('POST', '$_auth/projects/$_project/accounts:update', {
       'localId': uid,
       'emailVerified': true,
     });
-    final now = DateTime.now();
     await _put('users/$uid', {
       'uid': uid,
-      'name': 'Ali',
+      'name': name,
       'email': email,
       'password': '',
       'profilePic': null,
       'deviceTokens': ['phone'],
       'isEmailVerified': true,
-      'createdAt': now,
+      'createdAt': DateTime.now(),
     });
+    return uid;
+  }
+
+  /// An owner with one business, one product, one sale and one expense.
+  /// Returns the owner's uid.
+  static Future<String> seed() async {
+    final uid = await _person('Ali', email);
+    final now = DateTime.now();
     await _put('businesses/$businessId', {
       'id': businessId,
       'name': 'Web test',
@@ -119,6 +132,7 @@ class Cloud {
       'recordedById': uid,
       'stockTracked': false,
     });
+    return uid;
   }
 
   static Future<List<Map<String, dynamic>>> _list(String path) async {
@@ -150,3 +164,112 @@ class Cloud {
       (t as Map)['stringValue'] as String,
   ];
 }
+
+/// A chat between the owner and Sara, who is on her phone. Also does what the
+/// server's functions do when a message lands (functions/src/chat.js), which
+/// don't run here.
+class ChatCloud {
+  final String owner;
+  final String sara;
+  final _counted = <String>{};
+  ChatCloud._(this.owner, this.sara);
+
+  late final String chatId = ([owner, sara]..sort()).join('_');
+  String get _chat => 'chats/$chatId';
+
+  static Future<ChatCloud> seed(String owner) async {
+    final sara = await Cloud._person('Sara', 'sara@mail.com');
+    final chat = ChatCloud._(owner, sara);
+    final now = DateTime.now();
+    await Cloud._put('participants/${Cloud.businessId}_$sara', {
+      'id': '${Cloud.businessId}_$sara',
+      'businessId': Cloud.businessId,
+      'userId': sara,
+      'role': 'salesman',
+      'isActive': true,
+      'status': 'active',
+      'invitedBy': owner,
+      'assignedAt': now,
+    });
+    await Cloud._put('businesses/${Cloud.businessId}', {
+      'participantIds': [sara],
+    }, onlyThese: true);
+    await Cloud._put(chat._chat, {
+      'members': [owner, sara]..sort(),
+      'businessId': Cloud.businessId,
+      'createdBy': sara,
+      'createdAt': now,
+      'retentionDays': 0,
+    });
+    return chat;
+  }
+
+  Future<void> saraSays(String id, String text) async {
+    final now = DateTime.now();
+    await Cloud._put('$_chat/messages/$id', {
+      'id': id,
+      'senderId': sara,
+      'type': 'text',
+      'text': text,
+      'createdAt': now,
+      'updatedAt': now,
+      'sentAt': now,
+      'expireAt': now.add(const Duration(days: 30)),
+    });
+    await _count(id, sara, text, now, unread: 1);
+  }
+
+  Future<void> _count(
+    String id,
+    String sender,
+    String text,
+    DateTime at, {
+    int unread = 0,
+  }) async {
+    _counted.add(id);
+    await Cloud._put(_chat, {
+      'lastMessage': {
+        'id': id,
+        'type': 'text',
+        'text': text,
+        'senderId': sender,
+        'deleted': false,
+        'at': at,
+      },
+      'lastMessageAt': at,
+      'changedAt': at,
+      'messageCount': _counted.length,
+      if (unread > 0) 'unread': {owner: unread},
+    }, onlyThese: true);
+  }
+
+  /// What the owner has sent, by kind: the text, or the file's fields.
+  Future<Map<String, Map<String, dynamic>>> fromOwner() async {
+    final sent = <String, Map<String, dynamic>>{};
+    for (final m in await Cloud._list('$_chat/messages')) {
+      if ((m['senderId'] as Map)['stringValue'] != owner) continue;
+      final type = (m['type'] as Map)['stringValue'] as String;
+      sent[type] = m;
+      final id = (m['id'] as Map)['stringValue'] as String;
+      if (!_counted.contains(id)) {
+        final at = (m['createdAt'] as Map)['timestampValue'] as String;
+        await _count(id, owner, type, DateTime.parse(at));
+      }
+    }
+    return sent;
+  }
+}
+
+/// The plain values of a map field, as the app writes them.
+Map<String, dynamic> fields(Object? map) => {
+  for (final MapEntry(:key, :value)
+      in (((map! as Map)['mapValue'] as Map)['fields'] as Map).entries)
+    key as String: switch (value as Map) {
+      {'integerValue': final String i} => int.parse(i),
+      {'arrayValue': final Map<dynamic, dynamic> a} => [
+        for (final v in a['values'] as List? ?? const [])
+          int.parse((v as Map)['integerValue'] as String),
+      ],
+      final v => v.values.single,
+    },
+};

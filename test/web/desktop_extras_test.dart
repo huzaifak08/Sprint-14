@@ -24,6 +24,12 @@ class _Extras extends DesktopExtras {
   @override
   void importProducts(BuildContext context, BusinessModel business) =>
       imports.add(business.name);
+  @override
+  Widget chatsPage() => const Text('The chats');
+  @override
+  Widget unreadChats() => const Text('3');
+  @override
+  Future<bool> openFile(String path) async => true;
 }
 
 void main() {

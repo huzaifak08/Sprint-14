@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/web_section.dart';
 
 /// What the browser's address says is open, e.g.
@@ -32,7 +33,9 @@ class WebAddress {
     final section = path == null || path.length != 1
         ? null
         : WebSection.values.asNameMap()[path.single];
-    if (uri == null || (section == null && path!.isNotEmpty)) {
+    if (uri == null ||
+        (section == null && path!.isNotEmpty) ||
+        (section == WebSection.chats && DesktopExtras.app == null)) {
       return const WebAddress();
     }
     final query = uri.queryParameters;

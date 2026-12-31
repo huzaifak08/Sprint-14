@@ -9,6 +9,7 @@ import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
 import 'package:digital_munshi/services/chat_video_service.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 
 /// Opens chat documents, downloading them into [ChatMedia] first.
 abstract final class ChatFileOpener {
@@ -24,6 +25,11 @@ abstract final class ChatFileOpener {
       return "The document couldn't be downloaded.";
     }
     try {
+      if (DesktopExtras.app case final app?) {
+        return await app.openFile(local.path)
+            ? null
+            : "The document couldn't be opened.";
+      }
       final r = await OpenFilex.open(local.path);
       return switch (r.type) {
         ResultType.done => null,

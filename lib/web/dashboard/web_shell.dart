@@ -196,6 +196,9 @@ class _NavItem extends StatelessWidget {
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         ),
       ),
+      trailing: section == WebSection.chats
+          ? DesktopExtras.app?.unreadChats()
+          : null,
       onTap: onTap,
     );
   }

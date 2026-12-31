@@ -16,6 +16,7 @@ import 'package:digital_munshi/providers/product_provider/product_provider.dart'
 import 'package:digital_munshi/providers/project_provider/project_provider.dart';
 import 'package:digital_munshi/providers/sale_provider/sale_provider.dart';
 import 'package:digital_munshi/services/auth_service.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_photo.dart';
 import 'package:digital_munshi_windows/auth/google_sign_in_page.dart';
@@ -77,6 +78,7 @@ class WindowsAuth implements WebAuth {
     ]) {
       _container.invalidate(provider);
     }
+    DesktopExtras.chats.close();
     SavedLoads.owner = null;
     CloudLoads.clear();
   }

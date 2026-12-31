@@ -114,14 +114,23 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     );
     CloudLoads.all.addListener(_rebuild);
     _search.addListener(_rebuild);
+    DesktopExtras.chats.addListener(_openChats);
     _readLastBusiness();
   }
 
   void _rebuild() => setState(() {});
 
+  /// A chat was chosen on another page or in a notification.
+  void _openChats() {
+    if (DesktopExtras.chats.open != null && _section != WebSection.chats) {
+      _goTo(WebSection.chats);
+    }
+  }
+
   @override
   void dispose() {
     CloudLoads.all.removeListener(_rebuild);
+    DesktopExtras.chats.removeListener(_openChats);
     _lifecycle.dispose();
     _search.dispose();
     _searchFocus.dispose();
@@ -339,11 +348,14 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
           section: section,
           sections: [
             for (final s in WebSection.values)
-              if (s == WebSection.projects
-                  ? ownsApp
-                  : s.isPersonal ||
-                        s == WebSection.dashboard ||
-                        (access.isMember && s.allowed(access)))
+              if (switch (s) {
+                WebSection.projects => ownsApp,
+                WebSection.chats => DesktopExtras.app != null,
+                _ =>
+                  s.isPersonal ||
+                      s == WebSection.dashboard ||
+                      (access.isMember && s.allowed(access)),
+              })
                 s,
           ],
           onSection: _goTo,
@@ -443,6 +455,9 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
   }
 
   _View _personal(WebSection section) {
+    if (section == WebSection.chats) {
+      return _View(body: DesktopExtras.app!.chatsPage());
+    }
     // Watching is what starts the download.
     final (key, _) = switch (section) {
       WebSection.events => (CloudLoads.events, ref.watch(eventLedgerProvider)),

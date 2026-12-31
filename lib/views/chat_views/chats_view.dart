@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/components/app_toast.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
@@ -10,14 +11,15 @@ import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
 import 'package:digital_munshi/views/chat_views/chat_backup_view.dart';
 import 'package:digital_munshi/views/chat_views/chat_storage_view.dart';
-import 'package:digital_munshi/views/chat_views/chat_view.dart';
 import 'package:digital_munshi/views/chat_views/components/call_entry.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_sheets.dart';
 
 /// The Chats tab: every conversation, across all businesses.
 class ChatsView extends ConsumerStatefulWidget {
-  const ChatsView({super.key});
+  /// The chat shown beside the list (the Windows app).
+  final String? openChatId;
+  const ChatsView({super.key, this.openChatId});
 
   @override
   ConsumerState<ChatsView> createState() => _ChatsViewState();
@@ -76,19 +78,22 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
               child: Row(
                 children: [
-                  const Text(
-                    'Chats',
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.8,
+                  // The Windows app has them above the page and in its menu.
+                  if (isPhoneApp) ...[
+                    const Text(
+                      'Chats',
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.8,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  if (unread > 0) _CountPill(count: unread),
+                    const SizedBox(width: 10),
+                    if (unread > 0) _CountPill(count: unread),
+                  ],
                   const Spacer(),
                   IconButton(
-                    tooltip: 'Chat storage and backup',
+                    tooltip: chatStorageTitle,
                     icon: const Icon(Icons.data_usage_rounded),
                     onPressed: () => Navigator.push(
                       context,
@@ -114,7 +119,8 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
               ),
             ),
           ),
-          if (_query.isEmpty) SliverToBoxAdapter(child: _RestoreOffer(uid: me)),
+          if (_query.isEmpty && ChatBackup.supported)
+            SliverToBoxAdapter(child: _RestoreOffer(uid: me)),
           if (chatsAsync.isLoading && !chatsAsync.hasValue)
             const SliverFillRemaining(
               hasScrollBody: false,
@@ -132,7 +138,11 @@ class _ChatsViewState extends ConsumerState<ChatsView> {
               padding: EdgeInsets.fromLTRB(8, 4, 8, hits.isEmpty ? 110 : 4),
               sliver: SliverList.builder(
                 itemCount: chats.length,
-                itemBuilder: (context, i) => _ChatTile(chat: chats[i], me: me),
+                itemBuilder: (context, i) => _ChatTile(
+                  chat: chats[i],
+                  me: me,
+                  open: chats[i].id == widget.openChatId,
+                ),
               ),
             ),
             if (hits.isNotEmpty) ...[
@@ -261,7 +271,10 @@ class _RestoreOfferState extends State<_RestoreOffer> {
 class _ChatTile extends ConsumerWidget {
   final ChatThread chat;
   final String me;
-  const _ChatTile({required this.chat, required this.me});
+
+  /// Shown beside the list.
+  final bool open;
+  const _ChatTile({required this.chat, required this.me, this.open = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -304,7 +317,7 @@ class _ChatTile extends ConsumerWidget {
         final n = preview.days ?? 0;
         previewText =
             '$n ${n == 1 ? 'message' : 'messages'} disappeared before '
-            'reaching this phone';
+            'reaching $thisDevice';
         previewIcon = Icons.history_toggle_off_rounded;
       } else if (preview.event == ChatEvent.retention && preview.days != null) {
         previewText = retentionEventText(who, preview.days!);
@@ -334,15 +347,11 @@ class _ChatTile extends ConsumerWidget {
       }
     }
 
-    return InkWell(
+    final tile = InkWell(
       borderRadius: BorderRadius.circular(18),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ChatView(chatId: chat.id, otherId: other),
-        ),
-      ),
+      onTap: () => showChat(context, chatId: chat.id, otherId: other),
       onLongPress: () => _showTileMenu(context, ref),
+      onSecondaryTap: () => _showTileMenu(context, ref),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
@@ -466,6 +475,12 @@ class _ChatTile extends ConsumerWidget {
         ),
       ),
     );
+    if (!open) return tile;
+    return Material(
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(18),
+      child: tile,
+    );
   }
 
   Future<void> _showTileMenu(BuildContext context, WidgetRef ref) async {
@@ -548,15 +563,11 @@ class _MessageHit extends ConsumerWidget {
     final start = at < 0 ? -1 : at - from + (from > 0 ? 1 : 0);
     return InkWell(
       borderRadius: BorderRadius.circular(18),
-      onTap: () => Navigator.push(
+      onTap: () => showChat(
         context,
-        MaterialPageRoute(
-          builder: (_) => ChatView(
-            chatId: hit.chatId,
-            otherId: other,
-            focusMessageId: m.id,
-          ),
-        ),
+        chatId: hit.chatId,
+        otherId: other,
+        focusMessageId: m.id,
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

@@ -11,6 +11,7 @@ import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/providers/user_provider/user_provider.dart';
 import 'package:digital_munshi/services/presence_service.dart';
 import 'package:digital_munshi/views/chat_views/chat_view.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 
 /// "Today", "Yesterday", "Monday", or "12 Mar 2026".
 String chatDayLabel(DateTime t, {DateTime? now}) {
@@ -158,6 +159,30 @@ class ChatAvatar extends ConsumerWidget {
   }
 }
 
+/// Shows a conversation, at [focusMessageId] if given: as a new screen, or
+/// on the Chats page of the Windows app.
+Future<void> showChat(
+  BuildContext context, {
+  required String chatId,
+  required String otherId,
+  String? focusMessageId,
+}) async {
+  if (DesktopExtras.app != null) {
+    DesktopExtras.chats.show(chatId, otherId, messageId: focusMessageId);
+    return;
+  }
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => ChatView(
+        chatId: chatId,
+        otherId: otherId,
+        focusMessageId: focusMessageId,
+      ),
+    ),
+  );
+}
+
 /// Opens the chat with [otherId], creating it through [businessId] (a
 /// business both belong to) the first time.
 Future<void> openChatWith(
@@ -183,12 +208,7 @@ Future<void> openChatWith(
     }
   }
   if (!context.mounted) return;
-  await Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => ChatView(chatId: chatId, otherId: otherId),
-    ),
-  );
+  await showChat(context, chatId: chatId, otherId: otherId);
 }
 
 /// Small round "message" button for team member tiles.

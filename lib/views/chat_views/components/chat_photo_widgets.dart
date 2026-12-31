@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_photo_service.dart';
@@ -543,7 +544,7 @@ Future<void> openChatPhotos(
   int initialIndex = 0,
   required String title,
 }) {
-  return Navigator.of(context).push(
+  return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
       opaque: false,
       barrierColor: Colors.black,
@@ -582,6 +583,51 @@ class _PhotoViewerState extends State<_PhotoViewer> {
   /// Zoomed in: swiping pans the photo instead of turning the page.
   bool _zoomed = false;
 
+  void _turn(int by) {
+    final to = _index + by;
+    if (to >= 0 && to < widget.photos.length) _pages.jumpToPage(to);
+  }
+
+  /// Without a touch screen: arrow keys and buttons turn the page, Esc
+  /// closes.
+  Widget _withKeys(Widget pages) {
+    if (isPhoneApp) return pages;
+    Widget button(int by) {
+      final to = _index + by;
+      if (to < 0 || to >= widget.photos.length) return const SizedBox.shrink();
+      return Align(
+        alignment: by < 0 ? Alignment.centerLeft : Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: IconButton.filled(
+            tooltip: by < 0 ? 'Previous' : 'Next',
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.black45,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => _turn(by),
+            icon: Icon(
+              by < 0 ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _turn(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _turn(1),
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).maybePop(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Stack(children: [pages, button(-1), button(1)]),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _pages.dispose();
@@ -615,21 +661,23 @@ class _PhotoViewerState extends State<_PhotoViewer> {
           ],
         ),
       ),
-      body: PageView.builder(
-        controller: _pages,
-        physics: _zoomed
-            ? const NeverScrollableScrollPhysics()
-            : const PageScrollPhysics(),
-        itemCount: widget.photos.length,
-        onPageChanged: (i) => setState(() {
-          _index = i;
-          _zoomed = false;
-        }),
-        itemBuilder: (_, i) => _ZoomablePhoto(
-          photo: widget.photos[i],
-          onZoomChanged: (z) {
-            if (z != _zoomed) setState(() => _zoomed = z);
-          },
+      body: _withKeys(
+        PageView.builder(
+          controller: _pages,
+          physics: _zoomed
+              ? const NeverScrollableScrollPhysics()
+              : const PageScrollPhysics(),
+          itemCount: widget.photos.length,
+          onPageChanged: (i) => setState(() {
+            _index = i;
+            _zoomed = false;
+          }),
+          itemBuilder: (_, i) => _ZoomablePhoto(
+            photo: widget.photos[i],
+            onZoomChanged: (z) {
+              if (z != _zoomed) setState(() => _zoomed = z);
+            },
+          ),
         ),
       ),
     );
@@ -915,6 +963,7 @@ class PhotoAlbumBubble extends StatelessWidget {
     );
     return GestureDetector(
       onLongPress: onLongPress,
+      onSecondaryTap: onLongPress,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 350),
         padding: const EdgeInsets.all(4),

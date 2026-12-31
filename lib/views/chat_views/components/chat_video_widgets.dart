@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_video_service.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_photo_widgets.dart';
+import 'package:digital_munshi/web/desktop_extras.dart';
 
 /// Decoded posters, kept so a redraw reuses the same bytes.
 final _posters = <String, Uint8List>{}; // insertion order = least recent
@@ -483,8 +485,15 @@ Future<void> openChatVideo(
   required String title,
   String subtitle = '',
   String caption = '',
-}) {
-  return Navigator.of(context).push(
+}) async {
+  // There, in Windows' own player.
+  if (DesktopExtras.app case final app?) {
+    if (!await app.openFile(file.path)) {
+      AppToast.error("The video couldn't be opened.");
+    }
+    return;
+  }
+  await Navigator.of(context).push(
     PageRouteBuilder<void>(
       opaque: false,
       barrierColor: Colors.black,

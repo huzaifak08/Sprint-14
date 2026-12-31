@@ -13,6 +13,7 @@ import 'package:googleapis_auth/googleapis_auth.dart'
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/services/chat_backup/backup_crypto.dart';
 import 'package:digital_munshi/services/chat_backup/backup_engine.dart';
@@ -179,6 +180,9 @@ class ChatBackupError implements Exception {
 class ChatBackup {
   ChatBackup._();
   static final instance = ChatBackup._();
+
+  /// Only phones back up: the Windows app has no Google Drive access.
+  static bool get supported => isPhoneApp;
 
   /// The WorkManager job (Android) that backs up in the background.
   static const taskName = 'chat-backup';

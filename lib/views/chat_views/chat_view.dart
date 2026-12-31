@@ -9,6 +9,7 @@ import 'package:digital_munshi/models/call_model.dart';
 import 'package:digital_munshi/views/call_views/call_actions.dart';
 import 'package:digital_munshi/views/call_views/call_permissions.dart';
 import 'package:digital_munshi/components/app_toast.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/business_provider/business_provider.dart';
@@ -240,6 +241,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     _service = ref.read(chatServiceProvider);
     _uid = ref.read(myUidProvider);
     _composer.text.addListener(_onTextChanged);
+    if (!isPhoneApp) _composer.focus.requestFocus();
     _uploads = ChatPhotoSender.instance.pendingFor(widget.chatId);
     _uploads.addListener(_onUploads);
     _voices = ChatVoiceSender.instance.pendingFor(widget.chatId);
@@ -541,8 +543,7 @@ class _ChatViewState extends ConsumerState<ChatView>
     final visible = page.items
         .where(
           (m) =>
-              !m.isSystem &&
-              (!m.isCall || (m.call?.missedForCallee ?? false)),
+              !m.isSystem && (!m.isCall || (m.call?.missedForCallee ?? false)),
         )
         .toList();
     final unread = unreadSince(visible, me: me, readAt: readAt, count: count);
@@ -974,7 +975,7 @@ class _ChatViewState extends ConsumerState<ChatView>
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 0,
+        titleSpacing: isPhoneApp ? 0 : 16, // a PC shows no back arrow
         flexibleSpace: glassBarBlur(theme),
         title: Row(
           children: [
@@ -1032,7 +1033,7 @@ class _ChatViewState extends ConsumerState<ChatView>
             ),
           if (chat != null && chat.archived)
             IconButton(
-              tooltip: 'Delete from this phone',
+              tooltip: 'Delete from $thisDevice',
               icon: Icon(
                 Icons.delete_outline_rounded,
                 color: theme.colorScheme.error,
@@ -1270,8 +1271,8 @@ class _ChatViewState extends ConsumerState<ChatView>
   /// The note at the top of the chat: how long messages are kept.
   static String retentionNote(ChatThread chat) {
     if (chat.archived) {
-      return 'You no longer share a business. This chat is kept on this '
-          'phone; new messages can\'t be sent.';
+      return 'You no longer share a business. This chat is kept on '
+          '$thisDevice; new messages can\'t be sent.';
     }
     if (chat.retentionDays <= 0) {
       return 'Messages are kept on your phones. Either of you can turn on '
@@ -1295,7 +1296,7 @@ class _ChatViewState extends ConsumerState<ChatView>
           icon: Icons.history_toggle_off_rounded,
           text:
               '$n ${n == 1 ? 'message' : 'messages'} disappeared before '
-              'reaching this phone',
+              'reaching $thisDevice',
         );
       }
       final who = m.isMine(me) ? 'You' : nameOf(m.senderId);

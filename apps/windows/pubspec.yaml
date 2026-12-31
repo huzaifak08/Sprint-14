@@ -20,10 +20,13 @@ dependencies:
   firebase_storage_platform_interface: any
   flutter:
     sdk: flutter
+  flutter_image_compress_platform_interface: any
   flutter_local_notifications: ^21.0.0
   flutter_riverpod: ^3.3.1
   http: ^1.7.0
+  image: ^4.8.0
   intl: any # the phone app's
+  just_audio_windows: ^0.2.4 # plays voice messages
   path: ^1.9.0
   path_provider: ^2.1.6
   pdf: ^3.11.3
@@ -58,6 +61,7 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   timezone: any
+  video_compress: any
   yaml: any
 
 flutter:

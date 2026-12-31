@@ -9,6 +9,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:video_compress/video_compress.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
@@ -51,6 +52,7 @@ Future<VideoPick?> inspectVideo(String path) async {
 /// app's own temporary copy (the picker copies videos into the app's cache;
 /// a recording lands there too): never a file in the phone's gallery.
 void deleteTempCopy(String path) {
+  if (!isPhoneApp) return; // a PC's picker gives the person's own file
   unawaited(() async {
     try {
       final temp = (await getTemporaryDirectory()).resolveSymbolicLinksSync();

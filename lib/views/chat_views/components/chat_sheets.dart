@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/business_model.dart';
 import 'package:digital_munshi/models/chat_model.dart';
@@ -319,12 +320,13 @@ Future<ChatAttachment?> showAttachSheet(BuildContext context) {
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
           child: Row(
             children: [
-              option(
-                ChatAttachment.camera,
-                Icons.photo_camera_rounded,
-                'Camera',
-                const [Color(0xFFFF375F), Color(0xFFFF9F0A)],
-              ),
+              if (isPhoneApp)
+                option(
+                  ChatAttachment.camera,
+                  Icons.photo_camera_rounded,
+                  'Camera',
+                  const [Color(0xFFFF375F), Color(0xFFFF9F0A)],
+                ),
               option(
                 ChatAttachment.photos,
                 Icons.photo_library_rounded,
@@ -769,8 +771,8 @@ Future<bool?> confirmClearChat(BuildContext context) {
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Clear this chat?'),
-      content: const Text(
-        'Every message is deleted from this phone. The other person keeps '
+      content: Text(
+        'Every message is deleted from $thisDevice. The other person keeps '
         'theirs. This can’t be undone.',
       ),
       actions: [
@@ -795,8 +797,8 @@ Future<bool?> confirmDeleteArchivedChat(BuildContext context) {
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Delete this chat?'),
-      content: const Text(
-        'The chat and all its messages are deleted from this phone. This '
+      content: Text(
+        'The chat and all its messages are deleted from $thisDevice. This '
         'can’t be undone.',
       ),
       actions: [

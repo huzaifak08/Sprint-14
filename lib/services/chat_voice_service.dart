@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_service.dart';
@@ -23,7 +24,8 @@ class VoiceRecording {
 /// Records one voice note at a time: AAC, mono, 32 kbps (about 240 KB a
 /// minute), at most [maxLength].
 class ChatVoiceRecorder {
-  static const maxLength = Duration(minutes: 10);
+  /// Windows records at 96 kbps at least, and the server takes 5 MB.
+  static final maxLength = Duration(minutes: isPhoneApp ? 10 : 6);
   static const minLength = Duration(milliseconds: 800);
 
   final _recorder = AudioRecorder();

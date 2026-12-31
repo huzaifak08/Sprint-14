@@ -16,7 +16,7 @@ import 'package:digital_munshi/services/calls/call_pushes.dart';
 import 'package:digital_munshi/services/chat_delivery.dart';
 import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/services/project_notifications.dart';
-import 'package:digital_munshi/views/chat_views/chat_view.dart';
+import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
 import 'package:digital_munshi/views/projects_views/project_detail_view.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -53,7 +53,7 @@ class NotificationCloudService {
   /// Set by the Windows app: how it introduces itself to Windows, and what a
   /// click on a reminder does. (On a phone a click opens the app by itself.)
   static WindowsInitializationSettings? windows;
-  static void Function()? onReminderClick;
+  static void Function()? bringToFront;
 
   /// Set by the Windows app: runs before a reminder is scheduled.
   static Future<void> Function()? beforeReminder;
@@ -140,7 +140,7 @@ class NotificationCloudService {
       onDidReceiveNotificationResponse: (response) async {
         // Planner reminders just open the app; they aren't push messages.
         if (response.payload?.startsWith(reminderPayloadPrefix) ?? false) {
-          onReminderClick?.call();
+          bringToFront?.call();
           return;
         }
         // A project reminder: its button, or a tap that opens the project.
@@ -154,6 +154,7 @@ class NotificationCloudService {
         final chat = ChatNotifications.targetOf(response.payload);
         if (chat != null) {
           if (await ChatNotifications.handleAction(response)) return;
+          bringToFront?.call();
           _openChat(chat.chatId, chat.messageId);
           return;
         }
@@ -500,11 +501,11 @@ class NotificationCloudService {
     final ids = chatId.split('_');
     if (ids.length != 2 || !ids.contains(me)) return;
     final other = ids.first == me ? ids.last : ids.first;
-    navigator.push(
-      MaterialPageRoute(
-        builder: (_) =>
-            ChatView(chatId: chatId, otherId: other, focusMessageId: messageId),
-      ),
+    showChat(
+      navigator.context,
+      chatId: chatId,
+      otherId: other,
+      focusMessageId: messageId,
     );
   }
 

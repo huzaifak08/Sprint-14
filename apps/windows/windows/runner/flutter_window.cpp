@@ -35,6 +35,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  media_tools_ = std::make_unique<MediaTools>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -50,6 +52,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  media_tools_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -67,6 +70,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
     SetForegroundWindow(hwnd);
     return TRUE;
+  }
+  if (MediaTools::HandleMessage(message, lparam)) {
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

@@ -31,7 +31,7 @@ abstract final class WindowsReminders {
           .replaceAll('/', r'\'),
     );
     // Opening the app again shows the open window (one_window.cpp).
-    NotificationCloudService.onReminderClick = () =>
+    NotificationCloudService.bringToFront = () =>
         Process.start(Platform.resolvedExecutable, const []).ignore();
 
     NotificationCloudService.beforeReminder = _introduce;

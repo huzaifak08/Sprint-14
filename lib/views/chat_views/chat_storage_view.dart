@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
 import 'package:digital_munshi/components/app_toast.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_backup/chat_backup.dart';
@@ -9,6 +10,10 @@ import 'package:digital_munshi/services/chat_media.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
 import 'package:digital_munshi/views/chat_views/chat_backup_view.dart';
 import 'package:digital_munshi/views/chat_views/components/chat_common.dart';
+
+/// The Windows app makes no backups.
+String get chatStorageTitle =>
+    ChatBackup.supported ? 'Chat storage and backup' : 'Chat storage';
 
 /// Chat storage: when media downloads by itself, how much space each chat's
 /// media takes on this phone, and freeing it (the messages stay).
@@ -95,9 +100,9 @@ class _ChatStorageViewState extends ConsumerState<ChatStorageView> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: const Text(
+        content: Text(
           'Photos, voice messages, videos and documents are removed from '
-          'this phone. The messages stay, and media still on the server can '
+          '$thisDevice. The messages stay, and media still on the server can '
           'be downloaded again.',
         ),
         actions: [
@@ -153,28 +158,30 @@ class _ChatStorageViewState extends ConsumerState<ChatStorageView> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Chat storage and backup')),
+      appBar: AppBar(title: Text(chatStorageTitle)),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          header('Backup'),
-          ValueListenableBuilder<ChatBackupSettings>(
-            valueListenable: ChatBackup.instance.settings,
-            builder: (context, b, _) => ListTile(
-              leading: const Icon(Icons.backup_outlined),
-              title: const Text('Chat backup'),
-              subtitle: Text(
-                !b.isSetUp
-                    ? 'Off'
-                    : 'Last backup: ${backupWhenLabel(b.lastAt)}',
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ChatBackupView()),
+          if (ChatBackup.supported) ...[
+            header('Backup'),
+            ValueListenableBuilder<ChatBackupSettings>(
+              valueListenable: ChatBackup.instance.settings,
+              builder: (context, b, _) => ListTile(
+                leading: const Icon(Icons.backup_outlined),
+                title: const Text('Chat backup'),
+                subtitle: Text(
+                  !b.isSetUp
+                      ? 'Off'
+                      : 'Last backup: ${backupWhenLabel(b.lastAt)}',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ChatBackupView()),
+                ),
               ),
             ),
-          ),
+          ],
           header('Download automatically'),
           ValueListenableBuilder<Map<ChatMediaKind, AutoDownload>>(
             valueListenable: ChatAutoDownloadSettings.instance.value,
@@ -207,7 +214,7 @@ class _ChatStorageViewState extends ConsumerState<ChatStorageView> {
               style: TextStyle(fontSize: 12.5, color: muted),
             ),
           ),
-          header('Storage on this phone'),
+          header('Storage on $thisDevice'),
           ListTile(
             leading: const Icon(Icons.sd_storage_outlined),
             title: Text(
@@ -227,7 +234,7 @@ class _ChatStorageViewState extends ConsumerState<ChatStorageView> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
               child: Text(
-                'No chat media on this phone yet.',
+                'No chat media on $thisDevice yet.',
                 style: TextStyle(color: muted),
               ),
             ),

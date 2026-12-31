@@ -60,6 +60,50 @@ void main() {
     expect(body, contains('\r\n\r\n${latin1.decode(bytes)}\r\n--'));
   });
 
+  test('uploads a file from the disk, with progress', () async {
+    answer = http.Response('{}', 200);
+    final file = File('${Directory.systemTemp.createTempSync().path}/a.mp4')
+      ..writeAsBytesSync(List.filled(200000, 7));
+    final task = photo().putFile(file);
+    final progress = <int>[];
+    task.snapshotEvents.listen((s) => progress.add(s.bytesTransferred));
+    expect((await task).state, TaskState.success);
+    expect(progress.length, greaterThan(2));
+    expect(progress.last, 200000);
+    expect(asked.single.bodyBytes.length, asked.single.contentLength);
+    expect(asked.single.contentLength, greaterThan(200000));
+  });
+
+  test('downloads a file to the disk', () async {
+    answer = http.Response.bytes(List.filled(5000, 9), 200);
+    final file = File('${Directory.systemTemp.createTempSync().path}/a.pdf');
+    final result = await photo().writeToFile(file);
+    expect(result.bytesTransferred, 5000);
+    expect(file.readAsBytesSync(), List.filled(5000, 9));
+    expect(asked.single.url.query, 'alt=media');
+  });
+
+  test('a stopped transfer says so', () async {
+    HttpOverrides.global = null; // a real connection, on this PC
+    // A server that never answers.
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    server.listen((_) {});
+    addTearDown(() => server.close(force: true));
+    final files = CloudFiles(token: () async => null, client: http.Client())
+      ..useStorageEmulator('127.0.0.1', server.port).ignore();
+    final task = files.ref('a.jpg').putData(Uint8List(10));
+    final stopped = expectLater(
+      task.onComplete,
+      throwsA(
+        isA<FirebaseException>().having((e) => e.code, 'code', 'canceled'),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(await task.cancel(), isTrue);
+    await stopped;
+    expect(await task.cancel(), isFalse);
+  });
+
   test('deletes', () async {
     answer = http.Response('', 204);
     await photo().delete();
@@ -78,6 +122,8 @@ void main() {
       await expectLater(photo().getDownloadURL(), refused);
       await expectLater(photo().delete(), refused);
       await expectLater(photo().putData(Uint8List(1)), refused);
+      final file = File('${Directory.systemTemp.createTempSync().path}/a');
+      await expectLater(photo().writeToFile(file), refused);
     }
   });
 }

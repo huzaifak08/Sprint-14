@@ -24,7 +24,7 @@ final chatStoreProvider = Provider<ChatStore?>((ref) {
   // Photos, voice notes, videos and documents kept with the history.
   ChatMedia.instance.bind(me, store: store);
   // Backs up to Drive when one is due.
-  ChatBackup.instance.bind(me, store: store);
+  if (ChatBackup.supported) ChatBackup.instance.bind(me, store: store);
   ref.onDispose(() {
     ChatMedia.instance.unbind();
     ChatBackup.instance.unbind();

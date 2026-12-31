@@ -341,6 +341,7 @@ class MessageBubble extends StatelessWidget {
         HapticFeedback.mediumImpact();
         onLongPress();
       },
+      onSecondaryTap: onLongPress, // a mouse
       child: bubble,
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:digital_munshi/components/app_toast.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_voice_service.dart';
@@ -122,17 +123,18 @@ class _ChatComposerState extends State<ChatComposer> {
     });
   }
 
-  Future<void> _start() async {
+  /// [locked]: goes on without holding the mic.
+  Future<void> _start({bool locked = false}) async {
     if (_rec != _Rec.idle) return;
     HapticFeedback.mediumImpact();
     widget.onRecordStart?.call();
     final r = _recorder ??= ChatVoiceRecorder();
     r.onMaxLength = _finish;
     setState(() {
-      _rec = _Rec.holding;
+      _rec = locked ? _Rec.locked : _Rec.holding;
       _drag = Offset.zero;
     });
-    _lockPortal.show();
+    if (!locked) _lockPortal.show();
     final ok = await r.start();
     if (!ok && mounted && _rec != _Rec.idle) {
       _setIdle();
@@ -172,13 +174,37 @@ class _ChatComposerState extends State<ChatComposer> {
     if (_rec == _Rec.holding) _finish();
   }
 
+  static String get _howToRecord => isPhoneApp
+      ? 'Hold to record, release to send.'
+      : 'That was too short to send.';
+
+  /// On a PC, Enter sends and Shift+Enter starts a new line; Esc drops the
+  /// reply or the edit.
+  Widget _withKeys(Widget field) {
+    if (isPhoneApp) return field;
+    final controller = widget.controller;
+    void send() {
+      if (controller.value.trim().isNotEmpty) widget.onSend();
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter): send,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter): send,
+        if (controller.editing != null || controller.replyTo != null)
+          const SingleActivator(LogicalKeyboardKey.escape): controller.cancel,
+      },
+      child: field,
+    );
+  }
+
   Future<void> _finish() async {
     if (_rec == _Rec.idle || !mounted) return;
     final r = _recorder!;
     _setIdle();
     final recording = await r.stop();
     if (recording == null) {
-      if (!r.denied) AppToast.info('Hold to record, release to send.');
+      if (!r.denied) AppToast.info(_howToRecord);
       return;
     }
     HapticFeedback.lightImpact();
@@ -268,26 +294,28 @@ class _ChatComposerState extends State<ChatComposer> {
                           )
                         : null,
                   ),
-                  child: TextField(
-                    controller: controller.text,
-                    focusNode: controller.focus,
-                    minLines: 1,
-                    maxLines: 5,
-                    maxLength: 4000,
-                    textCapitalization: TextCapitalization.sentences,
-                    keyboardType: TextInputType.multiline,
-                    style: const TextStyle(fontSize: 15.5),
-                    decoration: const InputDecoration(
-                      hintText: 'Message',
-                      counterText: '',
-                      isDense: true,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
+                  child: _withKeys(
+                    TextField(
+                      controller: controller.text,
+                      focusNode: controller.focus,
+                      minLines: 1,
+                      maxLines: 5,
+                      maxLength: 4000,
+                      textCapitalization: TextCapitalization.sentences,
+                      keyboardType: TextInputType.multiline,
+                      style: const TextStyle(fontSize: 15.5),
+                      decoration: const InputDecoration(
+                        hintText: 'Message',
+                        counterText: '',
+                        isDense: true,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                       ),
                     ),
                   ),
@@ -350,25 +378,28 @@ class _ChatComposerState extends State<ChatComposer> {
                 onPointerCancel: (_) => _onHoldEnd(null),
                 child: RawGestureDetector(
                   gestures: {
-                    LongPressGestureRecognizer:
-                        GestureRecognizerFactoryWithHandlers<
-                          LongPressGestureRecognizer
-                        >(
-                          () => LongPressGestureRecognizer(
-                            duration: const Duration(milliseconds: 150),
+                    if (isPhoneApp)
+                      LongPressGestureRecognizer:
+                          GestureRecognizerFactoryWithHandlers<
+                            LongPressGestureRecognizer
+                          >(
+                            () => LongPressGestureRecognizer(
+                              duration: const Duration(milliseconds: 150),
+                            ),
+                            (r) => r
+                              ..onLongPressStart = _onHoldStart
+                              ..onLongPressMoveUpdate = _move
+                              ..onLongPressEnd = _onHoldEnd,
                           ),
-                          (r) => r
-                            ..onLongPressStart = _onHoldStart
-                            ..onLongPressMoveUpdate = _move
-                            ..onLongPressEnd = _onHoldEnd,
-                        ),
                     TapGestureRecognizer:
                         GestureRecognizerFactoryWithHandlers<
                           TapGestureRecognizer
                         >(
                           TapGestureRecognizer.new,
-                          (r) => r.onTap = () =>
-                              AppToast.info('Hold to record, release to send.'),
+                          // With a mouse, one click starts recording.
+                          (r) => r.onTap = isPhoneApp
+                              ? () => AppToast.info(_howToRecord)
+                              : () => _start(locked: true),
                         ),
                   },
                   child: Transform.translate(
@@ -378,7 +409,9 @@ class _ChatComposerState extends State<ChatComposer> {
                       duration: const Duration(milliseconds: 160),
                       curve: Curves.easeOutBack,
                       child: _RoundButton(
-                        tooltip: 'Hold to record',
+                        tooltip: isPhoneApp
+                            ? 'Hold to record'
+                            : 'Record a voice message',
                         icon: Icons.mic_rounded,
                         gradient: recording && glass ? accentGradient : null,
                         background: recording

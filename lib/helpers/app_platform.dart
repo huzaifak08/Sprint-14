@@ -7,3 +7,9 @@ bool get isPhoneApp =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS);
+
+/// The website has no chat.
+bool get hasChat => !kIsWeb;
+
+/// "this phone", or "this PC" in the Windows app.
+String get thisDevice => isPhoneApp ? 'this phone' : 'this PC';

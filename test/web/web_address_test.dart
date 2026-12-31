@@ -50,7 +50,9 @@ void main() {
   });
 
   test('addresses read back as they were written', () {
-    for (final s in WebSection.values) {
+    // The website has no chats.
+    expect(WebAddress.parse('/chats').section, WebSection.dashboard);
+    for (final s in WebSection.values.where((s) => s != WebSection.chats)) {
       final address = WebAddress(
         section: s,
         businessId: 'b-1',

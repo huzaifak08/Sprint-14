@@ -104,8 +104,7 @@ class _ParticipantsManagementViewState
                           ? _buildOwnerTile(
                               theme,
                               ownerUser,
-                              // Only the phone app has chat.
-                              onMessage: !isPhoneApp || ownerUser.uid == me
+                              onMessage: !hasChat || ownerUser.uid == me
                                   ? null
                                   : () => _message(ownerUser.uid),
                             )
@@ -182,7 +181,7 @@ class _ParticipantsManagementViewState
                           _handleMenuAction(action, member, access),
                       // Anyone who joined can be messaged (not yourself).
                       onMessage:
-                          isPhoneApp && member.hasJoined && member.userId != me
+                          hasChat && member.hasJoined && member.userId != me
                           ? () => _message(member.userId)
                           : null,
                     );

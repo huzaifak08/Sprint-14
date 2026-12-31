@@ -17,9 +17,51 @@ abstract class DesktopExtras {
   /// Adds many products from an Excel file.
   void importProducts(BuildContext context, BusinessModel business);
 
+  /// The conversation on the Chats page.
+  static final chats = DesktopChats();
+
+  /// The Chats page.
+  Widget chatsPage();
+
+  /// How many messages are unread, for the menu. Also keeps the chats up to
+  /// date while another page is open.
+  Widget unreadChats();
+
+  /// Opens a chat's document or video in the program Windows has for it.
+  /// False if that failed.
+  Future<bool> openFile(String path);
+
   /// [label], in the Windows app followed by the key that does the same.
   static String withKey(String label, String key) =>
       app == null ? label : '$label ($key)';
+}
+
+typedef DesktopChat = ({String chatId, String otherId, String? messageId});
+
+/// Which conversation the Chats page shows.
+class DesktopChats extends ChangeNotifier {
+  DesktopChat? _open;
+  DesktopChat? get open => _open;
+
+  /// Shows a conversation (at [messageId]), opening the page if needed.
+  void show(String chatId, String otherId, {String? messageId}) {
+    _open = (chatId: chatId, otherId: otherId, messageId: messageId);
+    notifyListeners();
+  }
+
+  /// The message to go to, once.
+  String? takeMessageId() {
+    final id = _open?.messageId;
+    if (_open case final open?) {
+      _open = (chatId: open.chatId, otherId: open.otherId, messageId: null);
+    }
+    return id;
+  }
+
+  void close() {
+    _open = null;
+    notifyListeners();
+  }
 }
 
 /// A list on paper, as it is on the screen.

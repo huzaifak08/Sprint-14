@@ -62,9 +62,9 @@ class PresenceService {
 
   /// The app went to the background (or the user signs out).
   void goOffline() {
-    if (!isPhoneApp) return; // the phone may still be online
     _timer?.cancel();
     _timer = null;
+    if (!isPhoneApp) return; // the phone may still be online
     _beat(false);
   }
 

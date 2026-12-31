@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -11,7 +13,8 @@ import 'package:http/http.dart' as http;
 /// answers the app from the wrong thread and could close it
 /// (docs/WINDOWS_PLAN.md).
 ///
-/// Does what the app's pages need: a file's link, uploading and deleting.
+/// Does what the app's pages need: a file's link, uploading, downloading and
+/// deleting.
 class CloudFiles extends FirebaseStoragePlatform {
   /// The signed-in user's token; null while signed out.
   final Future<String?> Function() token;
@@ -52,27 +55,31 @@ class CloudFiles extends FirebaseStoragePlatform {
     '${path.isEmpty ? '' : '/${Uri.encodeComponent(path)}'}$query',
   );
 
-  Future<Map<String, dynamic>> _send(http.Request request) async {
+  /// The server's answer; throws its refusal as Firebase's own does.
+  Future<http.StreamedResponse> _ask(http.BaseRequest request) async {
     if (await token() case final token?) {
       request.headers['authorization'] = 'Firebase $token';
     }
-    final response = await http.Response.fromStream(await client.send(request));
-    if (response.statusCode >= 300) {
-      final code = switch (response.statusCode) {
+    final response = await client.send(request);
+    if (response.statusCode < 300) return response;
+    response.stream.drain<void>().ignore();
+    throw FirebaseException(
+      plugin: 'firebase_storage',
+      code: switch (response.statusCode) {
         401 => 'unauthenticated',
         403 => 'unauthorized',
         404 => 'object-not-found',
         _ => 'unknown',
-      };
-      throw FirebaseException(
-        plugin: 'firebase_storage',
-        code: code,
-        message: 'The storage server answered ${response.statusCode}.',
-      );
-    }
-    return response.body.isEmpty
+      },
+      message: 'The storage server answered ${response.statusCode}.',
+    );
+  }
+
+  Future<Map<String, dynamic>> _send(http.BaseRequest request) async {
+    final answer = await http.Response.fromStream(await _ask(request));
+    return answer.body.isEmpty
         ? const {}
-        : jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        : jsonDecode(utf8.decode(answer.bodyBytes)) as Map<String, dynamic>;
   }
 }
 
@@ -107,68 +114,155 @@ class _File extends ReferencePlatform {
 
   @override
   TaskPlatform putData(Uint8List data, [SettableMetadata? metadata]) =>
-      _Upload(this, data, metadata?.contentType ?? 'application/octet-stream');
+      _upload(() => Stream.value(data), data.length, metadata);
 
-  Future<void> _upload(Uint8List data, String type) {
+  @override
+  TaskPlatform putFile(File file, [SettableMetadata? metadata]) =>
+      _upload(file.openRead, file.lengthSync(), metadata);
+
+  TaskPlatform _upload(
+    Stream<List<int>> Function() data,
+    int size,
+    SettableMetadata? metadata,
+  ) => _Transfer(this, size, (task) async {
     const boundary = 'digital-munshi-file';
-    final about = jsonEncode({'name': fullPath, 'contentType': type});
-    final body = BytesBuilder()
-      ..add(
-        utf8.encode(
-          '--$boundary\r\n'
-          'Content-Type: application/json; charset=utf-8\r\n\r\n'
-          '$about\r\n'
-          '--$boundary\r\n'
-          'Content-Type: $type\r\n\r\n',
-        ),
-      )
-      ..add(data)
-      ..add(utf8.encode('\r\n--$boundary--'));
-    final name = Uri.encodeQueryComponent(fullPath);
-    return _files._send(
-      http.Request('POST', _files._url('', '?name=$name'))
-        ..headers['X-Goog-Upload-Protocol'] = 'multipart'
-        ..headers['content-type'] = 'multipart/related; boundary=$boundary'
-        ..bodyBytes = body.takeBytes(),
+    final type = metadata?.contentType ?? 'application/octet-stream';
+    final about = jsonEncode({
+      'name': fullPath,
+      'contentType': type,
+      'cacheControl': ?metadata?.cacheControl,
+    });
+    final before = utf8.encode(
+      '--$boundary\r\n'
+      'Content-Type: application/json; charset=utf-8\r\n\r\n'
+      '$about\r\n'
+      '--$boundary\r\n'
+      'Content-Type: $type\r\n\r\n',
     );
-  }
+    final after = utf8.encode('\r\n--$boundary--');
+    final name = Uri.encodeQueryComponent(fullPath);
+    final request =
+        http.AbortableStreamedRequest(
+            'POST',
+            _files._url('', '?name=$name'),
+            abortTrigger: task.cancelled,
+          )
+          ..headers['X-Goog-Upload-Protocol'] = 'multipart'
+          ..headers['content-type'] = 'multipart/related; boundary=$boundary'
+          ..contentLength = before.length + size + after.length;
+    // Read as fast as it is sent, so a video is never in memory whole.
+    request.sink
+        .addStream(() async* {
+          yield before;
+          await for (final part in data()) {
+            // In small parts, so there is progress to show.
+            for (var i = 0; i < part.length; i += _part) {
+              final end = min(i + _part, part.length);
+              yield part.sublist(i, end);
+              task.moved(end - i);
+            }
+          }
+          yield after;
+        }())
+        .whenComplete(request.sink.close)
+        .ignore();
+    await _files._send(request);
+  });
+
+  static const _part = 64 * 1024;
+
+  @override
+  TaskPlatform writeToFile(File file) => _Transfer(this, 0, (task) async {
+    final answer = await _files._ask(
+      http.AbortableRequest(
+        'GET',
+        _files._url(fullPath, '?alt=media'),
+        abortTrigger: task.cancelled,
+      ),
+    );
+    task.size = answer.contentLength ?? 0;
+    final to = file.openWrite();
+    try {
+      await to.addStream(
+        // Never hangs on a connection that died.
+        answer.stream.timeout(const Duration(minutes: 1)).map((part) {
+          task.moved(part.length);
+          return part;
+        }),
+      );
+    } finally {
+      await to.close();
+    }
+  });
 }
 
-class _Upload extends TaskPlatform {
-  final _File _file;
-  final int _size;
-  late final Future<void> _sent;
+/// An upload or a download that is under way.
+class _Transfer extends TaskPlatform {
+  final ReferencePlatform _file;
+  final _events = StreamController<TaskSnapshotPlatform>.broadcast();
+  final _cancel = Completer<void>();
+  late final Future<void> _done;
   TaskState _state = TaskState.running;
 
-  _Upload(this._file, Uint8List data, String type) : _size = data.length {
-    _sent = _file
-        ._upload(data, type)
-        .then(
-          (_) => _state = TaskState.success,
-          onError: (Object e, StackTrace stack) {
-            _state = TaskState.error;
-            Error.throwWithStackTrace(e, stack);
-          },
-        );
+  /// In bytes; 0 while it isn't known.
+  int size;
+  int _moved = 0;
+
+  _Transfer(this._file, this.size, Future<void> Function(_Transfer) run) {
+    _done = _run(run)..ignore(); // whoever waits for it hears of a failure
+  }
+
+  Future<void> _run(Future<void> Function(_Transfer) run) async {
+    try {
+      await run(this);
+      _state = TaskState.success;
+    } on http.RequestAbortedException {
+      _state = TaskState.canceled;
+      throw FirebaseException(
+        plugin: 'firebase_storage',
+        code: 'canceled',
+        message: 'Stopped.',
+      );
+    } catch (_) {
+      _state = TaskState.error;
+      rethrow;
+    } finally {
+      if (_state == TaskState.success) _events.add(snapshot);
+      _events.close().ignore();
+    }
+  }
+
+  /// Completes when it should stop.
+  Future<void> get cancelled => _cancel.future;
+
+  /// [bytes] more are across.
+  void moved(int bytes) {
+    _moved += bytes;
+    if (!_events.isClosed) _events.add(snapshot);
   }
 
   @override
-  TaskSnapshotPlatform get snapshot => _UploadSnapshot(_file, _state, _size);
+  Future<bool> cancel() async {
+    if (_state != TaskState.running || _cancel.isCompleted) return false;
+    _cancel.complete();
+    return true;
+  }
 
   @override
-  Future<TaskSnapshotPlatform> get onComplete => _sent.then((_) => snapshot);
+  TaskSnapshotPlatform get snapshot =>
+      _TransferSnapshot(_file, _state, _moved, size);
 
   @override
-  Stream<TaskSnapshotPlatform> get snapshotEvents => onComplete.asStream();
+  Future<TaskSnapshotPlatform> get onComplete => _done.then((_) => snapshot);
+
+  @override
+  Stream<TaskSnapshotPlatform> get snapshotEvents => _events.stream;
 }
 
-class _UploadSnapshot extends TaskSnapshotPlatform {
+class _TransferSnapshot extends TaskSnapshotPlatform {
   @override
   final ReferencePlatform ref;
 
-  _UploadSnapshot(this.ref, TaskState state, int size)
-    : super(state, {
-        'bytesTransferred': state == TaskState.success ? size : 0,
-        'totalBytes': size,
-      });
+  _TransferSnapshot(this.ref, TaskState state, int moved, int size)
+    : super(state, {'bytesTransferred': moved, 'totalBytes': size});
 }

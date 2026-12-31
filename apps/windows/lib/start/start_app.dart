@@ -18,6 +18,7 @@ import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_firebase_options.dart';
 import 'package:digital_munshi_windows/auth/google_sign_in_page.dart';
 import 'package:digital_munshi_windows/auth/windows_auth.dart';
+import 'package:digital_munshi_windows/chat/windows_chat.dart';
 import 'package:digital_munshi_windows/extras/windows_extras.dart';
 import 'package:digital_munshi_windows/files/cloud_files.dart';
 import 'package:digital_munshi_windows/reminders/windows_reminders.dart';
@@ -56,6 +57,7 @@ Future<void> startApp({Future<void> Function()? connect}) async {
       google: GoogleSignInPage.fromBuild(),
     );
     WindowsReminders.start(AppProviderContainer.instance);
+    WindowsChat.start(AppProviderContainer.instance);
   } catch (e, stack) {
     dev.log('Start failed', name: 'Windows', error: e, stackTrace: stack);
     problem = e.toString();
