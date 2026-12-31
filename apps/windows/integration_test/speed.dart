@@ -14,7 +14,8 @@ Future<void> expectFast(WidgetTester tester, Finder list) async {
     // ignore: avoid_print
     print('SPEED $doing: moving glass ${before[doing]}, now ${now[doing]}');
   }
-  expect(now['resting']!.frames, lessThan(before['resting']!.frames / 2));
+  // Only the blinking cursor.
+  expect(now['resting']!.asked, lessThan(10));
   for (final doing in ['scrolling', 'hovering']) {
     expect(now[doing]!.drawing, lessThan(before[doing]!.drawing));
   }
@@ -35,14 +36,16 @@ Future<Map<String, _Speed>> _measure(
   Future<_Speed> during(Future<void> Function(int step) step) async {
     final frames = <ui.FrameTiming>[];
     SchedulerBinding.instance.addTimingsCallback(frames.addAll);
+    var asked = 0;
     for (var i = 0; i < 40; i++) {
+      if (tester.binding.hasScheduledFrame) asked++;
       await step(i);
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     // They arrive in groups, up to a second later.
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     SchedulerBinding.instance.removeTimingsCallback(frames.addAll);
-    return _Speed(frames);
+    return _Speed(frames, asked);
   }
 
   final speeds = {
@@ -63,13 +66,17 @@ Future<Map<String, _Speed>> _measure(
 }
 
 class _Speed {
+  /// The test tool draws all the time, also when the app doesn't ask for it.
   final int frames;
+
+  /// How often, of 40 looks, the app wanted to draw again.
+  final int asked;
 
   /// Milliseconds to prepare and to draw a frame, on average.
   final double preparing;
   final double drawing;
 
-  _Speed(List<ui.FrameTiming> all)
+  _Speed(List<ui.FrameTiming> all, this.asked)
     : frames = all.length,
       preparing = _average([for (final f in all) f.buildDuration]),
       drawing = _average([for (final f in all) f.rasterDuration]);
@@ -80,6 +87,6 @@ class _Speed {
 
   @override
   String toString() =>
-      '$frames frames, ${preparing.toStringAsFixed(1)} + '
+      '$frames frames, asked $asked, ${preparing.toStringAsFixed(1)} + '
       '${drawing.toStringAsFixed(1)} ms';
 }
