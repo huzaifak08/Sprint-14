@@ -62,6 +62,10 @@ abstract final class WindowsChat {
         ?ChatPresence.openChatId, // on screen, with the window in front
       },
     );
+    debugPrint(
+      'OK DIAG arrived ${arrivals.map((a) => '${a.message.text}@${a.message.time}')} '
+      'open=${ChatPresence.openChatId} news=${news.length}',
+    );
     for (final (:chatId, :message) in news) {
       try {
         final sender = await container.read(
@@ -76,6 +80,7 @@ abstract final class WindowsChat {
           payload: ChatNotifications.payloadFor(chatId, message.id),
         );
       } catch (e) {
+        debugPrint('OK DIAG not announced: $e');
         dev.log('Message not announced: $e', name: 'WindowsChat');
       }
     }

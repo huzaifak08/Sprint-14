@@ -8,6 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:video_compress/video_compress.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:digital_munshi/cache/chat/chat_store.dart';
+import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_file_service.dart';
@@ -204,6 +207,35 @@ void main() {
       () async => find.widgetWithText(Badge, '1').evaluate().isNotEmpty,
     );
     await tester.pump(const Duration(seconds: 3));
+    final store = read<ChatStore?>(chatStoreProvider)!;
+    Future<void> look(String step) async {
+      final latest = await store.latest(cloud.chatId, DateTime.now());
+      // ignore: avoid_print
+      print(
+        'OK DIAG $step open=${ChatPresence.openChatId} '
+        'state=${binding.lifecycleState} latest=${latest?.text}',
+      );
+      final list = await notificationsShown('message');
+      // ignore: avoid_print
+      print(
+        'OK DIAG $step ${list.split('\n').where((l) => l.startsWith('SHOWN')).join(' / ')}',
+      );
+    }
+
+    await look('after 3s');
+    await tester.pump(const Duration(seconds: 5));
+    await look('after 8s');
+    final plugin = FlutterLocalNotificationsPlugin();
+    await plugin.show(
+      id: ChatNotifications.idFor(cloud.chatId),
+      title: 'Same',
+      body: 'id',
+    );
+    await tester.pump(const Duration(seconds: 2));
+    await look('same id');
+    await plugin.show(id: 99, title: 'Other', body: 'id');
+    await tester.pump(const Duration(seconds: 2));
+    await look('other id');
     final shown = await notificationsShown('message');
     expect(shown, contains('SHOWN Sara Thank you'));
     // Not the ones read while the chat was open.
