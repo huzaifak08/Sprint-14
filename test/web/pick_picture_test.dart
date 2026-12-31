@@ -20,7 +20,10 @@ void main() {
         ((1000, 2000), (300, 600)),
         ((200, 100), (200, 100)),
       ]) {
-        final bytes = await shrinkPicture(await _picture(from.$1, from.$2), 600);
+        final bytes = await shrinkPicture(
+          await _picture(from.$1, from.$2),
+          600,
+        );
         final codec = await ui.instantiateImageCodec(bytes);
         final image = (await codec.getNextFrame()).image;
         expect((image.width, image.height), to);

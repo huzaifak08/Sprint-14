@@ -42,10 +42,14 @@ import 'package:digital_munshi/providers/user_provider/user_provider.dart';
 
 /// What the fake cloud does, and what was asked of it.
 bool online = true;
+
+/// Downloads that never give an answer.
+bool hanging = false;
 List<String> fetched = [];
 
 void _load(String what, String key) {
   fetched.add(what);
+  if (hanging) return;
   Future(() => online ? CloudLoads.done(key) : CloudLoads.failed(key));
 }
 
@@ -375,6 +379,7 @@ void setUpWeb() {
     SharedPreferences.setMockInitialValues({});
     CloudLoads.clear();
     online = true;
+    hanging = false;
     fetched = [];
     invites = [];
     authCalls = [];

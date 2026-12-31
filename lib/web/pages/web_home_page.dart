@@ -43,6 +43,10 @@ import 'package:digital_munshi/web/widgets/web_messages.dart';
 /// Coming back to the page after this long refreshes it.
 const _staleAfter = Duration(minutes: 5);
 
+/// A refresh that takes longer has failed: a connection can hang without ever
+/// giving an answer. If one still comes, it's shown.
+const _longest = Duration(seconds: 45);
+
 /// Everything behind the sign-in: keeps which page, business and dates are
 /// open, and downloads what they show.
 ///
@@ -101,6 +105,11 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
   /// When the figures were last asked for.
   DateTime _askedAt = DateTime.now();
 
+  /// When a refresh last asked for each download. Each has its own time, as
+  /// a refresh only downloads what the open page shows.
+  final _asked = <String, DateTime>{};
+  Timer? _giveUp;
+
   /// Downloading the pages' code. Started again after a failure.
   Future<void>? _pages;
 
@@ -132,6 +141,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     CloudLoads.all.removeListener(_rebuild);
     DesktopExtras.chats.removeListener(_openChats);
     _lifecycle.dispose();
+    _giveUp?.cancel();
     _search.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -269,19 +279,27 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     final before = _askedAt;
     _askedAt = DateTime.now();
     _ledgerPeriod = _ledgerPeriod.movedTo(before, _askedAt);
+    void ask(String key) => _asked[key] = _askedAt;
 
     if (ref.read(currentUserProvider).value == null) {
+      ask(CloudLoads.user);
+      ask(CloudLoads.businesses);
       ref.invalidate(currentUserProvider); // the businesses follow it
     } else if (_section == WebSection.ledger) {
+      ask(CloudLoads.ledger);
       ref.invalidate(ledgerProvider);
     } else if (_section == WebSection.events) {
+      ask(CloudLoads.events);
       ref.invalidate(eventLedgerProvider);
     } else if (_section == WebSection.profile) {
+      ask(CloudLoads.user);
       ref.read(currentUserProvider.notifier).refresh();
       ref.invalidate(storedPhotoProvider);
     } else if (_section == WebSection.projects) {
+      ask(CloudLoads.projects);
       ref.invalidate(projectProvider);
     } else {
+      ask(CloudLoads.businesses);
       ref.invalidate(businessProvider);
     }
     final business = _current(ref.read(businessProvider).value ?? const []);
@@ -290,17 +308,24 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
       final access = ref.read(businessAccessProvider(id));
       _period = _period?.movedTo(_today(business, before), _today(business));
       if (access.isMember) {
+        ask(CloudLoads.sales(id));
         ref.read(saleProvider(id).notifier).loadSales(id);
         if (access.can(Permission.productsView)) {
+          ask(CloudLoads.products(id));
           ref.read(productProvider(id).notifier).loadProducts(id);
         }
         if (access.can(Permission.expensesView)) {
+          ask(CloudLoads.expenses(id));
           ref.invalidate(expenseProvider(id));
         }
       } else {
         ref.invalidate(participantProvider(id));
       }
     }
+    _giveUp?.cancel();
+    _giveUp = Timer(_longest, () {
+      _asked.keys.where(_isRunning).toList().forEach(CloudLoads.failed);
+    });
     setState(() {});
   }
 
@@ -401,11 +426,18 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
     );
   }
 
-  /// Failures from before the latest try don't count: it's still running.
-  bool _failedNow(String key) {
+  /// Whether the first download of [key], or the latest refresh of it, hasn't
+  /// finished yet.
+  bool _isRunning(String key) {
     final load = CloudLoads.all.value[key];
-    return load != null && load.failed && load.finishedSince(_askedAt);
+    if (load == null) return true;
+    final asked = _asked[key];
+    return asked != null && !load.finishedSince(asked);
   }
+
+  /// Failures from before the latest try don't count: it's still running.
+  bool _failedNow(String key) =>
+      (CloudLoads.all.value[key]?.failed ?? false) && !_isRunning(key);
 
   Widget get _loading => WebLoading(key: ValueKey(_askedAt), onRetry: _refresh);
 
@@ -430,9 +462,7 @@ class _WebHomePageState extends ConsumerState<WebHomePage> {
       picker: picker,
       canRefresh: true,
       showsData: !missing,
-      refreshing: needed.any(
-        (k) => !(loads[k]?.finishedSince(_askedAt) ?? false),
-      ),
+      refreshing: needed.any(_isRunning),
       // Never show zeros for figures that aren't there yet.
       body: missing
           ? (failed && canFail ? _couldntLoad(what) : _loading)

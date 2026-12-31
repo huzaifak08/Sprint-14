@@ -9,6 +9,7 @@ import 'package:digital_munshi/web/pages/web_home_page.dart';
 import 'package:digital_munshi/web/pages/web_sign_in_page.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/widgets/keep_typing.dart';
 
 /// The phone app's dark theme. Not its Glass theme: that blurs and redraws
 /// most of the window all the time, too slow in a big one.
@@ -68,8 +69,10 @@ class WebApp extends StatelessWidget {
       title: appName,
       theme: _theme,
       // Beside pages that are narrower than the window.
-      builder: (context, child) =>
-          ColoredBox(color: _theme.scaffoldBackgroundColor, child: child),
+      builder: (context, child) => ColoredBox(
+        color: _theme.scaffoldBackgroundColor,
+        child: KeepTyping.isNeeded ? KeepTyping(child: child!) : child,
+      ),
       onGenerateInitialRoutes: (_) => [home()],
       onGenerateRoute: (_) => home(),
     );

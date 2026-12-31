@@ -238,3 +238,13 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - `WebApp` and its pages are also the Windows app (30 Dec 2026,
   `docs/WINDOWS_PLAN.md`): a change here changes both. What only a browser does
   stays in `lib/web/browser/`.
+
+## Fixes on 31 Dec 2026
+
+- The refresh button kept turning (web and Windows): one time was kept for all
+  downloads, so after refreshing one page, another page waited for a download
+  nobody had started. Each download now has its own time, and a refresh gives up
+  after 45 seconds.
+- Back in the browser tab, typing did nothing until the field was clicked:
+  Flutter lets go of the field when the tab is left. `KeepTyping` gives it back
+  (computers only; on phones only a tap opens the keyboard).
