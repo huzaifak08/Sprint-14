@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as dev;
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/chat_model.dart';
@@ -310,8 +311,6 @@ class ChatSync {
     }
     final f = _catchUp(chatId)
         .catchError((Object e) {
-          // ignore: avoid_print
-          print('OK DIAG not fetched: $e');
           dev.log('Chat $chatId not fetched: $e', name: 'ChatSync');
         })
         .whenComplete(() {
@@ -325,14 +324,14 @@ class ChatSync {
   Future<void> _catchUp(String chatId) async {
     final thread = _server[chatId];
     if (thread == null || _closed) return;
-    // ignore: avoid_print
-    print('OK DIAG sync start closed=$_closed');
     final st = await store.chat(chatId);
     if (st == null) return;
     await _confirmMine(chatId);
-    final changed = chatMillis(thread.changedAt);
-    // ignore: avoid_print
-    print('OK DIAG sync changed=$changed cursor=${st.cursor} synced=${st.synced}');
+    // chatMillis gives null for a DateTime, so phones never fetch here: they
+    // show the push, and fetch when the chat is opened. A PC has no pushes.
+    final changed = isPhoneApp
+        ? chatMillis(thread.changedAt)
+        : thread.changedAt?.millisecondsSinceEpoch;
     if (st.synced && (changed == null || changed <= st.cursor)) {
       _markCaughtUp(chatId);
       return;
@@ -345,8 +344,6 @@ class ChatSync {
     var complete = true;
 
     Future<int> take(QuerySnapshot<Map<String, dynamic>> snap) async {
-      // ignore: avoid_print
-      print('OK DIAG sync got ${snap.docs.map((d) => '${d.id.length > 8 ? d.id.substring(0, 8) : d.id}:${d.metadata.hasPendingWrites}').toList()} cache=${snap.metadata.isFromCache}');
       final docs = [
         for (final d in snap.docs)
           if (!d.metadata.hasPendingWrites) (id: d.id, data: d.data()),

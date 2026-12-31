@@ -5,6 +5,7 @@ import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_sync.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -189,4 +190,19 @@ void main() {
       expect(p1.createdAt, _at(2), reason: 'the server\'s time: ticks work');
     },
   );
+
+  test('a PC fetches a new message of a chat that isn\'t open', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await phoneHasM1();
+    sync = ChatSync(me: 'a', store: store, db: db);
+    await sync.start();
+    final arrived = store.arrivals.first;
+    await messages().doc('m2').set(_message('m2', min: 3));
+    await db
+        .collection(chatsCollection)
+        .doc(_chat)
+        .set(_chatDoc(lastId: 'm2', lastMin: 3, changedMin: 3, count: 2));
+    expect((await arrived).single.message.id, 'm2');
+  }, timeout: const Timeout(Duration(seconds: 10)));
 }

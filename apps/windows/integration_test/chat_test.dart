@@ -8,9 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:video_compress/video_compress.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:digital_munshi/services/chat_sync.dart';
-import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_file_service.dart';
@@ -207,99 +204,6 @@ void main() {
       () async => find.widgetWithText(Badge, '1').evaluate().isNotEmpty,
     );
     await tester.pump(const Duration(seconds: 3));
-    final store = read<ChatStore?>(chatStoreProvider)!;
-    Future<void> look(String step) async {
-      final latest = await store.latest(cloud.chatId, DateTime.now());
-      // ignore: avoid_print
-      print(
-        'OK DIAG $step open=${ChatPresence.openChatId} '
-        'state=${binding.lifecycleState} latest=${latest?.text}',
-      );
-      final list = await notificationsShown('message');
-      // ignore: avoid_print
-      print(
-        'OK DIAG $step ${list.split('\n').where((l) => l.startsWith('SHOWN')).join(' / ')}',
-      );
-    }
-
-    await look('after 3s');
-    final messages = FirebaseFirestore.instance.collection(
-      'chats/${cloud.chatId}/messages',
-    );
-    final thread = read<ChatThread?>(chatThreadProvider(cloud.chatId))!;
-    final stored = await store.chat(cloud.chatId);
-    // ignore: avoid_print
-    print(
-      'OK DIAG cursor=${stored?.cursor} synced=${stored?.synced} '
-      'changedAt=${thread.changedAt?.millisecondsSinceEpoch} '
-      'waiting=${(await store.unconfirmed(cloud.chatId)).map((m) => m.sent)}',
-    );
-    Future<void> ask(String name, Query<Map<String, dynamic>> q) async {
-      final clock = Stopwatch()..start();
-      try {
-        final r = await q.get().timeout(const Duration(seconds: 10));
-        // ignore: avoid_print
-        print(
-          'OK DIAG $name ${clock.elapsedMilliseconds}ms '
-          'cache=${r.metadata.isFromCache} '
-          '${r.docs.map((d) => '${d.id}:${(d['updatedAt'] as Timestamp?)?.millisecondsSinceEpoch}')}',
-        );
-      } catch (e) {
-        // ignore: avoid_print
-        print('OK DIAG $name $e');
-      }
-    }
-
-    await ask('all', messages);
-    await ask(
-      'since cursor',
-      messages
-          .where(
-            'updatedAt',
-            isGreaterThanOrEqualTo: Timestamp.fromMillisecondsSinceEpoch(
-              stored!.cursor,
-            ),
-          )
-          .orderBy('updatedAt')
-          .limit(100),
-    );
-    await ask(
-      'by id',
-      messages.where(FieldPath.documentId, whereIn: ['m1', 'm3']),
-    );
-    final sync = read<ChatSync?>(chatSyncProvider)!;
-    // ignore: avoid_print
-    print(
-      'OK DIAG catch up: ${await sync.catchUp(cloud.chatId).then((_) => 'done').timeout(const Duration(seconds: 10), onTimeout: () => 'hangs')}',
-    );
-    final all = await messages
-        .where(
-          'updatedAt',
-          isGreaterThanOrEqualTo: Timestamp.fromMillisecondsSinceEpoch(
-            stored.cursor,
-          ),
-        )
-        .orderBy('updatedAt')
-        .limit(ChatSync.batch)
-        .get();
-    for (final d in all.docs) {
-      try {
-        final n = await store
-            .ingest(cloud.chatId, [(id: d.id, data: d.data())])
-            .timeout(const Duration(seconds: 5));
-        // ignore: avoid_print
-        print(
-          'OK DIAG stored ${d['type']} $n waiting=${d.metadata.hasPendingWrites}',
-        );
-      } catch (e, st) {
-        // ignore: avoid_print
-        print(
-          'OK DIAG stored ${d['type']} $e ${'$st'.split('\n').take(6).join(' ')}',
-        );
-      }
-    }
-    await tester.pump(const Duration(seconds: 2));
-    await look('after catch up');
     final shown = await notificationsShown('message');
     expect(shown, contains('SHOWN Sara Thank you'));
     // Not the ones read while the chat was open.
