@@ -33,10 +33,11 @@ String retentionEventText(String who, int days) => days <= 0
     ? '$who turned off disappearing messages'
     : '$who set messages to disappear after ${retentionLabel(days)}';
 
-/// A stored time: a Firestore Timestamp, or milliseconds (the phone's own
-/// chat history keeps times as numbers).
+/// A time: a Firestore Timestamp, milliseconds (the phone's own chat history
+/// keeps times as numbers), or already read.
 DateTime? _time(Object? v) => switch (v) {
   Timestamp() => v.toDate(),
+  DateTime() => v,
   int() => DateTime.fromMillisecondsSinceEpoch(v),
   _ => null,
 };

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:developer' as dev;
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/chat_model.dart';
@@ -327,11 +326,7 @@ class ChatSync {
     final st = await store.chat(chatId);
     if (st == null) return;
     await _confirmMine(chatId);
-    // chatMillis gives null for a DateTime, so phones never fetch here: they
-    // show the push, and fetch when the chat is opened. A PC has no pushes.
-    final changed = isPhoneApp
-        ? chatMillis(thread.changedAt)
-        : thread.changedAt?.millisecondsSinceEpoch;
+    final changed = chatMillis(thread.changedAt);
     if (st.synced && (changed == null || changed <= st.cursor)) {
       _markCaughtUp(chatId);
       return;

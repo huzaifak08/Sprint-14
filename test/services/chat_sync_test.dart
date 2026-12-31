@@ -5,7 +5,6 @@ import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_sync.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -191,18 +190,23 @@ void main() {
     },
   );
 
-  test('a PC fetches a new message of a chat that isn\'t open', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  test('fetches a new message of a chat that isn\'t open', () async {
     await phoneHasM1();
+    // Last fetched long ago: nothing may look missed because of that.
+    await store.saveSync(_chat, syncedAt: 0);
     sync = ChatSync(me: 'a', store: store, db: db);
     await sync.start();
     final arrived = store.arrivals.first;
+    final chat = db.collection(chatsCollection).doc(_chat);
     await messages().doc('m2').set(_message('m2', min: 3));
-    await db
-        .collection(chatsCollection)
-        .doc(_chat)
-        .set(_chatDoc(lastId: 'm2', lastMin: 3, changedMin: 3, count: 2));
+    await chat.set(_chatDoc(lastId: 'm2', lastMin: 3, changedMin: 3, count: 2));
     expect((await arrived).single.message.id, 'm2');
+
+    // Two grey ticks for the sender, written once.
+    await _until(
+      () async => ((await chat.get()).data()!['deliveredAt'] as Map?) != null,
+    );
+    expect((await chat.get()).data()!['deliveredAt'], {'a': _ts(3)});
+    expect((await store.newest(_chat, 10)).map((m) => m.id), ['m2', 'm1']);
   }, timeout: const Timeout(Duration(seconds: 10)));
 }
