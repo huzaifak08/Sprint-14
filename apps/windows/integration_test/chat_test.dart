@@ -232,7 +232,7 @@ void main() {
     print(
       'OK DIAG cursor=${stored?.cursor} synced=${stored?.synced} '
       'changedAt=${thread.changedAt?.millisecondsSinceEpoch} '
-      'waiting=${(await store.unconfirmed(cloud.chatId)).map((m) => m.type)}',
+      'waiting=${(await store.unconfirmed(cloud.chatId)).map((m) => m.sent)}',
     );
     Future<void> ask(String name, Query<Map<String, dynamic>> q) async {
       final clock = Stopwatch()..start();
