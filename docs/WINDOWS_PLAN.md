@@ -117,6 +117,26 @@ connections from outside.
 The owner approved the public release on 30 Dec 2026: anyone with the link can
 download the installer, but needs an account to sign in.
 
+## Microsoft Store
+
+Built on 31 Dec 2026, at the owner's request, not submitted yet.
+`apps/windows/store/LISTING.md` has everything to fill in, and `pack.sh` makes the
+package from the same build as the installer's.
+
+- The app knows that it is the Store's copy by the `AppxManifest.xml` next to it
+  (`store_copy.dart`). Then `StoreUpdates` replaces `InstallerUpdates`: Windows
+  looks, asks and installs (`store_updates.cpp`).
+- Versions start with 1.0 since then, because the Store takes none that start
+  with 0.
+- A reminder's click has an id of its own there, so both copies can be on one PC.
+- Without the Google key a build has no Google button.
+- Tests: the workflow's job `store` installs the package next to the installer's
+  copy and runs Microsoft's own certification kit. An update from the Store can
+  only be tried once the app is in it.
+- Risk: Store policy 10.14 wants a company account for apps that need people's
+  financial information. This one only records what is typed in; Microsoft decides.
+- The privacy page is `web/privacy.html`. It needs a "publish web:" to be live.
+
 ## Development plan
 
 | Stage | What | Status |
