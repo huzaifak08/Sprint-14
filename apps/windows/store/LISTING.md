@@ -6,16 +6,10 @@ yet.
 The package is `digital-munshi-store.msix`, under "Artifacts" on the page of a run of the workflow
 "Windows app". Nobody can install it before the Store has signed it.
 
-## First: the name
+## The name
 
-New product > MSIX or PWA app, and reserve **Digital Munshi**. Then open Product management >
-Product identity. These three must be the same as in `AppxManifest.xml`, or the upload is refused:
-
-| In Partner Center | In the package now |
-| --- | --- |
-| Package/Identity/Name | `huzaifak08.DigitalMunshi` (a guess, from how the other app is called) |
-| Package/Identity/Publisher | `CN=49E03A56-04E9-4ACD-80CF-CA751CB5F272` |
-| Package/Properties/PublisherDisplayName | `huzaifak08` |
+**Digital Munshi** is reserved (31 Dec 2026). The name and publisher in `AppxManifest.xml` are the ones
+in Partner Center, under Product management > Product identity. Never change them.
 
 ## Availability
 
