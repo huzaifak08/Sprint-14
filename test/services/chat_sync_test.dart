@@ -194,10 +194,12 @@ void main() {
     await phoneHasM1();
     // Last fetched long ago: nothing may look missed because of that.
     await store.saveSync(_chat, syncedAt: 0);
+    final chat = db.collection(chatsCollection).doc(_chat);
+    await chat.set(_chatDoc(lastId: 'm1', lastMin: 0));
     sync = ChatSync(me: 'a', store: store, db: db);
     await sync.start();
+    await _until(() => sync.isCaughtUp(_chat));
     final arrived = store.arrivals.first;
-    final chat = db.collection(chatsCollection).doc(_chat);
     await messages().doc('m2').set(_message('m2', min: 3));
     await chat.set(_chatDoc(lastId: 'm2', lastMin: 3, changedMin: 3, count: 2));
     expect((await arrived).single.message.id, 'm2');
