@@ -8,15 +8,19 @@ import 'package:digital_munshi/clients/notifications/notification_cloud_service.
 import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/providers/event_ledger_provider/event_ledger_provider.dart';
 import 'package:digital_munshi/services/savings_reminder_service.dart';
+import 'package:digital_munshi_windows/start/store_copy.dart';
 
 /// Savings reminders as Windows notifications, through the phone's own
 /// [SavingsReminderService]. Windows keeps them, so they also appear while the
 /// app is closed.
 abstract final class WindowsReminders {
   /// The installer has the same two, to open the app on a click and to clean
-  /// up after it.
+  /// up after it. The Store's copy has a click id of its own, in
+  /// store/AppxManifest.xml, so a click opens the copy that reminded.
   static const _appId = 'DigitalMunshi.Windows';
-  static const _clickId = '7d0c2f5e-3b7a-4c55-9a53-3d1f0c6e8b21';
+  static final _clickId = isStoreCopy
+      ? '3f1b8a62-94de-4c0f-8a77-5e20b9d6c413'
+      : '7d0c2f5e-3b7a-4c55-9a53-3d1f0c6e8b21';
 
   static void start(ProviderContainer container) {
     NotificationCloudService.windows = WindowsInitializationSettings(

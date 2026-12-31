@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store version (pack.sh). The Store signs it and installs updates. Name, publisher
+     and display names must be the ones in Partner Center, under Product identity. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap com desktop rescap">
+  <Identity
+    Name="huzaifak08.DigitalMunshi"
+    Publisher="CN=49E03A56-04E9-4ACD-80CF-CA751CB5F272"
+    Version="VERSION"
+    ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Digital Munshi</DisplayName>
+    <PublisherDisplayName>huzaifak08</PublisherDisplayName>
+    <Logo>assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <!-- As the installer. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="digital_munshi.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Digital Munshi"
+        Description="Sales, products, expenses and your own ledger"
+        BackgroundColor="#0F0F0F"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- A click on a reminder opens the app (lib\reminders\windows_reminders.dart has the same id). -->
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="3f1b8a62-94de-4c0f-8a77-5e20b9d6c413" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="digital_munshi.exe" DisplayName="Digital Munshi reminders">
+              <com:Class Id="3f1b8a62-94de-4c0f-8a77-5e20b9d6c413" DisplayName="Digital Munshi reminders" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Voice messages. -->
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

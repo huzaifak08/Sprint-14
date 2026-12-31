@@ -53,6 +53,9 @@ abstract class WebAuth {
 
   Future<void> signIn(String email, String password);
 
+  /// False hides everything that needs Google's window.
+  bool get canUseGoogle;
+
   /// Does nothing when the user closes the Google window.
   Future<void> signInWithGoogle();
   Future<void> resetPassword(String email);
@@ -108,6 +111,9 @@ class FirebaseWebAuth implements WebAuth {
   @override
   Future<void> signIn(String email, String password) =>
       _service.signInWithEmail(email, password);
+
+  @override
+  bool get canUseGoogle => true;
 
   /// The browser version of Google sign-in: Firebase opens Google's window.
   /// (The phone's `GoogleSignIn.authenticate()` doesn't exist on web.)

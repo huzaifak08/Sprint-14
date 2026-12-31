@@ -73,7 +73,6 @@ class _UpdateButtonState extends State<UpdateButton> {
   @override
   Widget build(BuildContext context) {
     if (!_updates.possible) return const SizedBox.shrink();
-    final newest = _updates.newest;
     return SizedBox.square(
       dimension: 40,
       child: _checking
@@ -83,14 +82,14 @@ class _UpdateButtonState extends State<UpdateButton> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
-          : newest == null
+          : !_updates.available
           ? IconButton(
               tooltip: 'Check for updates',
               onPressed: _check,
               icon: const Icon(Icons.update_rounded),
             )
           : IconButton.filled(
-              tooltip: 'Update to $newest',
+              tooltip: 'Update $appName',
               onPressed: _offer,
               icon: const Icon(Icons.download_rounded, size: 20),
             ),
@@ -121,23 +120,16 @@ class _UpdateDialog extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Update from ${updates.current} to ${updates.newest}? '
-                  '$appName downloads it, closes, updates and opens again. '
-                  'Everything you saved stays.',
-                ),
+                Text(updates.offer),
                 if (updates.installing) ...[
                   const SizedBox(height: 18),
                   LinearProgressIndicator(value: updates.percent / 100),
                   const SizedBox(height: 8),
                   Text('Downloading… ${updates.percent}%'),
                 ],
-                if (updates.failed) ...[
+                if (updates.problem case final problem?) ...[
                   const SizedBox(height: 14),
-                  Text(
-                    "Couldn't download it. Check your internet and try again.",
-                    style: TextStyle(color: colors.error),
-                  ),
+                  Text(problem, style: TextStyle(color: colors.error)),
                 ],
               ],
             ),

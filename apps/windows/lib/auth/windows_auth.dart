@@ -96,6 +96,9 @@ class WindowsAuth implements WebAuth {
       ));
 
   @override
+  bool get canUseGoogle => _google != null;
+
+  @override
   Future<void> signInWithGoogle() async {
     final credential = await _googlePage.credential();
     if (credential == null) return;

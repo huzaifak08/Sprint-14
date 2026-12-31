@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
 import 'package:digital_munshi/helpers/theme.dart';
+import 'package:digital_munshi_windows/updates/installer_updates.dart';
+import 'package:digital_munshi_windows/updates/store_updates.dart';
 import 'package:digital_munshi_windows/updates/update_button.dart';
 import 'package:digital_munshi_windows/updates/updates.dart';
 
@@ -46,7 +48,7 @@ void main() {
     });
     final started = <String>[];
     var quits = 0;
-    Updates create(String current) => Updates(
+    InstallerUpdates create(String current) => InstallerUpdates(
       current: current,
       releases: 'http://localhost:${server.port}',
       start: (program, arguments) async {
@@ -79,11 +81,94 @@ void main() {
     await damaged.check();
     expect(damaged.shouldAsk, isFalse);
     await damaged.install();
-    expect((damaged.failed, damaged.installing), (true, false));
+    expect(damaged.problem, contains("Couldn't download"));
+    expect(damaged.installing, isFalse);
 
     await server.close(force: true);
     expect(await damaged.check(), UpdateCheck.failed);
     expect((started.length, quits), (1, 1));
+  });
+
+  group('the Store copy', () {
+    const runner = MethodChannel('digital_munshi/store');
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    late List<String> asked, opened;
+    late Object? Function(String method) windows;
+
+    setUp(() {
+      asked = [];
+      opened = [];
+      windows = (method) => method == 'look' ? true : 'done';
+      messenger.setMockMethodCallHandler(runner, (call) async {
+        asked.add(call.method);
+        return windows(call.method);
+      });
+    });
+    tearDown(() => messenger.setMockMethodCallHandler(runner, null));
+
+    StoreUpdates create({bool opens = true}) => StoreUpdates(
+      current: '1.0.50',
+      open: (page) async {
+        opened.add('$page');
+        return opens;
+      },
+    );
+
+    test('asks the Store, and installs only when told to', () async {
+      final updates = create();
+      expect(await updates.check(ask: true), UpdateCheck.found);
+      expect((updates.available, updates.shouldAsk), (true, true));
+      expect(asked, ['look']);
+      await updates.install();
+      expect(asked, ['look', 'install']);
+      expect(updates.problem, contains('Close Digital Munshi'));
+      expect(opened, isEmpty);
+    });
+
+    test('nothing newer, or no answer', () async {
+      final updates = create();
+      windows = (_) => false;
+      expect(await updates.check(), UpdateCheck.upToDate);
+      windows = (_) => throw PlatformException(code: 'store');
+      expect(await updates.check(), UpdateCheck.failed);
+      await updates.install();
+      expect(asked, ['look', 'look']);
+    });
+
+    test('opens the Store when Windows cannot install it', () async {
+      for (final (opens, words) in [
+        (true, 'The Microsoft Store opens'),
+        (false, 'Open the Microsoft Store'),
+      ]) {
+        final updates = create(opens: opens);
+        await updates.check();
+        windows = (method) => method == 'look' ? true : 'failed';
+        await updates.install();
+        expect(updates.problem, contains(words));
+        expect(updates.installing, isFalse);
+      }
+      expect(opened.toSet(), {'ms-windows-store://downloadsandupdates'});
+    });
+
+    test('a no in the window of Windows is no problem', () async {
+      final updates = create();
+      await updates.check();
+      windows = (_) => 'cancelled';
+      await updates.install();
+      expect((updates.problem, updates.installing), (null, false));
+      expect(opened, isEmpty);
+    });
+
+    test('Later stops it', () async {
+      final updates = create();
+      await updates.check();
+      final installing = updates.install();
+      updates.cancel();
+      await installing;
+      expect(asked, containsAll(['install', 'cancel']));
+      expect((updates.problem, updates.installing), (null, false));
+    });
   });
 
   Future<void> show(WidgetTester tester, Updates updates) => tester.pumpWidget(
@@ -107,7 +192,7 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(updates.installs, 0);
 
-    await tester.tap(find.byTooltip('Update to 0.1.50'));
+    await tester.tap(find.byTooltip('Update Digital Munshi'));
     await tester.pumpAndSettle();
     // With the keyboard.
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -137,12 +222,12 @@ void main() {
   });
 
   testWidgets('no button without a version, as while developing', (t) async {
-    await show(t, Updates());
+    await show(t, InstallerUpdates());
     expect(find.byType(IconButton), findsNothing);
   });
 }
 
-class _Fake extends Updates {
+class _Fake extends InstallerUpdates {
   UpdateCheck result = UpdateCheck.upToDate;
   int installs = 0;
   _Fake() : super(current: '0.1.40');

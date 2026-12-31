@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "main.cpp"
   "media_tools.cpp"
   "one_window.cpp"
+  "store_updates.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "window_place.cpp"
@@ -22,7 +23,8 @@ add_executable(${BINARY_NAME} WIN32
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
-# Windows' media functions (media_tools.cpp) use C++20's coroutine header.
+# Windows' newer functions (media_tools.cpp, store_updates.cpp) use C++20's
+# coroutine header.
 target_compile_features(${BINARY_NAME} PRIVATE cxx_std_20)
 
 # Add preprocessor definitions for the build version.

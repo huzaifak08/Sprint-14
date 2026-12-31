@@ -19,6 +19,9 @@ class _FakeAuth implements WebAuth {
   @override
   final ValueNotifier<bool> ready = ValueNotifier(true);
 
+  @override
+  bool canUseGoogle = true;
+
   AuthFailure? failure;
   final calls = <String>[];
 
@@ -156,6 +159,16 @@ void main() {
     await tester.tap(find.text('Continue with Google'));
     await _settle(tester);
     expect(find.byTooltip('Account'), findsOneWidget);
+  });
+
+  testWidgets('no Google button in a build without its key', (tester) async {
+    await _open(tester, _FakeAuth()..canUseGoogle = false);
+    expect(find.text('SIGN IN'), findsOneWidget);
+    expect(find.textContaining('Continue with Google'), findsNothing);
+    expect(
+      find.textContaining('set a password on the website'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('sends a password reset', (tester) async {

@@ -49,10 +49,7 @@ class _WebProfilePageState extends ConsumerState<WebProfilePage> {
     try {
       final file = _photoFile(user);
       await file
-          .putData(
-            picture.bytes,
-            SettableMetadata(contentType: picture.type),
-          )
+          .putData(picture.bytes, SettableMetadata(contentType: picture.type))
           .timeout(const Duration(seconds: 40));
       final url = await file.getDownloadURL();
       if (!mounted) return;
@@ -205,28 +202,29 @@ class _WebProfilePageState extends ConsumerState<WebProfilePage> {
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: _busy ? null : () => _setPassword(account.email),
                       ),
-                account.hasGoogle
-                    ? _Row(
-                        icon: Icons.account_circle_outlined,
-                        label: 'Google',
-                        value: 'Connected',
-                        trailing: Icon(
-                          Icons.check_circle_rounded,
-                          color: positiveMoneyColor(theme),
-                        ),
-                      )
-                    : _Row(
-                        icon: Icons.account_circle_outlined,
-                        label: 'Google',
-                        value: 'Connect Google',
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: _busy
-                            ? null
-                            : () => _run(
-                                widget.auth.connectGoogle,
-                                'Google connected. You can sign in with either.',
-                              ),
-                      ),
+                if (account.hasGoogle)
+                  _Row(
+                    icon: Icons.account_circle_outlined,
+                    label: 'Google',
+                    value: 'Connected',
+                    trailing: Icon(
+                      Icons.check_circle_rounded,
+                      color: positiveMoneyColor(theme),
+                    ),
+                  )
+                else if (widget.auth.canUseGoogle)
+                  _Row(
+                    icon: Icons.account_circle_outlined,
+                    label: 'Google',
+                    value: 'Connect Google',
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _busy
+                        ? null
+                        : () => _run(
+                            widget.auth.connectGoogle,
+                            'Google connected. You can sign in with either.',
+                          ),
+                  ),
               ]),
               Text(
                 'To delete your account, open My Profile in the phone app.',

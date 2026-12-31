@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "media_tools.h"
+#include "store_updates.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -31,6 +32,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
   std::unique_ptr<MediaTools> media_tools_;
+  std::unique_ptr<StoreUpdates> store_updates_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

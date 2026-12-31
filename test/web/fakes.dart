@@ -278,6 +278,9 @@ class _Auth implements WebAuth {
       authCalls.add('reset $email');
 
   @override
+  bool get canUseGoogle => true;
+
+  @override
   Future<bool> connectGoogle() async {
     authCalls.add('connect Google');
     return true;

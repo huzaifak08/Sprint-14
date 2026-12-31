@@ -148,16 +148,22 @@ class _WebSignInPageState extends State<WebSignInPage> {
                 loading: _busy == _Busy.email,
                 onPressed: idle ? _signIn : null,
               ),
-              const AuthOrDivider(),
-              GoogleSignInButton(
-                loading: _busy == _Busy.google,
-                onPressed: idle
-                    ? () => _run(_Busy.google, widget.auth.signInWithGoogle)
-                    : null,
-              ),
+              if (widget.auth.canUseGoogle) ...[
+                const AuthOrDivider(),
+                GoogleSignInButton(
+                  loading: _busy == _Busy.google,
+                  onPressed: idle
+                      ? () => _run(_Busy.google, widget.auth.signInWithGoogle)
+                      : null,
+                ),
+              ],
               const SizedBox(height: 20),
               Text(
-                'New here? Create your account in the phone app first.',
+                widget.auth.canUseGoogle
+                    ? 'New here? Create your account in the phone app first.'
+                    : 'New here? Create your account in the phone app first. '
+                          'If you use Google there, set a password on the '
+                          'website, under Profile.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.hintColor,
                 ),

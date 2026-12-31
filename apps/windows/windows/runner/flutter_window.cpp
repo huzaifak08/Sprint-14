@@ -37,6 +37,8 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   media_tools_ = std::make_unique<MediaTools>(
       flutter_controller_->engine()->messenger(), GetHandle());
+  store_updates_ = std::make_unique<StoreUpdates>(
+      flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -53,6 +55,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   media_tools_ = nullptr;
+  store_updates_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

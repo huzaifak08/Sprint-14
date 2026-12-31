@@ -62,7 +62,7 @@ Future<void> startApp({Future<void> Function()? connect}) async {
     dev.log('Start failed', name: 'Windows', error: e, stackTrace: stack);
     problem = e.toString();
   }
-  final updates = Updates()..start();
+  final updates = Updates.ofThisCopy()..start();
   runApp(
     UncontrolledProviderScope(
       container: AppProviderContainer.instance,

@@ -1,65 +1,46 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:developer' as dev;
-import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
+import 'package:digital_munshi_windows/start/store_copy.dart';
+import 'package:digital_munshi_windows/updates/installer_updates.dart';
+import 'package:digital_munshi_windows/updates/store_updates.dart';
 
 enum UpdateCheck { found, upToDate, failed }
 
 /// Looks for a newer version of the app and installs it, but only when the
-/// person says so.
-///
-/// `.github/workflows/windows.yml` puts new versions in the GitHub release
-/// named "windows": `update.json` with the newest version and its checksum,
-/// and the installers.
-class Updates extends ChangeNotifier {
+/// person says so. Where it comes from depends on how the app was installed:
+/// [InstallerUpdates] or [StoreUpdates].
+abstract class Updates extends ChangeNotifier {
   /// Set by the workflow. Without it, as while developing, there is nothing
   /// to look for.
   static const _version = String.fromEnvironment('APP_VERSION');
-  static const _releases = String.fromEnvironment(
-    'UPDATES_FROM',
-    defaultValue:
-        'https://github.com/huzaifak08/Sprint-14/releases/download/windows',
-  );
 
   final String current;
-  final String releases;
-  final Future<void> Function(String program, List<String> arguments) _start;
-  final void Function() _quit;
 
-  Updates({
-    this.current = _version,
-    this.releases = _releases,
-    Future<void> Function(String program, List<String> arguments) start =
-        _startProgram,
-    void Function() quit = _quitApp,
-  }) : _start = start,
-       _quit = quit;
+  Updates({this.current = _version});
 
-  static Future<void> _startProgram(String program, List<String> arguments) =>
-      Process.start(program, arguments, mode: ProcessStartMode.detached);
-
-  static void _quitApp() => exit(0);
+  factory Updates.ofThisCopy() =>
+      isStoreCopy ? StoreUpdates() : InstallerUpdates();
 
   Future<UpdateCheck>? _checking;
   Timer? _timer;
-  String _hash = '';
   bool _disposed = false;
 
-  /// The newest version, if it's newer than this one.
-  String? newest;
+  /// Whether there is a newer version.
+  bool get available;
+
+  /// The question to ask then.
+  String get offer;
 
   /// Whether to bring it up without being asked: once, after the app opened.
   bool shouldAsk = false;
 
   bool installing = false;
-  bool failed = false;
 
-  /// How much of the installer is downloaded.
+  /// How the last try ended, if the app is still open after it.
+  String? problem;
+
+  /// How much of the new version is downloaded.
   int percent = 0;
 
   bool get possible => current.isNotEmpty;
@@ -77,96 +58,39 @@ class Updates extends ChangeNotifier {
 
   Future<UpdateCheck> _look(bool ask) async {
     if (installing) return UpdateCheck.found;
-    try {
-      final response = await http
-          .get(Uri.parse('$releases/update.json'))
-          .timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200) return UpdateCheck.failed;
-      if (jsonDecode(response.body) case {
-        'version': final String version,
-        'sha256': final String hash,
-      } when isNewer(version, current)) {
-        newest = version;
-        _hash = hash;
-        shouldAsk = ask;
-        _changed();
-        return UpdateCheck.found;
-      }
-      return UpdateCheck.upToDate;
-    } on Exception catch (e) {
-      dev.log('No update: $e', name: 'Updates'); // offline, for example
-      return UpdateCheck.failed;
+    final result = await look();
+    if (result == UpdateCheck.found) {
+      shouldAsk = ask;
+      changed();
     }
+    return result;
   }
 
-  /// Downloads the new version, closes the app and lets the installer replace
-  /// and reopen it.
-  Future<void> install() async {
-    if (newest == null || installing) return;
-    installing = true;
-    failed = false;
-    percent = 0;
-    _changed();
-    try {
-      final setup = await _download();
-      if (!installing) return; // changed their mind
-      await _start(setup.path, ['/SILENT', '/NORESTART']);
-      _quit();
-    } on Exception catch (e) {
-      dev.log('Update failed: $e', name: 'Updates');
-      if (!installing) return;
-      installing = false;
-      failed = true;
-      _changed();
-    }
-  }
+  /// Looks once. After [UpdateCheck.found], [available] is true.
+  @protected
+  Future<UpdateCheck> look();
+
+  /// Downloads the new version, which then closes the app, replaces it and
+  /// opens it again.
+  Future<void> install();
 
   /// The app won't close any more.
+  @mustCallSuper
   void cancel() {
     installing = false;
-    failed = false;
-    _changed();
+    problem = null;
+    changed();
   }
 
-  Future<File> _download() async {
-    final client = http.Client();
-    try {
-      final address = Uri.parse('$releases/digital-munshi-setup-$newest.exe');
-      final response = await client
-          .send(http.Request('GET', address))
-          .timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200) {
-        throw HttpException('Status ${response.statusCode}', uri: address);
-      }
-      final bytes = BytesBuilder(copy: false);
-      // Gives up when nothing arrives any more, but not on slow internet.
-      await for (final part in response.stream.timeout(
-        const Duration(seconds: 60),
-      )) {
-        if (!installing) throw const HttpException('Cancelled');
-        bytes.add(part);
-        final size = response.contentLength ?? bytes.length;
-        final now = bytes.length * 100 ~/ size;
-        if (now == percent) continue;
-        percent = now;
-        _changed();
-      }
-      final setup = bytes.takeBytes();
-      if ('${sha256.convert(setup)}' != _hash) {
-        throw const HttpException('The download is damaged');
-      }
-      final folder = await Directory(
-        '${Directory.systemTemp.path}/digital-munshi-update',
-      ).create();
-      return await File(
-        '${folder.path}/digital-munshi-setup.exe',
-      ).writeAsBytes(setup, flush: true);
-    } finally {
-      client.close();
-    }
+  @protected
+  void progress(int now) {
+    if (now == percent) return;
+    percent = now;
+    changed();
   }
 
-  void _changed() {
+  @protected
+  void changed() {
     if (!_disposed) notifyListeners();
   }
 
@@ -176,18 +100,4 @@ class Updates extends ChangeNotifier {
     _timer?.cancel();
     super.dispose();
   }
-}
-
-/// Compares versions like 0.1.42. Anything else is never newer.
-bool isNewer(String candidate, String current) {
-  List<int>? numbers(String text) =>
-      RegExp(r'^\d{1,6}\.\d{1,6}\.\d{1,6}$').hasMatch(text)
-      ? text.split('.').map(int.parse).toList()
-      : null;
-  final a = numbers(candidate), b = numbers(current);
-  if (a == null || b == null) return false;
-  for (var i = 0; i < 3; i++) {
-    if (a[i] != b[i]) return a[i] > b[i];
-  }
-  return false;
 }
