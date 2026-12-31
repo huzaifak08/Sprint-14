@@ -5,8 +5,8 @@ file keeps what a developer needs to know.
 
 ## Decisions
 
-- A real Flutter app that works offline. No chat or calls in version 1. Only
-  for the owner and the team for now.
+- A real Flutter app that works offline. Only for the owner and the team for
+  now. Chat since 31 Dec 2026, at the owner's request; no calls.
 - `apps/windows` is a project of its own that uses the phone app's package
   (models, cache, providers, permissions, forms). What only Windows needs,
   such as its SQLite library, never gets into the phone app.
@@ -15,7 +15,8 @@ file keeps what a developer needs to know.
 - Firebase uses the website's public settings; the build reads the key from
   the live website, so no secret is involved.
 - `isPhoneApp` (`lib/helpers/app_platform.dart`) marks what only phones do:
-  push tokens and the online dot.
+  push tokens, the camera and the chat backup
+  on Google Drive. `hasChat` is false only on the website.
 - Shared packages stay on the phone app's versions
   (`apps/windows/test/versions_test.dart`), except Firebase, see below.
 
@@ -39,7 +40,10 @@ file keeps what a developer needs to know.
 | Which data was downloaded, kept across restarts | `apps/windows/lib/start/saved_loads.dart` |
 | The website's font (Roboto, named "Segoe UI") | `apps/windows/fonts`, `pubspec.yaml` |
 | The logo and pictures (`AppAssets.folder`) | `lib/helpers/app_assets.dart` |
-| Pictures in the cloud | `apps/windows/lib/files/cloud_files.dart` |
+| Files in the cloud: pictures, chat photos, videos, documents, voice | `apps/windows/lib/files/cloud_files.dart` |
+| Chat: the phone's `ChatsView` and `ChatView` beside each other | `apps/windows/lib/chat/chats_page.dart` |
+| Chat: notifications, online dot, shrinking photos | `apps/windows/lib/chat` |
+| Chat: shrinking videos, opening files in other programs | `apps/windows/windows/runner/media_tools.cpp` |
 | One window, its size and place (registry, `HKCU\Software\Digital Munshi`), smallest size | `apps/windows/windows/runner/one_window.cpp`, `window_place.cpp`, `flutter_window.cpp` |
 | Where the shared pages have room for this app's extras, and the shortcuts | `lib/web/desktop_extras.dart` |
 | Receipts and reports | `apps/windows/lib/pdf` |
@@ -75,6 +79,22 @@ Different from the website, because a PC app has to be:
   while the PC is off. Planners changed on the phone are scheduled the next time
   the app is open.
 
+## Chat
+
+- The phone's screens, not copies. `showChat` (`chat_common.dart`) opens a chat
+  on both: a new screen on a phone, `DesktopExtras.chats` here.
+- The server keeps messages for 30 days, so a PC starts with the last 30. From
+  then on it keeps its own history, per account, like a phone. "Delete for me"
+  and "Clear chat" count for this PC only.
+- Windows has no push messages: new ones are announced only while the app runs.
+- Not here: calls, the camera, the backup on Google Drive. Voice messages stop at
+  6 minutes, because a PC's recording is bigger and 5 MB is the limit.
+- `video_compress` has no Windows side, so `media_tools.cpp` answers its channel
+  with Windows' own media functions.
+- Files from others never go through a command line, where a name like `a&b.pdf`
+  would run a command (`open_filex` does that). They are marked as coming from
+  the internet, so Office opens them in its protected mode.
+
 ## Updates
 
 As in Raza. The app looks for `update.json` in the GitHub release `windows` when
@@ -98,6 +118,7 @@ download the installer, but needs an account to sign in.
 | 1b. Google sign-in | Built and tested without Google; needs the OAuth client | Waits for the owner |
 | 2. Daily use | Update icon, one copy at a time, remembered window size (built); installer signing | Signing waits for the owner |
 | 3. Desktop extras | Shortcuts, PDF receipts and reports, products from Excel, savings reminders | Built |
+| 4. Chat | The phone's chat, without calls | Built |
 
 Needed from the owner, none of it blocking stage 1:
 
@@ -150,6 +171,7 @@ changes to upload.
 | Pages at four window sizes, roles, forms, figures | `flutter test test` (`test/web`) | Every push |
 | Parts only Windows has | `flutter test test` in `apps/windows` | Every push |
 | Every page on real Windows, saving, offline, restart, upload once, sign-out clears the PC | `integration_test/run.sh 1 2`, local servers with the real `firestore.rules` | Every push |
+| Chat with someone else: text, photo, document, video, voice, notification | `integration_test/run.sh chat`, same servers | Every push |
 | Looks like the website | That test and the install step put pictures in the log (`PAGE`, `PICTURE`) to compare | When the look changes |
 | Updates itself from an older version, crashes nowhere, needs no firewall permission | `integration_test/update.ps1` | Every push |
 | Installs, opens, stays open; one window, its size and place | Install step of the workflow, `integration_test/window.ps1` | Every push |
