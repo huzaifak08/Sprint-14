@@ -8,9 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:video_compress/video_compress.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:digital_munshi/services/chat_sync.dart';
 import 'package:digital_munshi/cache/chat/chat_store.dart';
-import 'package:digital_munshi/services/chat_notifications.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/providers/chat_provider/chat_provider.dart';
 import 'package:digital_munshi/services/chat_file_service.dart';
@@ -223,19 +223,57 @@ void main() {
     }
 
     await look('after 3s');
-    await tester.pump(const Duration(seconds: 5));
-    await look('after 8s');
-    final plugin = FlutterLocalNotificationsPlugin();
-    await plugin.show(
-      id: ChatNotifications.idFor(cloud.chatId),
-      title: 'Same',
-      body: 'id',
+    final messages = FirebaseFirestore.instance.collection(
+      'chats/${cloud.chatId}/messages',
+    );
+    final thread = read<ChatThread?>(chatThreadProvider(cloud.chatId))!;
+    final stored = await store.chat(cloud.chatId);
+    // ignore: avoid_print
+    print(
+      'OK DIAG cursor=${stored?.cursor} synced=${stored?.synced} '
+      'changedAt=${thread.changedAt?.millisecondsSinceEpoch} '
+      'waiting=${(await store.unconfirmed(cloud.chatId)).map((m) => m.type)}',
+    );
+    Future<void> ask(String name, Query<Map<String, dynamic>> q) async {
+      final clock = Stopwatch()..start();
+      try {
+        final r = await q.get().timeout(const Duration(seconds: 10));
+        // ignore: avoid_print
+        print(
+          'OK DIAG $name ${clock.elapsedMilliseconds}ms '
+          'cache=${r.metadata.isFromCache} '
+          '${r.docs.map((d) => '${d.id}:${(d['updatedAt'] as Timestamp?)?.millisecondsSinceEpoch}')}',
+        );
+      } catch (e) {
+        // ignore: avoid_print
+        print('OK DIAG $name $e');
+      }
+    }
+
+    await ask('all', messages);
+    await ask(
+      'since cursor',
+      messages
+          .where(
+            'updatedAt',
+            isGreaterThanOrEqualTo: Timestamp.fromMillisecondsSinceEpoch(
+              stored!.cursor,
+            ),
+          )
+          .orderBy('updatedAt')
+          .limit(100),
+    );
+    await ask(
+      'by id',
+      messages.where(FieldPath.documentId, whereIn: ['m1', 'm3']),
+    );
+    final sync = read<ChatSync?>(chatSyncProvider)!;
+    // ignore: avoid_print
+    print(
+      'OK DIAG catch up: ${await sync.catchUp(cloud.chatId).then((_) => 'done').timeout(const Duration(seconds: 10), onTimeout: () => 'hangs')}',
     );
     await tester.pump(const Duration(seconds: 2));
-    await look('same id');
-    await plugin.show(id: 99, title: 'Other', body: 'id');
-    await tester.pump(const Duration(seconds: 2));
-    await look('other id');
+    await look('after catch up');
     final shown = await notificationsShown('message');
     expect(shown, contains('SHOWN Sara Thank you'));
     // Not the ones read while the chat was open.
