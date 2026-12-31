@@ -106,6 +106,7 @@ class WebShell extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(14, 14, 0, 14),
                   child: GlassBlur(
                     borderRadius: const BorderRadius.all(Radius.circular(20)),
+                    overContent: false,
                     child: SizedBox(width: 224, child: _Sidebar(shell: this)),
                   ),
                 ),

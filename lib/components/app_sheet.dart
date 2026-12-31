@@ -66,47 +66,50 @@ class GlassSheetFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: glassBlurFilter(),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: borderRadius,
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xB32A2A33), Color(0xA31C1C22)],
-              stops: [0, 0.35],
-            ),
-            border: const Border(top: BorderSide(color: Color(0x33FFFFFF))),
+    final live = GlassEffects.live;
+    final sheet = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: live
+              ? const [Color(0xB32A2A33), Color(0xA31C1C22)]
+              : const [Color(0xFA2A2A33), Color(0xFA1C1C22)],
+          stops: const [0, 0.35],
+        ),
+        border: const Border(top: BorderSide(color: Color(0x33FFFFFF))),
+      ),
+      child: Stack(
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: handle ? 22 : 0),
+            child: child,
           ),
-          child: Stack(
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: handle ? 22 : 0),
-                child: child,
-              ),
-              if (handle)
-                Positioned(
-                  top: 10,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Container(
-                      width: 36,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
+          if (handle)
+            Positioned(
+              top: 10,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  width: 36,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ),
-            ],
-          ),
-        ),
+              ),
+            ),
+        ],
       ),
+    );
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: live
+          ? BackdropFilter(filter: glassBlurFilter(), child: sheet)
+          : sheet,
     );
   }
 }

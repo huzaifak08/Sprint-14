@@ -98,6 +98,7 @@ class _Pane extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlassBlur(
     borderRadius: const BorderRadius.all(Radius.circular(20)),
+    overContent: false,
     child: LayoutBuilder(
       builder: (context, pane) => MediaQuery(
         data: MediaQuery.of(context).copyWith(

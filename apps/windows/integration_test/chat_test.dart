@@ -22,6 +22,7 @@ import 'package:digital_munshi_windows/start/start_app.dart';
 
 import 'app.dart';
 import 'cloud.dart';
+import 'speed.dart';
 
 /// The chat on real Windows, with local servers and the project's real rules:
 /// the owner at the PC, Sara on her phone.
@@ -177,6 +178,15 @@ void main() {
     expect(failures, isEmpty);
     await tester.pump(const Duration(seconds: 2));
     await picture(tester, 'conversation');
+    for (var i = 0; i < 30; i++) {
+      await cloud.saraSays('s$i', 'Message $i, long enough to look like one');
+    }
+    await until(
+      tester,
+      'many messages are there',
+      () async => bubble('Message 29,').evaluate().isNotEmpty,
+    );
+    await expectFast(tester, find.byType(ChatView));
 
     final id = (voice['id'] as Map)['stringValue'] as String;
     final message = ChatMessage.fromMap(id, {

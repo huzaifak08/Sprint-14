@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/models/chat_model.dart';
 import 'package:digital_munshi/services/chat_media.dart';
@@ -46,17 +47,21 @@ class ChatThumb extends StatelessWidget {
       context,
     ).colorScheme.onSurface.withValues(alpha: 0.08);
     if (bytes == null) return ColoredBox(color: tint);
+    final preview = Image.memory(
+      bytes,
+      fit: fit,
+      gaplessPlayback: true,
+      width: double.infinity,
+      height: double.infinity,
+    );
     return ClipRect(
-      child: ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Image.memory(
-          bytes,
-          fit: fit,
-          gaplessPlayback: true,
-          width: double.infinity,
-          height: double.infinity,
-        ),
-      ),
+      // Enlarged this much, it is soft without a blur too.
+      child: GlassEffects.live
+          ? ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+              child: preview,
+            )
+          : preview,
     );
   }
 }
