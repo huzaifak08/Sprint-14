@@ -5,7 +5,7 @@ name: Microsoft Store
 #
 # When this file itself is pushed, it sends nothing: it only checks the sign-in
 # and shows how far the newest version is. Change the next line for that.
-# Last check: 1.0.56 was sent (1 Jan 2027)
+# Last check: what everyone sees of 1.0.56 (1 Jan 2027)
 #
 # apps/windows/store/LISTING.md says how to get the secrets.
 on:
@@ -82,7 +82,22 @@ jobs:
           grep -oE '(None|Canceled|PendingCommit|CommitStarted|CommitFailed|PendingPublication|Publishing|Published|PublishFailed|PreProcessing|PreProcessingFailed|Certification|CertificationFailed|Release|ReleaseFailed)\b' status.txt | sort | uniq -c || true
           echo "--- packages"
           msstore submission get "$PRODUCT" > submission.txt 2>&1 || echo "failed"
-          grep -oE '"?(version|fileStatus|status)"?: *"[A-Za-z0-9.]+"' -i submission.txt || true
+          grep -oE '"?(version|fileStatus|status|visibility|targetPublishMode|targetPublishDate)"?: *"[A-Za-z0-9.:-]+"' -i submission.txt || true
+
+      - name: Show what everyone sees in the Store
+        if: ${{ !inputs.send }}
+        run: |
+          for market in US PK; do
+            echo "--- catalogue $market"
+            curl -s -o seen.json -w '%{http_code}\n' "https://displaycatalog.mp.microsoft.com/v7.0/products/$PRODUCT?market=$market&languages=en-US" || true
+            grep -oE '"(ProductTitle|PublisherName|PackageFullName|OriginalReleaseDate|LastModifiedDate|Actions)": *("[^"]*"|\[[^]]*\])' seen.json | sort -u | head -20 || true
+            echo "--- page $market"
+            curl -sL -o page.html -w '%{http_code} %{url_effective}\n' "https://apps.microsoft.com/detail/$PRODUCT?hl=en-US&gl=$market" || true
+            grep -oE '<title>[^<]*' page.html || true
+          done
+          echo "--- winget"
+          winget search --id "$PRODUCT" --source msstore --accept-source-agreements --disable-interactivity || true
+          winget show --id "$PRODUCT" --source msstore --accept-source-agreements --disable-interactivity || true
 
       - uses: actions/download-artifact@v4
         if: steps.secrets.outputs.ready == 'true' && inputs.send
