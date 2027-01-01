@@ -45,11 +45,21 @@ external void _revokeUrl(String url);
 extension type _Link._(JSObject _) implements JSObject {
   external set href(String value);
   external set download(String value);
+  external set target(String value);
+  external set rel(String value);
   external void click();
 }
 
 @JS('document.createElement')
 external _Link _createElement(String tag);
+
+void openInNewTab(String url) {
+  _createElement('a')
+    ..href = url
+    ..target = '_blank'
+    ..rel = 'noopener'
+    ..click();
+}
 
 /// Has the browser download [text] as a file.
 void downloadText(String name, String text) {

@@ -11,6 +11,7 @@ import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/web_photo.dart';
 import 'package:digital_munshi/web/web_section.dart';
 import 'package:digital_munshi/web/widgets/web_side_panel.dart';
+import 'package:digital_munshi/web/widgets/windows_download.dart';
 
 /// From this width the sidebar is always open; below it, it's a drawer.
 const double webDesktopWidth = 1000;
@@ -160,6 +161,7 @@ class _Sidebar extends StatelessWidget {
           ...business,
           heading('Personal'),
           ...items((s) => s.isPersonal),
+          const WindowsDownloadButton(),
         ],
       ),
     );

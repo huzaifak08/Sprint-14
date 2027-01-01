@@ -8,6 +8,7 @@ import 'package:digital_munshi/views/auth/widgets/google_auth.dart'
     show AuthOrDivider, GoogleSignInButton;
 import 'package:digital_munshi/web/pages/web_auth_panel.dart';
 import 'package:digital_munshi/web/web_auth.dart';
+import 'package:digital_munshi/web/widgets/windows_download.dart';
 
 /// Email/password and Google sign-in. When it succeeds the session changes
 /// and [WebApp] replaces this page.
@@ -168,6 +169,7 @@ class _WebSignInPageState extends State<WebSignInPage> {
                   color: theme.hintColor,
                 ),
               ),
+              const WindowsDownloadButton(),
             ],
           ),
         ),
