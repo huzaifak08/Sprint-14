@@ -10,7 +10,7 @@ name: Windows app
 # newest version for everyone: installed apps offer it as an update, and the
 # Microsoft Store gets it too. When the
 # app itself has nothing to change, change the next line in that commit.
-# Last: block in chat, the refresh icon (1 Jan 2027)
+# Last: toasts fit their text, at the top right (1 Jan 2027)
 on:
   push:
     branches:
