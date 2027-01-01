@@ -255,3 +255,8 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
   1280 px) opens the app's page in the Microsoft Store (`windows_download.dart`). The Store and not the
   installer: its version is signed, so Windows shows no warning. The button is
   not in the Windows app itself.
+
+## Toasts (1 Jan 2027)
+
+- On the website and in the Windows app a toast is as wide as its text (at most
+  420 px), in the top right corner. Phones keep the full width.

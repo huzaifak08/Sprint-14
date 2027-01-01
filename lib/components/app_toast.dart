@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/helpers/app_data.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/theme_widgets.dart';
 
 enum ToastType { success, error, info }
 
-/// App-wide toast shown at the top of the screen, styled from the theme.
+/// App-wide toast shown at the top of the screen, styled from the theme: as
+/// wide as the screen on a phone, as wide as its text in the top right corner
+/// on the website and in the Windows app.
 ///
 /// Uses the root navigator's overlay, so it needs no BuildContext, stays
 /// visible across navigation and appears above dialogs and bottom sheets.
@@ -135,7 +139,7 @@ class _ToastCardState extends State<_ToastCard>
 
     return Positioned(
       top: top,
-      left: 12,
+      left: isPhoneApp ? 12 : null,
       right: 12,
       child: SafeArea(
         top: false,
@@ -156,7 +160,14 @@ class _ToastCardState extends State<_ToastCard>
                 child: GlassBlur(
                   borderRadius: BorderRadius.circular(18),
                   child: Container(
-                    constraints: const BoxConstraints(maxWidth: 560),
+                    constraints: BoxConstraints(
+                      maxWidth: isPhoneApp
+                          ? 560
+                          : math.min(
+                              420,
+                              MediaQuery.sizeOf(context).width - 24,
+                            ),
+                    ),
                     padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
                     decoration: BoxDecoration(
                       color: underBlur(theme, sheetColor(theme)),
@@ -178,6 +189,9 @@ class _ToastCardState extends State<_ToastCard>
                             ],
                     ),
                     child: Row(
+                      mainAxisSize: isPhoneApp
+                          ? MainAxisSize.max
+                          : MainAxisSize.min,
                       children: [
                         Container(
                           padding: const EdgeInsets.all(8),
@@ -188,7 +202,8 @@ class _ToastCardState extends State<_ToastCard>
                           child: Icon(icon, color: accent, size: 22),
                         ),
                         const SizedBox(width: 12),
-                        Expanded(
+                        Flexible(
+                          fit: isPhoneApp ? FlexFit.tight : FlexFit.loose,
                           child: Text(
                             widget.message,
                             style: theme.textTheme.bodyMedium?.copyWith(
