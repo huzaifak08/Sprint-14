@@ -6,6 +6,7 @@ import 'package:digital_munshi/helpers/constants.dart';
 import 'package:digital_munshi/views/auth/widgets/auth_widgets.dart';
 import 'package:digital_munshi/views/auth/widgets/google_auth.dart'
     show AuthOrDivider, GoogleSignInButton;
+import 'package:digital_munshi/web/desktop_extras.dart';
 import 'package:digital_munshi/web/pages/web_auth_panel.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/widgets/windows_download.dart';
@@ -68,6 +69,7 @@ class _WebSignInPageState extends State<WebSignInPage> {
     final theme = Theme.of(context);
     final idle = _busy == _Busy.no;
     return WebAuthPanel(
+      corner: DesktopExtras.app == null ? const WindowsDownloadButton() : null,
       child: AutofillGroup(
         onDisposeAction: AutofillContextAction.cancel,
         child: Form(
@@ -169,7 +171,6 @@ class _WebSignInPageState extends State<WebSignInPage> {
                   color: theme.hintColor,
                 ),
               ),
-              const WindowsDownloadButton(),
             ],
           ),
         ),

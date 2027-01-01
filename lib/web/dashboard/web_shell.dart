@@ -161,7 +161,6 @@ class _Sidebar extends StatelessWidget {
           ...business,
           heading('Personal'),
           ...items((s) => s.isPersonal),
-          const WindowsDownloadButton(),
         ],
       ),
     );
@@ -259,6 +258,13 @@ class _TopBar extends StatelessWidget {
                     ),
             ),
           ?shell.updateButton,
+          if (DesktopExtras.app == null) ...[
+            const SizedBox(width: 4),
+            WindowsDownloadButton(
+              small: MediaQuery.sizeOf(context).width < 1280,
+            ),
+            const SizedBox(width: 4),
+          ],
           _AccountMenu(
             auth: shell.auth,
             account: shell.account,
