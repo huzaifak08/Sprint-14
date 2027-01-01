@@ -126,7 +126,8 @@ download the installer, but needs an account to sign in.
 
 ## Microsoft Store
 
-Built and submitted on 31 Dec 2026, at the owner's request.
+Built and submitted on 31 Dec 2026, at the owner's request. Version 1.0.52 was
+released by 1 Jan 2027: https://apps.microsoft.com/detail/9NZXJJRMGW5V
 `apps/windows/store/LISTING.md` has everything to fill in, and `pack.sh` makes the
 package from the same build as the installer's.
 

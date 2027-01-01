@@ -1,7 +1,8 @@
 # Microsoft Store listing
 
 Everything to fill in at https://partner.microsoft.com/dashboard for the Windows app. Store ID
-`9NZXJJRMGW5V`. First submitted on 31 December 2026, version 1.0.52.
+`9NZXJJRMGW5V`. First submitted on 31 December 2026, version 1.0.52, and
+released by 1 January 2027: https://apps.microsoft.com/detail/9NZXJJRMGW5V
 
 ## Updates
 
