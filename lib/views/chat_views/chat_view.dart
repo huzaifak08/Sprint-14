@@ -655,9 +655,9 @@ class _ChatViewState extends ConsumerState<ChatView>
     final action = await showMessageActions(
       context,
       message: m,
-      canReply: !m.isDeleted && !chat.archived && !m.isCall,
+      canReply: !m.isDeleted && chat.isOpen && !m.isCall,
       canCopy: !m.isDeleted && m.text.isNotEmpty && !m.isCall,
-      canEdit: !chat.archived && !m.isCall && m.canEdit(me, now),
+      canEdit: chat.isOpen && !m.isCall && m.canEdit(me, now),
       editMinutesLeft:
           chatEditWindow.inMinutes - now.difference(m.time).inMinutes,
       canDeleteForEveryone: !chat.archived && m.canDeleteForEveryone(me, now),
@@ -979,7 +979,11 @@ class _ChatViewState extends ConsumerState<ChatView>
         flexibleSpace: glassBarBlur(theme),
         title: Row(
           children: [
-            ChatAvatar(uid: widget.otherId, size: 38, showPresence: true),
+            ChatAvatar(
+              uid: widget.otherId,
+              size: 38,
+              showPresence: !(chat?.isBlocked ?? false),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -1004,7 +1008,7 @@ class _ChatViewState extends ConsumerState<ChatView>
                         ),
                       ),
                     )
-                  else if (chat != null)
+                  else if (chat != null && !chat.isBlocked)
                     _HeaderStatus(
                       otherId: widget.otherId,
                       fallback: [
@@ -1020,7 +1024,7 @@ class _ChatViewState extends ConsumerState<ChatView>
         ),
         actions: [
           // Voice call: only in a live chat, only on Android for now.
-          if (chat != null && !chat.archived && callsSupported)
+          if (chat != null && chat.isOpen && callsSupported)
             IconButton(
               tooltip: 'Voice call',
               icon: const Icon(Icons.call_rounded),
@@ -1063,19 +1067,22 @@ class _ChatViewState extends ConsumerState<ChatView>
                       .catchError(
                         (_) => AppToast.error("Couldn't change that."),
                       );
+                } else if (v == 'block') {
+                  toggleBlocked(context, ref, chat);
                 } else if (v == 'clear') {
                   _clearChat(chat);
                 }
               },
               itemBuilder: (_) => [
-                const PopupMenuItem(
-                  value: 'retention',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.timer_outlined),
-                    title: Text('Disappearing messages'),
+                if (!chat.isBlocked)
+                  const PopupMenuItem(
+                    value: 'retention',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.timer_outlined),
+                      title: Text('Disappearing messages'),
+                    ),
                   ),
-                ),
                 PopupMenuItem(
                   value: 'mute',
                   child: ListTile(
@@ -1090,6 +1097,14 @@ class _ChatViewState extends ConsumerState<ChatView>
                           ? 'Unmute notifications'
                           : 'Mute notifications',
                     ),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'block',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.block_rounded),
+                    title: Text(chat.isBlockedBy(me) ? 'Unblock' : 'Block'),
                   ),
                 ),
                 const PopupMenuDivider(),
@@ -1180,7 +1195,9 @@ class _ChatViewState extends ConsumerState<ChatView>
                         itemBuilder: (context, i) {
                           if (i == 0) {
                             return TypingGate(
-                              stamp: chat.typing[widget.otherId],
+                              stamp: chat.isBlocked
+                                  ? null
+                                  : chat.typing[widget.otherId],
                               builder: (context, typing) => AnimatedSize(
                                 duration: const Duration(milliseconds: 220),
                                 curve: Curves.easeOut,
@@ -1251,7 +1268,24 @@ class _ChatViewState extends ConsumerState<ChatView>
           ),
         ),
         if (chat.archived)
-          const _ArchivedBar()
+          const _ClosedBar(
+            icon: Icons.archive_outlined,
+            text: "Archived: you can't send messages in this chat.",
+          )
+        else if (chat.isBlockedBy(me))
+          _ClosedBar(
+            icon: Icons.block_rounded,
+            text: 'You blocked this person.',
+            action: TextButton(
+              onPressed: () => toggleBlocked(context, ref, chat),
+              child: const Text('Unblock'),
+            ),
+          )
+        else if (chat.isBlocked)
+          const _ClosedBar(
+            icon: Icons.block_rounded,
+            text: "You can't message this person.",
+          )
         else
           ChatComposer(
             controller: _composer,
@@ -1313,7 +1347,7 @@ class _ChatViewState extends ConsumerState<ChatView>
           message: m,
           mine: mine,
           onLongPress: () => _showActions(chat, m),
-          onTap: chat.archived || !callsSupported
+          onTap: !chat.isOpen || !callsSupported
               ? null
               : () async {
                   if (!await confirmCallBack(context, name)) return;
@@ -1344,7 +1378,7 @@ class _ChatViewState extends ConsumerState<ChatView>
             : Colors.transparent,
       ),
       child: SwipeToReply(
-        enabled: !m.isDeleted && !chat.archived,
+        enabled: !m.isDeleted && chat.isOpen,
         onReply: () => _reply(m),
         child: Column(
           crossAxisAlignment: mine
@@ -1386,7 +1420,7 @@ class _ChatViewState extends ConsumerState<ChatView>
                         context,
                         m.product!,
                       );
-                      if (ask == true && !chat.archived) _reply(m);
+                      if (ask == true && chat.isOpen) _reply(m);
                     },
               tick: mine ? chat.tickOf(m, widget.otherId) : null,
             ),
@@ -1397,9 +1431,12 @@ class _ChatViewState extends ConsumerState<ChatView>
   }
 }
 
-/// In place of the composer in an archived chat.
-class _ArchivedBar extends StatelessWidget {
-  const _ArchivedBar();
+/// In place of the composer when messages can't be sent: why, and what to do.
+class _ClosedBar extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Widget? action;
+  const _ClosedBar({required this.icon, required this.text, this.action});
 
   @override
   Widget build(BuildContext context) {
@@ -1412,19 +1449,20 @@ class _ArchivedBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.archive_outlined,
+              icon,
               size: 18,
               color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
             ),
             const SizedBox(width: 8),
             Flexible(
               child: Text(
-                "Archived: you can't send messages in this chat.",
+                text,
                 style: TextStyle(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                 ),
               ),
             ),
+            if (action != null) ...[const SizedBox(width: 8), action!],
           ],
         ),
       ),
@@ -1480,7 +1518,7 @@ extension on _ChatViewState {
       context,
       message: sent.first,
       preview: '${sent.length} photos',
-      canReply: !chat.archived,
+      canReply: chat.isOpen,
       canCopy: false,
       canEdit: false,
       editMinutesLeft: 0,
@@ -1567,7 +1605,7 @@ extension on _ChatViewState {
             : Colors.transparent,
       ),
       child: SwipeToReply(
-        enabled: sent.isNotEmpty && !chat.archived,
+        enabled: sent.isNotEmpty && chat.isOpen,
         onReply: () => _replyToAlbum(sent),
         child: Column(
           crossAxisAlignment: mine

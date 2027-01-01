@@ -413,4 +413,15 @@ class ChatService {
     }),
     'mute',
   );
+
+  /// Blocks (or unblocks) the other person in this chat, on all of [me]'s
+  /// devices.
+  Future<void> setBlocked(String chatId, String me, bool blocked) => _write(
+    () => _chats.doc(chatId).update({
+      'blockedBy': blocked
+          ? FieldValue.arrayUnion([me])
+          : FieldValue.arrayRemove([me]),
+    }),
+    'block',
+  );
 }

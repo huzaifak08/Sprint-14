@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:digital_munshi/components/app_sheet.dart';
+import 'package:digital_munshi/components/app_toast.dart';
 import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/helpers/glass_theme.dart';
 import 'package:digital_munshi/models/business_model.dart';
@@ -790,6 +791,50 @@ Future<bool?> confirmClearChat(BuildContext context) {
       ],
     ),
   );
+}
+
+/// Unblocks the other person, or blocks them once that's confirmed.
+Future<void> toggleBlocked(
+  BuildContext context,
+  WidgetRef ref,
+  ChatThread chat,
+) async {
+  final me = ref.read(myUidProvider);
+  final service = ref.read(chatServiceProvider);
+  final block = !chat.isBlockedBy(me);
+  if (block) {
+    final name = chatNameOf(ref, chat.otherId(me));
+    final ok = await showAppDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Block ${name.isEmpty ? 'this person' : name}?'),
+        content: const Text(
+          'Neither of you can send messages or call in this chat until you '
+          'unblock them. Your messages stay, and nothing changes in your '
+          'business.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            child: const Text('Block'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+  }
+  try {
+    await service.setBlocked(chat.id, me, block);
+  } catch (_) {
+    AppToast.error(block ? "Couldn't block them." : "Couldn't unblock them.");
+  }
 }
 
 Future<bool?> confirmDeleteArchivedChat(BuildContext context) {

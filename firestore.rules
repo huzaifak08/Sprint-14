@@ -186,6 +186,11 @@ service cloud.firestore {
       return signedIn() && uid() in chatOf(chatId).members;
     }
 
+    // Neither of the two has blocked the other.
+    function notBlocked(chat) {
+      return chat.get('blockedBy', []).size() == 0;
+    }
+
     // Changes the user makes to a per-person map (readAt, unread) touch only
     // their own key.
     function ownKeyOnly(field) {
@@ -193,7 +198,7 @@ service cloud.firestore {
         .diff(resource.data.get(field, {})).affectedKeys().hasOnly([uid()]);
     }
 
-    // A list (mutedBy) where only the user adds or removes themselves.
+    // A list (mutedBy, blockedBy) where only the user adds or removes themselves.
     function ownEntryOnly(field) {
       let after = request.resource.data.get(field, []).toSet();
       let before = resource.data.get(field, []).toSet();
@@ -466,7 +471,7 @@ service cloud.firestore {
 
       function chatUpdateAllowed(changed) {
         let d = request.resource.data;
-        return changed.hasOnly(['readAt', 'deliveredAt', 'unread', 'retentionDays', 'mutedBy', 'typing'])
+        return changed.hasOnly(['readAt', 'deliveredAt', 'unread', 'retentionDays', 'mutedBy', 'blockedBy', 'typing'])
           // "Delivered up to": the newest message my phone has received
           // (its server time), only ever moving forward.
           && (!changed.hasAny(['deliveredAt'])
@@ -484,8 +489,11 @@ service cloud.firestore {
               || (ownKeyOnly('readAt') && d.readAt[uid()] == request.time))
           && (!changed.hasAny(['unread'])
               || (ownKeyOnly('unread') && d.unread[uid()] == 0))
-          && (!changed.hasAny(['retentionDays']) || d.retentionDays in [0, 1, 7, 30])
-          && (!changed.hasAny(['mutedBy']) || ownEntryOnly('mutedBy'));
+          && (!changed.hasAny(['retentionDays'])
+              || (d.retentionDays in [0, 1, 7, 30] && notBlocked(resource.data)))
+          && (!changed.hasAny(['mutedBy']) || ownEntryOnly('mutedBy'))
+          // Each person blocks and unblocks for themselves only.
+          && (!changed.hasAny(['blockedBy']) || ownEntryOnly('blockedBy'));
       }
 
       // Messages expire on their own (TTL on expireAt). "Delete for
@@ -495,7 +503,9 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if inChat(chatId);
 
-        allow create: if inChat(chatId) && isNewMessage(messageId);
+        // While either has blocked the other, nothing new is sent.
+        allow create: if inChat(chatId) && notBlocked(chatOf(chatId))
+          && isNewMessage(messageId);
 
         allow update: if inChat(chatId)
           && messageUpdateAllowed(request.resource.data.diff(resource.data).affectedKeys());
@@ -643,7 +653,7 @@ service cloud.firestore {
             && before.type != 'call';
           return d.get('updatedAt', null) == request.time && (
             // Edit: own text message, within an hour of sending.
-            (mine && before.type == 'text'
+            (mine && before.type == 'text' && notBlocked(chatOf(chatId))
               && changed.hasOnly(['text', 'editedAt', 'updatedAt'])
               && d.editedAt == request.time
               && request.time < before.createdAt + duration.value(1, 'h')

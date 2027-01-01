@@ -97,6 +97,15 @@ test('start: needs a live chat the caller is in, and an audio call', async () =>
   await rejects(calls.startCall(db, deps(), 'a', {}), 'invalid-argument');
 });
 
+test('start: not while either has blocked the other', async () => {
+  for (const by of ['a', 'b']) {
+    await db.doc('chats/a_b').update({ blockedBy: [by] });
+    await rejects(calls.startCall(db, deps(), 'a', { chatId: 'a_b' }), 'chat-closed');
+  }
+  await db.doc('chats/a_b').update({ blockedBy: [] });
+  assert.strictEqual((await calls.startCall(db, deps(), 'a', { chatId: 'a_b' })).state, 'ringing');
+});
+
 test('answer, then hang up: a completed call with its talk time', async () => {
   const { callId } = await calls.startCall(db, deps(), 'a', { chatId: 'a_b' });
   clock = T0 + 4000;

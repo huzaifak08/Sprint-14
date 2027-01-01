@@ -95,6 +95,13 @@ lines and checks that a resting page draws nothing.
 - Fixed in the shared code (31 Dec 2026, with the owner's yes): a new message of a
   closed chat wasn't fetched until the chat was opened. Phones get this with the
   next Android release.
+- Block and unblock (1 Jan 2027, with the owner's yes), in a chat's menu. Each
+  person adds or removes only themselves in the chat's `blockedBy`. While it has
+  anyone in it, `firestore.rules` refuses new and edited messages from both, and
+  `startCall` refuses calls. It's lost if the two stop sharing a business, since
+  the server then deletes the chat. Live once the owner has run `firebase deploy
+  --only firestore:rules,functions:startCall`; before that, "Block" says it
+  couldn't. Phones get the button with the next Android release.
 - Not here: calls, the camera, the backup on Google Drive. Voice messages stop at
   6 minutes, because a PC's recording is bigger and 5 MB is the limit.
 - `video_compress` has no Windows side, so `media_tools.cpp` answers its channel

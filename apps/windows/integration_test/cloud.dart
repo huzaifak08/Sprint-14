@@ -219,6 +219,22 @@ class ChatCloud {
     await _count(id, sara, text, now, unread: 1);
   }
 
+  /// Who has blocked the other.
+  Future<List<String>> blockedBy() async {
+    for (final chat in await Cloud._list('chats')) {
+      final by = (chat['blockedBy'] as Map?)?['arrayValue'] as Map?;
+      return [
+        for (final v in by?['values'] as List? ?? const [])
+          (v as Map)['stringValue'] as String,
+      ];
+    }
+    return const [];
+  }
+
+  Future<void> saraBlocks({required bool block}) => Cloud._put(_chat, {
+    'blockedBy': [if (block) sara],
+  }, onlyThese: true);
+
   Future<void> _count(
     String id,
     String sender,

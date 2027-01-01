@@ -520,6 +520,56 @@ test('chats: "delivered up to" is my own, past, and only moves forward', async (
   await assertFails(updateDoc(chat('sara'), { 'deliveredAt.sara': serverTimestamp() }));
 });
 
+test('chats: a block stops both, and only the one who blocked ends it', async () => {
+  await seedChat();
+  const chat = (uid) => doc(as(uid), 'chats', CHAT);
+  const message = (uid, id) => doc(as(uid), `chats/${CHAT}/messages/${id}`);
+  const edit = { text: 'changed', editedAt: serverTimestamp(), updatedAt: serverTimestamp() };
+  // Nobody blocks for someone else, or from outside the chat.
+  await assertFails(updateDoc(chat('sam'), { blockedBy: ['owner'] }));
+  await assertFails(updateDoc(chat('sara'), { blockedBy: ['sara'] }));
+  await assertSucceeds(updateDoc(chat('sam'), { blockedBy: ['sam'] }));
+
+  await assertFails(setDoc(message('owner', 'b1'), textMsg('b1', 'owner')));
+  await assertFails(setDoc(message('sam', 'b2'), textMsg('b2', 'sam')));
+  await assertFails(updateDoc(message('sam', 'new'), edit));
+  await assertFails(updateDoc(chat('owner'), { retentionDays: 7 }));
+  // Reading, marking read and deleting still work.
+  await assertSucceeds(getDoc(message('owner', 'new')));
+  await assertSucceeds(updateDoc(chat('owner'), { 'readAt.owner': serverTimestamp() }));
+
+  // The other can't lift it, and can block too: both must then unblock.
+  await assertFails(updateDoc(chat('owner'), { blockedBy: [] }));
+  await assertSucceeds(updateDoc(chat('owner'), { blockedBy: ['sam', 'owner'] }));
+  await assertSucceeds(updateDoc(chat('sam'), { blockedBy: ['owner'] }));
+  await assertFails(setDoc(message('sam', 'b3'), textMsg('b3', 'sam')));
+  await assertSucceeds(updateDoc(chat('owner'), { blockedBy: [] }));
+  await assertSucceeds(setDoc(message('sam', 'b4'), textMsg('b4', 'sam')));
+  await assertSucceeds(updateDoc(message('sam', 'new'), edit));
+});
+
+test('messages: the largest replies stay within the limit on rule checks', async () => {
+  await seedChat();
+  await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { blockedBy: ['sam'] }));
+  await assertSucceeds(updateDoc(doc(as('sam'), 'chats', CHAT), { blockedBy: [] }));
+  const media = (id) => ({ path: `chats/${CHAT}/${id}`, url: fileUrl(id) });
+  const size = { width: 960, height: 540 };
+  const kinds = {
+    image: { text: 'Look', album: 'a1', image: (id) => ({ ...media(id), ...size, thumb: 'abc' }) },
+    voice: { text: '', voice: (id) => ({ ...media(id), durationMs: 4200, waveform: Array(64).fill(9) }) },
+    video: { text: 'Look', video: (id) => ({ ...media(id), ...size, durationMs: 4200, poster: 'abc' }) },
+    file: { text: '', file: (id) => ({ ...media(id), name: 'Prices.xlsx', size: 2048 }) },
+  };
+  for (const [type, { [type]: content, ...rest }] of Object.entries(kinds)) {
+    const id = `big-${type}`;
+    const expireAt = inDays(7);
+    await assertSucceeds(setDoc(doc(as('owner'), `chats/${CHAT}/messages/${id}`), textMsg(id, 'owner', {
+      type, ...rest, [type]: content(id), expireAt, disappearAt: expireAt,
+      replyTo: { messageId: 'p9', senderId: 'sam', type: 'image', text: 'Photo', thumb: 'abc', url: fileUrl('p9') },
+    })));
+  }
+});
+
 test('messages: members send as themselves, with a bounded expiry', async () => {
   await seedChat();
   const col = `chats/${CHAT}/messages`;

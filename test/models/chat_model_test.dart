@@ -24,6 +24,20 @@ void main() {
     expect(ChatThread.idFor('a', 'b'), 'a_b');
   });
 
+  test('a block closes the chat for both, kept in the history', () {
+    ChatThread chat(List<String>? by) => ChatThread.fromMap('a_b', {
+      'members': ['a', 'b'],
+      'blockedBy': ?by,
+    });
+    expect(chat(null).isOpen, isTrue);
+    expect(chat([]).isOpen, isTrue);
+    final blocked = chat(['a']).copyWith(clearLast: true);
+    expect(blocked.isOpen, isFalse);
+    expect(blocked.isBlockedBy('a'), isTrue);
+    expect(blocked.isBlockedBy('b'), isFalse);
+    expect(chat(null).copyWith(archived: true).isOpen, isFalse);
+  });
+
   test('only the sender edits text, within an hour', () {
     final sent = DateTime(2026, 12, 13, 10);
     final m = _msg(at: sent);

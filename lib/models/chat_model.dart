@@ -84,6 +84,10 @@ class ChatThread {
   final Map<String, int> unread;
   final List<String> mutedBy;
 
+  /// Who of the two has blocked the other. The server then takes no new
+  /// messages or calls from either.
+  final List<String> blockedBy;
+
   /// When each person last sent a "typing" stamp (removed when they stop).
   final Map<String, DateTime> typing;
 
@@ -109,6 +113,7 @@ class ChatThread {
     this.deliveredAt = const {},
     this.unread = const {},
     this.mutedBy = const [],
+    this.blockedBy = const [],
     this.typing = const {},
     this.changedAt,
     this.messageCount = 0,
@@ -133,6 +138,7 @@ class ChatThread {
     deliveredAt: deliveredAt,
     unread: archived == true ? const {} : unread,
     mutedBy: mutedBy,
+    blockedBy: blockedBy,
     typing: archived == true ? const {} : typing,
     changedAt: changedAt,
     messageCount: messageCount,
@@ -151,6 +157,13 @@ class ChatThread {
   int unreadFor(String me) => unread[me] ?? 0;
 
   bool isMutedFor(String me) => mutedBy.contains(me);
+
+  bool isBlockedBy(String uid) => blockedBy.contains(uid);
+
+  bool get isBlocked => blockedBy.isNotEmpty;
+
+  /// Whether messages can be sent in it.
+  bool get isOpen => !archived && !isBlocked;
 
   /// When the other person last read this chat.
   DateTime? seenBy(String uid) => readAt[uid];
@@ -204,6 +217,7 @@ class ChatThread {
       deliveredAt: times(map['deliveredAt']),
       unread: unread,
       mutedBy: List<String>.from(map['mutedBy'] ?? const []),
+      blockedBy: List<String>.from(map['blockedBy'] ?? const []),
       typing: times(map['typing']),
       changedAt: _time(map['changedAt']),
       messageCount: (map['messageCount'] as num?)?.toInt() ?? 0,
@@ -294,8 +308,18 @@ class ChatPreview {
       other.call == call;
 
   @override
-  int get hashCode =>
-      Object.hash(id, type, text, senderId, deleted, event, days, at, expireAt, call);
+  int get hashCode => Object.hash(
+    id,
+    type,
+    text,
+    senderId,
+    deleted,
+    event,
+    days,
+    at,
+    expireAt,
+    call,
+  );
 }
 
 abstract final class ChatMessageType {

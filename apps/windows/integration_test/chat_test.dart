@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -218,6 +219,60 @@ void main() {
     expect(shown, contains('SHOWN Sara Thank you'));
     // Not the ones read while the chat was open.
     expect(shown, isNot(contains('photo please')));
+
+    // Blocking closes the chat for both; only who blocked can undo it.
+    await goTo(tester, 'Chats');
+    await until(
+      tester,
+      'the conversation can be written in',
+      () async => box.evaluate().isNotEmpty,
+    );
+    Future<void> choose(String item) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ChatView),
+          matching: find.byIcon(Icons.more_vert_rounded),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text(item).last);
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    await choose('Block');
+    await tester.tap(find.widgetWithText(TextButton, 'Block'));
+    await untilShown(tester, 'You blocked this person.');
+    expect(box, findsNothing);
+    await picture(tester, 'blocked');
+    await until(
+      tester,
+      'the cloud knows who blocked',
+      () async => listEquals(await cloud.blockedBy(), [owner]),
+    );
+    final refused = <Object>[];
+    service.sendText(
+      chat: chat,
+      me: owner,
+      text: 'Not while blocked',
+      onError: refused.add,
+    );
+    await until(
+      tester,
+      'the server refuses a message',
+      () async => refused.isNotEmpty,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Unblock'));
+    await until(
+      tester,
+      'it can be written in again',
+      () async => box.evaluate().isNotEmpty,
+    );
+    expect(await cloud.blockedBy(), isEmpty);
+    await cloud.saraBlocks(block: true);
+    await untilShown(tester, "You can't message this person.");
+    expect(find.text('Unblock'), findsNothing);
+    await cloud.saraBlocks(block: false);
+    await until(tester, 'she unblocked', () async => box.evaluate().isNotEmpty);
 
     // Last, because it opens another program: a document, with a name that
     // would be a command on a command line.

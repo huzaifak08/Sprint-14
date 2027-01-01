@@ -183,6 +183,8 @@ async function startCall(db, deps, uid, { chatId, type = 'audio' } = {}) {
     }
     const callee = otherOf(chat.get('members'), uid);
     if (!callee) throw new HttpsError('failed-precondition', 'chat-closed');
+    // One of the two has blocked the other.
+    if ((chat.get('blockedBy') || []).length) throw new HttpsError('failed-precondition', 'chat-closed');
 
     const [myLock, theirLock] = await Promise.all([tx.get(lockOf(db, uid)), tx.get(lockOf(db, callee))]);
     const callOfLock = async (lock) => {

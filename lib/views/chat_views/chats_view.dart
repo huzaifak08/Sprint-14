@@ -360,7 +360,7 @@ class _ChatTile extends ConsumerWidget {
               uid: other,
               size: 52,
               ring: unread > 0,
-              showPresence: true,
+              showPresence: !chat.isBlocked,
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -408,7 +408,7 @@ class _ChatTile extends ConsumerWidget {
                       ],
                       Expanded(
                         child: TypingGate(
-                          stamp: chat.typing[other],
+                          stamp: chat.isBlocked ? null : chat.typing[other],
                           builder: (context, typing) => typing
                               ? Row(
                                   children: [
@@ -453,6 +453,10 @@ class _ChatTile extends ConsumerWidget {
                       if (chat.archived) ...[
                         const SizedBox(width: 6),
                         Icon(Icons.archive_outlined, size: 16, color: faint),
+                      ],
+                      if (chat.isBlockedBy(me) && !chat.archived) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.block_rounded, size: 16, color: faint),
                       ],
                       if (muted && !chat.archived) ...[
                         const SizedBox(width: 6),
@@ -513,11 +517,17 @@ class _ChatTile extends ConsumerWidget {
               ),
               onTap: () => Navigator.pop(ctx, 'mute'),
             ),
+            if (!chat.isBlocked)
+              ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: const Text('Disappearing messages'),
+                subtitle: Text(retentionLabel(chat.retentionDays)),
+                onTap: () => Navigator.pop(ctx, 'retention'),
+              ),
             ListTile(
-              leading: const Icon(Icons.timer_outlined),
-              title: const Text('Disappearing messages'),
-              subtitle: Text(retentionLabel(chat.retentionDays)),
-              onTap: () => Navigator.pop(ctx, 'retention'),
+              leading: const Icon(Icons.block_rounded),
+              title: Text(chat.isBlockedBy(me) ? 'Unblock' : 'Block'),
+              onTap: () => Navigator.pop(ctx, 'block'),
             ),
             const SizedBox(height: 8),
           ],
@@ -529,6 +539,8 @@ class _ChatTile extends ConsumerWidget {
       service
           .setMuted(chat.id, me, !muted)
           .catchError((_) => AppToast.error("Couldn't change that."));
+    } else if (choice == 'block') {
+      await toggleBlocked(context, ref, chat);
     } else if (choice == 'retention') {
       final days = await showRetentionSheet(context, chat.retentionDays);
       if (days == null || days == chat.retentionDays) return;
