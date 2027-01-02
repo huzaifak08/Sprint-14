@@ -182,14 +182,17 @@ class Cloud {
       (e['category'] as Map)['stringValue'] as String,
   ];
 
-  /// Push tokens on the profile: the PC must leave the phone's alone.
-  static Future<List<String>> pushTokens() async => [
-    for (final t
-        in (((await _list('users')).single['deviceTokens'] as Map)['arrayValue']
-                as Map)['values']
-            as List)
-      (t as Map)['stringValue'] as String,
-  ];
+  /// Push tokens on the owner's profile: the PC must leave the phone's alone.
+  static Future<List<String>> pushTokens() async {
+    final owner = (await _list(
+      'users',
+    )).singleWhere((u) => (u['email'] as Map)['stringValue'] == email);
+    final tokens = (owner['deviceTokens'] as Map)['arrayValue'] as Map;
+    return [
+      for (final t in tokens['values'] as List)
+        (t as Map)['stringValue'] as String,
+    ];
+  }
 }
 
 /// A chat between the owner and Sara, who is on her phone. Also does what the
