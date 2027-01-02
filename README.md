@@ -73,10 +73,10 @@ Read the [full privacy policy](https://digitalmunshi.huzaifakhan.com/privacy.htm
 
 ## Build
 
-You need [Flutter](https://flutter.dev) 3.47.9. First get the code:
+You need [Flutter](https://flutter.dev) 3.47.9. First get the code. The newest is on the branch `staging-ai`:
 
 ```
-git clone https://github.com/huzaifak08/Sprint-14.git
+git clone -b staging-ai https://github.com/huzaifak08/Sprint-14.git
 cd Sprint-14
 flutter pub get
 ```
@@ -108,7 +108,7 @@ flutter pub get
 flutter run -d windows --dart-define=FIREBASE_WEB_API_KEY=KEY
 ```
 
-[More about the Windows app](docs/WINDOWS_PLAN.md).
+[More about the Windows app](https://github.com/huzaifak08/Sprint-14/blob/staging-ai/docs/WINDOWS_PLAN.md).
 
 ### Tests
 
@@ -131,16 +131,18 @@ npm run test:rules
 2. Replace our project’s settings with yours: `.firebaserc`, `android/app/google-services.json`,
    `lib/web/web_firebase_options.dart` and the project names in `.github/workflows`.
 3. Deploy the rules and functions: `firebase deploy --only firestore,storage,functions`.
-4. For calls, follow [CALLS_SETUP.md](CALLS_SETUP.md).
+4. For calls, follow [CALLS_SETUP.md](https://github.com/huzaifak08/Sprint-14/blob/staging-ai/CALLS_SETUP.md).
 
 ## What is where
 
+On the branch `staging-ai`:
+
 - `lib`: the phone app, and what all three apps share. `lib/web` is the website
-- `apps/windows`: the Windows app, with its [Store listing](apps/windows/store/LISTING.md)
+- `apps/windows`: the Windows app, with its [Store listing](https://github.com/huzaifak08/Sprint-14/blob/staging-ai/apps/windows/store/LISTING.md)
 - `functions`: the server part. It keeps stock and profit right, sends notifications and connects calls
 - `firestore.rules`, `storage.rules`: who may read and change what
 - `mcp-server`: connects Claude to the owner’s list of app projects
-- `docs`: plans and decisions. Steps for an Android release are in [RELEASE.md](RELEASE.md)
+- `docs`: plans and decisions. Steps for an Android release are in [RELEASE.md](https://github.com/huzaifak08/Sprint-14/blob/staging-ai/RELEASE.md)
 
 ## Built with
 
