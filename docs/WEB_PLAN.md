@@ -274,5 +274,8 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 - If saving the profile fails during sign-up, the next start makes it, as on the
   phone.
 - Still only in the phone app: deleting an account.
+- After verifying, Firestore is reconnected (web and Windows): its open
+  connection keeps the old rights, and the first download was refused.
+- Published on 2 Jan 2027, with Windows 1.0.63.
 - Checked in Chromium with local servers: sign-up, both emails, verifying, the first
   dashboard. Not checked: a new Google account, and a real email.
