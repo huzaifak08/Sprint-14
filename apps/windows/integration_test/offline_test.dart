@@ -122,9 +122,34 @@ void main() {
     await Cloud.seed();
     await startApp(connect: connect);
 
-    // A wrong password first.
+    // Someone new makes an account, verifies it and signs out.
     await untilShown(tester, 'SIGN IN');
     final fields = find.byType(TextField);
+    await tester.tap(find.text('Create account'));
+    await untilShown(tester, 'CREATE ACCOUNT');
+    for (final (i, text) in [
+      'Sara Khan',
+      'sara@mail.com',
+      Cloud.password,
+      Cloud.password,
+    ].indexed) {
+      await tester.enterText(fields.at(i), text);
+    }
+    await picture(tester, 'sign-up');
+    await tester.tap(find.text('CREATE ACCOUNT'));
+    await untilShown(tester, 'Verify your email');
+    expect(
+      await Cloud.profileName(FirebaseAuth.instance.currentUser!.uid),
+      'Sara Khan',
+    );
+    await Cloud.verifyEmail('sara@mail.com');
+    await untilShown(tester, 'No businesses yet');
+    await tester.tap(find.byTooltip('Account'));
+    await untilShown(tester, 'Sign out');
+    await tester.tap(find.text('Sign out'));
+
+    // A wrong password first.
+    await untilShown(tester, 'SIGN IN');
     await tester.enterText(fields.at(0), Cloud.email);
     await tester.enterText(fields.at(1), 'wrong-password');
     await tester.tap(find.text('SIGN IN'));

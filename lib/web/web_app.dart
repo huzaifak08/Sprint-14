@@ -7,6 +7,7 @@ import 'package:digital_munshi/helpers/theme.dart';
 import 'package:digital_munshi/web/pages/web_account_page.dart';
 import 'package:digital_munshi/web/pages/web_home_page.dart';
 import 'package:digital_munshi/web/pages/web_sign_in_page.dart';
+import 'package:digital_munshi/web/pages/web_sign_up_page.dart';
 import 'package:digital_munshi/web/web_address.dart';
 import 'package:digital_munshi/web/web_auth.dart';
 import 'package:digital_munshi/web/widgets/keep_typing.dart';
@@ -112,12 +113,32 @@ class _Session extends StatelessWidget {
         return _Cornered(
           button: updateButton,
           page: account == null
-              ? WebSignInPage(auth: auth)
+              ? _SignedOut(auth: auth)
               : WebAccountPage(auth: auth, account: account),
         );
       },
     );
   }
+}
+
+/// The sign-in page, or the one for a new account.
+class _SignedOut extends StatefulWidget {
+  final WebAuth auth;
+  const _SignedOut({required this.auth});
+
+  @override
+  State<_SignedOut> createState() => _SignedOutState();
+}
+
+class _SignedOutState extends State<_SignedOut> {
+  bool _newHere = false;
+
+  void _switch() => setState(() => _newHere = !_newHere);
+
+  @override
+  Widget build(BuildContext context) => _newHere
+      ? WebSignUpPage(auth: widget.auth, onSignIn: _switch)
+      : WebSignInPage(auth: widget.auth, onSignUp: _switch);
 }
 
 /// [page], which has no top bar, with [button] in the corner.

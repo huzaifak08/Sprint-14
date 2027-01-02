@@ -95,7 +95,6 @@ class CurrentUserNotifier extends _$CurrentUserNotifier {
   Future<UserModel?> _createMissingProfile(String uid) async {
     final fbUser = FirebaseAuth.instance.currentUser;
     if (fbUser == null || fbUser.uid != uid) return null;
-    if (!isPhoneApp) return null; // opening web or Windows never writes
     // Offline, a missing cached doc doesn't mean it's missing on the server.
     if (!await isOnline()) return null;
 

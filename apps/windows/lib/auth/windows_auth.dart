@@ -87,6 +87,13 @@ class WindowsAuth implements WebAuth {
   Future<void> signIn(String email, String password) =>
       _controller.signIn(email, password);
 
+  @override
+  Future<void> signUp(String name, String email, String password) =>
+      _controller.signUp(name, email, password);
+
+  @override
+  Future<void> resendVerification() => _controller.resendVerification();
+
   GoogleSignInPage get _googlePage =>
       _google ??
       (throw const AuthFailure(
@@ -104,9 +111,9 @@ class WindowsAuth implements WebAuth {
     if (credential == null) return;
     try {
       final result = await _firebase.signInWithCredential(credential);
-      if (result.additionalUserInfo?.isNewUser ?? false) {
-        await _firebase.signOut();
-        throw newGoogleAccountFailure;
+      final user = result.user;
+      if (user != null && (result.additionalUserInfo?.isNewUser ?? false)) {
+        await AuthService().createGoogleProfile(user);
       }
     } on FirebaseAuthException catch (e) {
       dev.log('Google sign-in: ${e.code}', name: 'WindowsAuth');

@@ -76,7 +76,7 @@ page. No violence, sex, gambling, drugs, purchases, advertising or location shar
 >
 > Add the people you work with and choose what each of them may see and change.
 >
-> You need a Digital Munshi account. Create it in the Android app. The app records what you type in.
+> You need a Digital Munshi account, which you can create in the app. The app records what you type in.
 > It takes no payments and does not connect to your bank.
 
 **Features**
@@ -101,5 +101,5 @@ password in place of EMAIL and PASSWORD, only in Partner Center. Never here: thi
 > 1. The dashboard shows the figures of a made-up shop.
 > 2. Sales > Record sale: add a product and save. The sale appears in the list.
 > 3. Turn off the internet and record another sale. It is saved, and uploads when you are online.
-> New accounts are created in our Android app, so this app has no sign-up.
+> To make a new account instead: Create account, then open the link in the email.
 > The microphone is only used to record a voice message under Chats.

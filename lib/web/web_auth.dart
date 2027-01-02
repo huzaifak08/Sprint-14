@@ -38,12 +38,6 @@ class WebAccount {
   }
 }
 
-/// Google sign-in made a new account, which only the phone app may do.
-const newGoogleAccountFailure = AuthFailure(
-  'No Digital Munshi account uses that Google account yet. Open the '
-  'phone app and tap Continue with Google there first.',
-);
-
 /// Signing in and out on the web and Windows. Failures are thrown as [AuthFailure].
 abstract class WebAuth {
   /// The signed-in account, or null. [ready] is false until the browser's
@@ -53,10 +47,17 @@ abstract class WebAuth {
 
   Future<void> signIn(String email, String password);
 
+  /// Makes an account and signs in to it. Its email isn't verified yet.
+  Future<void> signUp(String name, String email, String password);
+
+  /// Sends the email with the verification link again.
+  Future<void> resendVerification();
+
   /// False hides everything that needs Google's window.
   bool get canUseGoogle;
 
-  /// Does nothing when the user closes the Google window.
+  /// Makes an account on first use. Does nothing when the user closes the
+  /// Google window.
   Future<void> signInWithGoogle();
   Future<void> resetPassword(String email);
   Future<void> signOut();
@@ -81,9 +82,9 @@ class FirebaseWebAuth implements WebAuth {
   final _account = ValueNotifier<WebAccount?>(null);
   final _ready = ValueNotifier<bool>(false);
 
-  /// While Google sign-in runs: the account isn't shown until it's known to
-  /// be an existing one.
-  bool _checkingGoogle = false;
+  /// While an account may be being made: it isn't shown until it has its
+  /// profile.
+  bool _making = false;
 
   String? _shownUid;
 
@@ -92,7 +93,7 @@ class FirebaseWebAuth implements WebAuth {
       // Signed out, or another account signed in from another tab: start
       // over, so nothing of the old account stays in memory.
       if (_shownUid != null && user?.uid != _shownUid) return reloadPage();
-      if (!_checkingGoogle) _show(user);
+      if (!_making) _show(user);
       _ready.value = true;
     });
   }
@@ -113,31 +114,50 @@ class FirebaseWebAuth implements WebAuth {
       _service.signInWithEmail(email, password);
 
   @override
+  Future<void> signUp(String name, String email, String password) =>
+      _make(() async {
+        await _service.registerWithEmail(
+          name: name,
+          email: email,
+          password: password,
+        );
+      });
+
+  /// Runs [signIn], which may make an account, and then shows the account.
+  Future<void> _make(Future<void> Function() signIn) async {
+    _making = true;
+    try {
+      await signIn();
+    } finally {
+      _making = false;
+      _show(_auth.currentUser);
+    }
+  }
+
+  @override
+  Future<void> resendVerification() => _service.resendVerificationEmail();
+
+  @override
   bool get canUseGoogle => true;
 
   /// The browser version of Google sign-in: Firebase opens Google's window.
   /// (The phone's `GoogleSignIn.authenticate()` doesn't exist on web.)
   @override
-  Future<void> signInWithGoogle() async {
-    _checkingGoogle = true;
+  Future<void> signInWithGoogle() => _make(() async {
     try {
       final result = await _auth.signInWithPopup(
         GoogleAuthProvider()..setCustomParameters({'prompt': 'select_account'}),
       );
-      // Version 1 has no sign-up on web: new accounts start in the phone app.
-      if (result.additionalUserInfo?.isNewUser ?? false) {
-        await _auth.signOut();
-        throw newGoogleAccountFailure;
+      final user = result.user;
+      if (user != null && (result.additionalUserInfo?.isNewUser ?? false)) {
+        await _service.createGoogleProfile(user);
       }
     } on FirebaseAuthException catch (e) {
       dev.log('Google sign-in: ${e.code}', name: 'WebAuth');
       final failure = googlePopupFailure(e.code);
       if (failure != null) throw failure;
-    } finally {
-      _checkingGoogle = false;
-      _show(_auth.currentUser);
     }
-  }
+  });
 
   @override
   Future<void> resetPassword(String email) => _service.resetPassword(email);

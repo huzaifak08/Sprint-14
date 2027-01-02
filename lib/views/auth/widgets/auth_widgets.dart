@@ -15,6 +15,18 @@ String? validateEmail(String? value) {
   return null;
 }
 
+/// For a new account.
+String? validateFullName(String? value) => (value?.trim().length ?? 0) < 2
+    ? 'Enter your name (at least 2 characters)'
+    : null;
+
+String? validateNewPassword(String? value) {
+  final p = value ?? '';
+  if (p.length < 6) return 'Use at least 6 characters';
+  if (p.trim() != p) return "Password can't start or end with a space";
+  return null;
+}
+
 void showAuthError(BuildContext context, Object error) => AppToast.error(error);
 
 /// Logo + title + subtitle used at the top of the auth screens.

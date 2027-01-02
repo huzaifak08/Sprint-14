@@ -132,9 +132,7 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
                         textCapitalization: TextCapitalization.words,
                         autofillHints: const [AutofillHints.name],
                         onSubmitted: (_) => _emailFocus.requestFocus(),
-                        validator: (v) => (v?.trim().length ?? 0) < 2
-                            ? 'Enter your name (at least 2 characters)'
-                            : null,
+                        validator: validateFullName,
                       ),
                       AuthTextField(
                         label: 'Email address',
@@ -170,14 +168,7 @@ class _SignUpViewState extends ConsumerState<SignUpView> {
                           onPressed: () =>
                               setState(() => _obscurePass = !_obscurePass),
                         ),
-                        validator: (v) {
-                          final p = v ?? '';
-                          if (p.length < 6) return 'Use at least 6 characters';
-                          if (p.trim() != p) {
-                            return "Password can't start or end with a space";
-                          }
-                          return null;
-                        },
+                        validator: validateNewPassword,
                       ),
                       AuthTextField(
                         label: 'Confirm password',

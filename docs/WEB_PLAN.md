@@ -108,6 +108,7 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
   (`flutterfire_ignore_scripts`): only `messaging`, since step 2.
 
 ## Decisions for step 1 (defaults the owner accepted)
+- (Until 2 Jan 2027, see Sign-up below.)
 - Sign-in only, no sign-up on web. A Google account that is new to the app is
   signed out again and told to start in the phone app (Firebase has created an
   empty login for it by then; no profile).
@@ -132,8 +133,8 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
   planned `kIsWeb` branches in the phone's sign-out.
 - The browser keeps only the sign-in session and the ID of the last business.
 ### Shared code that changed
-- `getDeviceToken()` returns null on web, and a missing profile isn't recreated
-  there: opening the page writes nothing.
+- `getDeviceToken()` returns null on web. Opening the page writes nothing, except
+  a missing profile (since sign-up, 2 Jan 2027).
 - `lib/cache/sync/cloud_loads.dart`: business, sale, product, expense and user
   providers record whether their last download worked. The phone doesn't read it;
   web needs it to tell "nothing there" from "not loaded" and "failed".
@@ -260,3 +261,18 @@ on 28 Dec 2026, when the owner said so; later changes go live the same way.
 
 - On the website and in the Windows app a toast is as wide as its text (at most
   420 px), in the top right corner. Phones keep the full width.
+
+## Sign-up (2 Jan 2027)
+
+- New accounts can be made on the website and in the Windows app, with the phone
+  app's own code and rules (`AuthService.registerWithEmail`), at the owner's
+  request. Before, only the phone app could, which has no public download.
+- `web_sign_up_page.dart`: name, email, password twice. Google makes an account on
+  first use (on Windows only once its Google client exists).
+- `web_account_page.dart`: waits for the verified email, looks every 5 seconds, and
+  can send the email again once a minute.
+- If saving the profile fails during sign-up, the next start makes it, as on the
+  phone.
+- Still only in the phone app: deleting an account.
+- Checked in Chromium with local servers: sign-up, both emails, verifying, the first
+  dashboard. Not checked: a new Google account, and a real email.

@@ -37,7 +37,7 @@ them may see and change. A “munshi” (منشی) is the person who keeps the a
 
 The Windows app needs Windows 10 (version 1809) or newer. All of them use the same account and show the same figures.
 
-You need an account, and for now new accounts are created in the Android app only.
+You need an account. It is free, and you can create it in any of them.
 
 ## Features
 

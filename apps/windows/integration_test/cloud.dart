@@ -94,6 +94,33 @@ class Cloud {
     return uid;
   }
 
+  /// What opening the link in the verification email does.
+  static Future<void> verifyEmail(String email) async {
+    final found = await _send(
+      'POST',
+      '$_auth/projects/$_project/accounts:lookup',
+      {
+        'email': [email],
+      },
+    );
+    final account = (found['users'] as List).single as Map<String, dynamic>;
+    await _send('POST', '$_auth/projects/$_project/accounts:update', {
+      'localId': account['localId'],
+      'emailVerified': true,
+    });
+  }
+
+  /// The name in someone's profile; null without one.
+  static Future<String?> profileName(String uid) async {
+    try {
+      final doc = await _send('GET', '$_documents/users/$uid');
+      final fields = doc['fields'] as Map<String, dynamic>;
+      return (fields['name'] as Map<String, dynamic>)['stringValue'] as String?;
+    } on StateError {
+      return null;
+    }
+  }
+
   /// An owner with one business, one product, one sale and one expense.
   /// Returns the owner's uid.
   static Future<String> seed() async {

@@ -39,6 +39,16 @@ class _FakeAuth implements WebAuth {
   }
 
   @override
+  Future<void> signUp(String name, String email, String password) async {
+    calls.add('signUp $name $email $password');
+    if (failure != null) throw failure!;
+    _signedIn(verified: false);
+  }
+
+  @override
+  Future<void> resendVerification() async => calls.add('resend');
+
+  @override
   Future<void> signInWithGoogle() async {
     calls.add('google');
     if (failure != null) throw failure!;
@@ -165,10 +175,7 @@ void main() {
     await _open(tester, _FakeAuth()..canUseGoogle = false);
     expect(find.text('SIGN IN'), findsOneWidget);
     expect(find.textContaining('Continue with Google'), findsNothing);
-    expect(
-      find.textContaining('set a password on the website'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('password on the website'), findsOneWidget);
   });
 
   testWidgets('sends a password reset', (tester) async {
@@ -197,6 +204,75 @@ void main() {
     await tester.tap(find.text("I've verified it"));
     await _settle(tester);
     expect(find.byTooltip('Account'), findsOneWidget);
+  });
+
+  Future<void> openSignUp(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Create account'));
+    await tester.tap(find.text('Create account'));
+    await _settle(tester);
+  }
+
+  Future<void> signUp(
+    WidgetTester tester, {
+    String password = 'secret1',
+    String repeat = 'secret1',
+  }) async {
+    final typed = [' Ali ', 'ali@mail.com', password, repeat];
+    for (final (i, text) in typed.indexed) {
+      await tester.enterText(find.byType(TextFormField).at(i), text);
+    }
+    await tester.ensureVisible(find.text('CREATE ACCOUNT'));
+    await tester.tap(find.text('CREATE ACCOUNT'));
+    await _settle(tester);
+  }
+
+  testWidgets('makes an account, which goes on once it is verified', (
+    tester,
+  ) async {
+    final auth = _FakeAuth();
+    await _open(tester, auth);
+    await openSignUp(tester);
+
+    await signUp(tester, password: 'short', repeat: 'other');
+    expect(find.text('Use at least 6 characters'), findsOneWidget);
+    expect(find.text('Passwords do not match'), findsOneWidget);
+    expect(auth.calls, isEmpty);
+
+    auth.failure = const AuthFailure('An account already exists.');
+    await signUp(tester);
+    expect(find.text('An account already exists.'), findsOneWidget);
+
+    auth.failure = null;
+    auth.calls.clear();
+    await signUp(tester);
+    expect(auth.calls, ['signUp Ali ali@mail.com secret1']);
+    expect(find.text('Verify your email'), findsOneWidget);
+
+    await tester.tap(find.text('Send the email again'));
+    await _settle(tester);
+    expect(auth.calls.last, 'resend');
+    expect(find.text('Send the email again'), findsNothing); // for a minute
+    await tester.pump(const Duration(seconds: 60));
+    await tester.pump();
+    expect(find.text('Send the email again'), findsOneWidget);
+
+    // Nobody presses anything: the page looks by itself.
+    auth.verifiedNow = true;
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+    expect(find.byTooltip('Account'), findsOneWidget);
+  });
+
+  testWidgets('making an account fits a small phone, and can be left', (
+    tester,
+  ) async {
+    await _open(tester, _FakeAuth(), size: const Size(320, 568));
+    await openSignUp(tester);
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
+    await _settle(tester);
+    expect(find.text('SIGN IN'), findsOneWidget);
   });
 
   testWidgets('fits a small phone and says when it could not start', (

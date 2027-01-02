@@ -15,7 +15,8 @@ import 'package:digital_munshi/web/widgets/windows_download.dart';
 /// and [WebApp] replaces this page.
 class WebSignInPage extends StatefulWidget {
   final WebAuth auth;
-  const WebSignInPage({super.key, required this.auth});
+  final VoidCallback onSignUp;
+  const WebSignInPage({super.key, required this.auth, required this.onSignUp});
 
   @override
   State<WebSignInPage> createState() => _WebSignInPageState();
@@ -80,7 +81,7 @@ class _WebSignInPageState extends State<WebSignInPage> {
             children: [
               const AuthHeader(
                 title: appName,
-                subtitle: 'Sign in with your phone app account',
+                subtitle: 'Sign in to your account',
               ),
               const SizedBox(height: 20),
               AuthTextField(
@@ -135,17 +136,7 @@ class _WebSignInPageState extends State<WebSignInPage> {
                   child: const Text('Forgot password?'),
                 ),
               ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _error!,
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  ),
-                ),
+              if (_error != null) WebAuthError(_error!),
               AuthPrimaryButton(
                 label: 'SIGN IN',
                 loading: _busy == _Busy.email,
@@ -160,17 +151,22 @@ class _WebSignInPageState extends State<WebSignInPage> {
                       : null,
                 ),
               ],
-              const SizedBox(height: 20),
-              Text(
-                widget.auth.canUseGoogle
-                    ? 'New here? Create your account in the phone app first.'
-                    : 'New here? Create your account in the phone app first. '
-                          'If you use Google there, set a password on the '
-                          'website, under Profile.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.hintColor,
-                ),
+              const SizedBox(height: 12),
+              WebAuthSwitch(
+                question: 'New here?',
+                action: 'Create account',
+                onPressed: idle ? widget.onSignUp : null,
               ),
+              if (!widget.auth.canUseGoogle) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Do you sign in with Google on your phone? First set a '
+                  'password on the website, under Profile.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.hintColor,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

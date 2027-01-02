@@ -244,7 +244,7 @@ class AuthService {
       final user = result.user;
       if (user == null) throw const AuthFailure('Sign in failed. Try again.');
       if (result.additionalUserInfo?.isNewUser ?? false) {
-        await _createGoogleProfile(user);
+        await createGoogleProfile(user);
       }
       return user.emailVerified ? AuthResult.success : AuthResult.unverified;
     } on FirebaseAuthException catch (e) {
@@ -257,9 +257,10 @@ class AuthService {
     }
   }
 
-  /// Best effort, like sign-up: if this fails the profile is created on the
-  /// next start (CurrentUserNotifier).
-  Future<void> _createGoogleProfile(User user) async {
+  /// For an account Google sign-in has just made. Best effort, like sign-up:
+  /// if this fails the profile is created on the next start
+  /// (CurrentUserNotifier).
+  Future<void> createGoogleProfile(User user) async {
     final email = (user.email ?? '').trim().toLowerCase();
     final name = user.displayName?.trim() ?? '';
     try {

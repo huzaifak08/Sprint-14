@@ -50,3 +50,49 @@ class WebAuthPanel extends StatelessWidget {
     );
   }
 }
+
+/// Why signing in or up didn't work.
+class WebAuthError extends StatelessWidget {
+  final String message;
+  const WebAuthError(this.message, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          message,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      ),
+    );
+  }
+}
+
+/// Goes from signing in to signing up, or back.
+class WebAuthSwitch extends StatelessWidget {
+  final String question;
+  final String action;
+  final VoidCallback? onPressed;
+  const WebAuthSwitch({
+    super.key,
+    required this.question,
+    required this.action,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(question),
+          TextButton(onPressed: onPressed, child: Text(action)),
+        ],
+      ),
+    );
+  }
+}
