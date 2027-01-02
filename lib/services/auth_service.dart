@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:digital_munshi/helpers/app_platform.dart';
 import 'package:digital_munshi/services/google_client.dart';
 import 'package:digital_munshi/models/user_model.dart';
 import 'dart:developer' as dev;
@@ -176,6 +177,7 @@ class AuthService {
 
       // Refresh the ID token so the backend sees email_verified = true.
       await refreshed.getIdToken(true);
+      if (!isPhoneApp) await _userService.reconnect();
 
       try {
         final profile = await getCurrentUserProfile();

@@ -185,7 +185,11 @@ class WindowsAuth implements WebAuth {
   @override
   Future<bool> checkVerified() async {
     final verified = await _controller.refreshUserStatus();
-    if (verified) _show(_firebase.currentUser);
+    if (verified) {
+      // What was refused before is now downloaded again.
+      CloudLoads.clear();
+      _show(_firebase.currentUser);
+    }
     return verified;
   }
 }

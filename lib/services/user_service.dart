@@ -23,6 +23,13 @@ class UserService {
     }
   }
 
+  /// Firestore's open connection keeps the rights it was opened with, so after
+  /// verifying the email it would still be refused everything.
+  Future<void> reconnect() async {
+    await _firestore.disableNetwork();
+    await _firestore.enableNetwork();
+  }
+
   /// 2. Fetch User Data
   Future<UserModel?> getUserData(String uid) async {
     try {
