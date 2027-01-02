@@ -5,7 +5,7 @@ name: Microsoft Store
 #
 # When this file itself is pushed, it sends nothing: it only checks the sign-in
 # and shows how far the newest version is. Change the next line for that.
-# Last check: how far 1.0.63 is, again (2 Jan 2027)
+# Last check: how far 1.0.63 is (2 Jan, 10:00 UTC)
 #
 # apps/windows/store/LISTING.md says how to get the secrets.
 on:
